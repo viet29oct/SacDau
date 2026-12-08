@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import BookingForm from '../components/stations/BookingForm';
-import usePortUpdates from '../components/stations/usePortUpdates';
+import { useSocketEvent } from '../api/socket';
 
 const STATUS = {
   idle: { label: 'Trống', color: '#2e7d32' },
@@ -68,7 +68,7 @@ export default function StationsPage() {
     setStations((list) => list.map((st) => ({ ...st, ports: patch(st.ports) })));
     setSelected((st) => (st ? { ...st, ports: patch(st.ports) } : st));
   }, []);
-  usePortUpdates(applyUpdate);
+  useSocketEvent('port:update', applyUpdate);
 
   return (
     <>
