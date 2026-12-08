@@ -4,6 +4,7 @@ import { useSocketEvent } from '../api/socket';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import BookingForm from '../components/stations/BookingForm';
+import StationMap from '../components/stations/StationMap';
 
 // Cùng cách tính với StationDashboardPage để 2 trang hiện giống nhau
 function portState(port) {
@@ -70,6 +71,15 @@ export default function StationsPage() {
       )}
 
       {stations.length === 0 && !error && <p className="form-note">Chưa có trạm nào đang hoạt động.</p>}
+
+      {stations.length > 0 && (
+        <StationMap
+          stations={stations}
+          freeCount={(st) => st.ports?.filter((p) => portState(p).tone === 'free').length ?? 0}
+          selectedId={selected?.id}
+          onSelect={openStation}
+        />
+      )}
 
       {stations.length > 0 && (
         <section className="board" aria-label="Danh sách trạm">

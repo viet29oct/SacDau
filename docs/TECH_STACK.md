@@ -95,7 +95,7 @@ Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `c
 | Khung | React 19 + Vite 8 (JavaScript) + `react-router-dom` | ✅ |
 | Giao diện | Tailwind CSS v4 (`@tailwindcss/vite`, màu brand khai báo bằng `@theme` trong `src/index.css`), component tự viết | ✅ |
 | Gọi API | `fetch` qua `src/api/client.js` (envelope chuẩn, tự refresh token) | ✅ |
-| Bản đồ | `leaflet` + `react-leaflet`, tile OpenStreetMap | 🕓 |
+| Bản đồ | `leaflet` 1.9.4 + `react-leaflet` 5.0.0, tile OpenStreetMap | ✅ |
 | Biểu đồ | Chart.js | 🕓 |
 
 ### 3.6 GIS

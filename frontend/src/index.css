@@ -292,3 +292,10 @@ small, th, figcaption { font-weight: 500; }
 /* Trang tài xế: nút trong bảng và mã check-in */
 .board__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-xs); }
 .checkin-code { font-size: var(--text-lg); font-weight: 800; letter-spacing: 0.15em; }
+
+/* Bản đồ trạm (Leaflet): khung theo .board, chấm trạm theo màu trạng thái cổng */
+.station-map { border: var(--rule-bar) solid var(--color-ink); background: var(--color-paper-2); }
+.station-map__canvas { height: clamp(280px, 45vh, 440px); z-index: var(--z-base); }
+.station-map__dot { stroke: var(--color-ink); cursor: pointer; }
+.station-map__dot--free { fill: var(--color-accent); }
+.station-map__dot--down { fill: var(--color-muted); }
