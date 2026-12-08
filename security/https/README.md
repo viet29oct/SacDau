@@ -6,8 +6,8 @@ Việc của từng người nằm trong GitHub Issue (nhãn `mon:web-an-toan`).
 
 | Người | Issue | Phần việc |
 |---|---|---|
-| Việt | [#16](https://github.com/viet29oct/SacDau/issues/16) Hạ tầng HTTPS trên laptop | WSL, nginx, certbot, Cloudflare Tunnel, sửa backend, VNPay, bảng đối chiếu |
-| Phi | [#17](https://github.com/viet29oct/SacDau/issues/17) Script tự động hoá + kiểm thử từ ngoài | `deploy-ssl.sh`, `backup-db.sh`, `npm audit`, log `openssl`/`curl` |
+| Việt | [#16](https://github.com/viet29oct/SacDau/issues/16) Hạ tầng HTTPS trên laptop | WSL, nginx, certbot, Cloudflare Tunnel, sửa backend, VNPay, `npm audit`, bảng đối chiếu |
+| Phi | [#17](https://github.com/viet29oct/SacDau/issues/17) Script tự động hoá + kiểm thử từ ngoài | `deploy-ssl.sh`, `backup-db.sh` (gửi qua Zalo), log `openssl`/`curl` |
 | Huấn | [#18](https://github.com/viet29oct/SacDau/issues/18) Ảnh chụp + ghép báo cáo | SSL Labs, securityheaders, kiểm tra trình duyệt, ghép `.docx` |
 
 ## Mốc thời gian
@@ -60,5 +60,5 @@ Trình duyệt ──HTTPS──> Cloudflare ──tunnel──> cloudflared ─
 
 - **Secret không đi đâu cả**: API token Cloudflare, file `<TUNNEL_ID>.json`, `cert.pem` của cloudflared, `privkey.pem`, `.env`. Không commit, không gửi Zalo. Ảnh/log có secret thì che hoặc xoá dòng đó trước khi gửi.
 - Log và ảnh gửi qua nhóm Zalo, **không commit vào repo** (ảnh dễ vượt 1 MB, CI chặn; log certbot có email).
-- Sửa file trong repo: làm trên nhánh của mình, mở PR, Việt duyệt. Không push `main`.
+- Phi và Huấn không cần clone repo: đọc issue và file này trên GitHub, gửi kết quả qua Zalo. Việt commit vào repo.
 - Chỉ quét (ZAP, SSL Labs…) vào domain của nhóm.
