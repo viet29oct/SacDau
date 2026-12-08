@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import ChatAssistant from '../components/assistant/ChatAssistant';
 import BookingForm from '../components/stations/BookingForm';
 import StationMap from '../components/stations/StationMap';
 
@@ -183,6 +184,7 @@ export default function StationsPage() {
           </div>
         </div>
       )}
+      <ChatAssistant />
     </div>
   );
 }
