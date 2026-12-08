@@ -28,6 +28,23 @@ function portState(port) {
   return { text: 'Đang trống', tone: 'free' };
 }
 
+const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
+
+// Tính từ danh sách phiên + trạng thái cổng đang có, nên cập nhật theo WebSocket như các bảng bên dưới.
+// Doanh thu = tổng cost phiên có chủ đã đóng hôm nay, cùng cách tính totalRevenue của /reports/revenue.
+function todayStats(station, sessions) {
+  const today = sessions.filter((s) => isToday(s.startedAt));
+  return {
+    charging: station.ports.filter((p) => p.online && p.status === 'charging').length,
+    ports: station.ports.length,
+    sessions: today.length,
+    energyKwh: today.reduce((sum, s) => sum + Number(s.energyKwh ?? 0), 0),
+    revenue: sessions
+      .filter((s) => !s.unauthorized && s.cost != null && isToday(s.endedAt))
+      .reduce((sum, s) => sum + Number(s.cost), 0),
+  };
+}
+
 function sessionState(s) {
   if (!s.endedAt) return s.unauthorized ? 'Đang sạc, chưa check-in' : 'Đang sạc';
   if (s.unauthorized) return 'Trái phép, đã kết thúc';
@@ -138,6 +155,7 @@ export default function StationDashboardPage() {
   }
 
   const waiting = bookings.filter((b) => b.status === 'confirmed');
+  const stats = station ? todayStats(station, sessions) : null;
 
   return (
     <div className="app-stack">
@@ -172,6 +190,33 @@ export default function StationDashboardPage() {
           </div>
         )}
       </Card>
+
+      {stats && (
+        <section className="app-stats" aria-label="Số liệu hôm nay">
+          <div className="plate">
+            <span className="plate__label">Cổng đang sạc</span>
+            <span className="plate__figure">
+              {stats.charging}
+              <span className="plate__unit">/{stats.ports}</span>
+            </span>
+          </div>
+          <div className="plate">
+            <span className="plate__label">Phiên sạc hôm nay</span>
+            <span className="plate__figure">{stats.sessions}</span>
+          </div>
+          <div className="plate">
+            <span className="plate__label">Điện đã sạc hôm nay</span>
+            <span className="plate__figure">
+              {stats.energyKwh.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}
+              <span className="plate__unit"> kWh</span>
+            </span>
+          </div>
+          <div className="plate">
+            <span className="plate__label">Doanh thu hôm nay</span>
+            <span className="plate__figure">{formatVnd(stats.revenue)}</span>
+          </div>
+        </section>
+      )}
 
       {loadError && (
         <p className="form-error" role="alert">
