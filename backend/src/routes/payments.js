@@ -7,6 +7,7 @@ const { validateBody, parseBody } = require('../validation/validate');
 const { createPaymentSchema, markRefundedSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
+const { frontendOrigins } = require('../config/frontendOrigins');
 const vnpay = require('../services/vnpay');
 const { createVnpayPayment, processIpn, toPayment } = require('../services/payments');
 
@@ -113,7 +114,7 @@ router.get(
 router.get(
   '/payments/vnpay-return',
   asyncHandler(async (req, res) => {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+    const [frontendUrl] = frontendOrigins();
     const valid = vnpay.verifySignature(req.query);
     if (!valid) {
       await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-return', query: req.query });

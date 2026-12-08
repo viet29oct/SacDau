@@ -15,13 +15,16 @@ const paymentsRouter = require('./routes/payments');
 const incidentsRouter = require('./routes/incidents');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { logger } = require('./logger');
+const { frontendOrigins } = require('./config/frontendOrigins');
 
 const app = express();
 
-const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+// Chạy sau nginx/cloudflared: lấy IP thật từ X-Forwarded-For cho rate-limit và audit log.
+// Chỉ bật khi có proxy (vd TRUST_PROXY=loopback); để trống thì client tự gửi header giả cũng không được tin.
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
 
 app.use(helmet());
-app.use(cors({ origin: frontendUrl }));
+app.use(cors({ origin: frontendOrigins() }));
 app.use(express.json());
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
 
