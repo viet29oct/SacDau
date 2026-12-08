@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const pinoHttp = require('pino-http');
 const healthRouter = require('./routes/health');
+const configRouter = require('./routes/config');
 const authRouter = require('./routes/auth');
 const usersRouter = require('./routes/users');
 const stationsRouter = require('./routes/stations');
@@ -25,6 +26,7 @@ app.use(express.json());
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
 
 app.use(healthRouter);
+app.use(configRouter);
 app.use(authRouter);
 app.use(usersRouter);
 app.use(stationsRouter);

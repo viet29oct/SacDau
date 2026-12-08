@@ -14,19 +14,14 @@
 //   4. Câu xã giao (chào, cảm ơn) chỉ tính khi câu ngắn.
 //
 // Số liệu theo backend/src/config/rules.js và docs/LUONG_NGHIEP_VU.md. Giá, cọc, phí chiếm chỗ
-// và giờ phục vụ backend đọc từ env, nên ở đây cũng đọc VITE_* cùng tên; đổi .env backend
-// thì đổi luôn frontend/.env, không thì trợ lý báo giá khác giá VNPay thu.
-const fromEnv = (name, fallback) => {
-  const value = Number(import.meta.env[`VITE_${name}`]);
-  return import.meta.env[`VITE_${name}`] && Number.isFinite(value) ? value : fallback;
-};
-
+// và giờ phục vụ backend đọc từ env, nên ChatAssistant lấy GET /config rồi gọi applyConfig()
+// trước khi trả lời; giá trị dưới đây chỉ là mặc định của backend.
 export const RULES = {
-  pricePerKwh: fromEnv('UNIT_PRICE_PER_KWH', 3500),
-  deposit: fromEnv('BOOKING_DEPOSIT_VND', 20000),
+  pricePerKwh: 3500,
+  deposit: 20000,
   holdMinutes: 5,
-  openHour: fromEnv('SERVICE_OPEN_HOUR', 6),
-  closeHour: fromEnv('SERVICE_CLOSE_HOUR', 22),
+  openHour: 6,
+  closeHour: 22,
   minMinutes: 15,
   maxHours: 4,
   maxDaysAhead: 7,
@@ -35,9 +30,18 @@ export const RULES = {
   checkinMaxWrong: 5,
   checkinLockMinutes: 10,
   idleGraceMinutes: 15,
-  idleFeePerMin: fromEnv('IDLE_FEE_PER_MIN', 1000),
-  idleFeeCap: fromEnv('IDLE_FEE_CAP', 100000),
+  idleFeePerMin: 1000,
+  idleFeeCap: 100000,
 };
+
+export function applyConfig(cfg) {
+  RULES.pricePerKwh = cfg.unitPricePerKwh;
+  RULES.deposit = cfg.bookingDepositVnd;
+  RULES.idleFeePerMin = cfg.idleFeePerMin;
+  RULES.idleFeeCap = cfg.idleFeeCap;
+  RULES.openHour = cfg.serviceOpenHour;
+  RULES.closeHour = cfg.serviceCloseHour;
+}
 
 // Key sessionStorage của lịch sử chat; AuthContext xoá key này khi logout
 export const STORAGE_KEY = 'sacdau.assistant';

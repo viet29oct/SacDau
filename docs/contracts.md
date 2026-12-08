@@ -342,6 +342,14 @@ Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend �
 
 `totalRevenue` = tổng `cost` của phiên có chủ đã đóng; `collectedRevenue` = tiền VNPay đã thu (không tính khoản cần hoàn); `forfeitedDeposits` = cọc mất do no-show/huỷ sát giờ; `refundsDue` = tổng đang cần hoàn; `outstandingRevenue` = tổng `amountDue` chưa trả; `unauthorized` = thất thoát do phiên trái phép.
 
+### Cấu hình — `/config`
+
+| Method | Path | `data` trả về |
+|---|---|---|
+| GET | `/config` | public — `{ unitPricePerKwh, bookingDepositVnd, idleFeePerMin, idleFeeCap, serviceOpenHour, serviceCloseHour }` |
+
+Giá trị đang dùng ở backend (đọc từ env, mặc định ở `backend/src/config/rules.js`). Frontend hiện giá cho người dùng thì lấy ở đây, không ghi cứng. Giá của một phiên đã mở vẫn là `unit_price` chụp lúc mở phiên.
+
 ---
 
 ## 5. Quy tắc thay đổi contract

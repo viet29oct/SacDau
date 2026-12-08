@@ -2,7 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../ui/Button';
-import { CLARIFY, MAX_LENGTH, OUT_OF_SCOPE, STARTERS, STORAGE_KEY, classify, normalize, relatedFor } from './assistantBrain';
+import {
+  CLARIFY,
+  MAX_LENGTH,
+  OUT_OF_SCOPE,
+  STARTERS,
+  STORAGE_KEY,
+  applyConfig,
+  classify,
+  normalize,
+  relatedFor,
+} from './assistantBrain';
 
 // Lịch sử chat giữ trong phiên trình duyệt để chuyển trang Trạm sạc <-> Đặt chỗ không mất.
 // Lịch sử có mã check-in nên gắn với userId, và logout() xoá key này
@@ -87,8 +97,24 @@ async function answerMyBookings() {
   return `Lượt đặt chỗ sắp tới của bạn:\n${lines.join('\n')}`;
 }
 
+// Giá, cọc, giờ phục vụ lấy 1 lần mỗi lần tải trang; lỗi thì lần hỏi sau lấy lại
+let configPromise = null;
+function loadConfig() {
+  configPromise ??= api
+    .get('/config')
+    .then(applyConfig)
+    .catch((err) => {
+      configPromise = null;
+      throw err;
+    });
+  return configPromise;
+}
+
 async function answerIntent(intent, text) {
-  if (intent.kind === 'text') return intent.answer();
+  if (intent.kind === 'text') {
+    await loadConfig();
+    return intent.answer();
+  }
   if (intent.id === 'freePorts') return answerFreePorts(text);
   if (intent.id === 'myBookings') return answerMyBookings();
   return OUT_OF_SCOPE;
