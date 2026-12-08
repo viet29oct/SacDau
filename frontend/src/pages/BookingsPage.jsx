@@ -12,6 +12,13 @@ const STATUS_LABEL = {
   no_show: 'Không đến',
 };
 
+// Lý do do backend đặt; owner/admin huỷ kèm lý do tự gõ thì hiện nguyên văn
+const CANCEL_REASON = {
+  payment_timeout: 'Hết 5 phút giữ chỗ mà chưa nhận được tiền cọc',
+  driver_cancel: 'Bạn đã huỷ',
+  staff_cancel: 'Quản lý trạm đã huỷ',
+};
+
 const fmt = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
 // Tài xế huỷ được pending bất cứ lúc nào, confirmed trước giờ bắt đầu (contracts.md mục 4)
@@ -25,11 +32,16 @@ export default function BookingsPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [ports, setPorts] = useState({});
 
   async function load() {
     try {
-      const data = await api.get('/bookings/me');
+      const [data, stations] = await Promise.all([api.get('/bookings/me'), api.get('/stations')]);
       setBookings([...data].sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
+      // Booking chỉ có portId (id trong DB); tra tên trạm và số cổng từ danh sách trạm
+      const map = {};
+      for (const s of stations) for (const p of s.ports) map[p.id] = `${s.name} · Cổng ${p.portNumber}`;
+      setPorts(map);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -80,7 +92,7 @@ export default function BookingsPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
               <div>
                 <h2>
-                  #{b.id} · Cổng {b.portId}
+                  #{b.id} · {ports[b.portId] ?? 'Trạm đã ngừng hoạt động'}
                 </h2>
                 <p>
                   {fmt(b.startTime)} – {fmt(b.endTime)}
@@ -89,7 +101,7 @@ export default function BookingsPage() {
                   Trạng thái: <strong>{STATUS_LABEL[b.status] ?? b.status}</strong>
                   {b.status === 'pending' && b.holdExpiresAt && <> (giữ chỗ tới {fmt(b.holdExpiresAt)})</>}
                 </p>
-                {b.cancelReason && <p className="app-lead">Lý do huỷ: {b.cancelReason}</p>}
+                {b.cancelReason && <p className="app-lead">Lý do huỷ: {CANCEL_REASON[b.cancelReason] ?? b.cancelReason}</p>}
               </div>
               <div style={{ textAlign: 'right' }}>
                 {b.checkInCode && (
