@@ -6,9 +6,9 @@ Việc của từng người nằm trong GitHub Issue (nhãn `mon:web-an-toan`).
 
 | Người | Issue | Phần việc |
 |---|---|---|
-| Việt | Hạ tầng HTTPS trên laptop | WSL, nginx, certbot, Cloudflare Tunnel, sửa backend, VNPay, bảng đối chiếu |
-| Phi | Script tự động hoá + kiểm thử từ ngoài | `deploy-ssl.sh`, `backup-db.sh`, `npm audit`, log `openssl`/`curl` |
-| Huấn | Ảnh chụp + ghép báo cáo | SSL Labs, securityheaders, kiểm tra trình duyệt, ghép `.docx` |
+| Việt | [#16](https://github.com/viet29oct/SacDau/issues/16) Hạ tầng HTTPS trên laptop | WSL, nginx, certbot, Cloudflare Tunnel, sửa backend, VNPay, bảng đối chiếu |
+| Phi | [#17](https://github.com/viet29oct/SacDau/issues/17) Script tự động hoá + kiểm thử từ ngoài | `deploy-ssl.sh`, `backup-db.sh`, `npm audit`, log `openssl`/`curl` |
+| Huấn | [#18](https://github.com/viet29oct/SacDau/issues/18) Ảnh chụp + ghép báo cáo | SSL Labs, securityheaders, kiểm tra trình duyệt, ghép `.docx` |
 
 ## Mốc thời gian
 
