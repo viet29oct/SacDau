@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../ui/Button';
-import { CLARIFY, MAX_LENGTH, OUT_OF_SCOPE, STARTERS, classify, normalize, relatedFor } from './assistantBrain';
+import { CLARIFY, MAX_LENGTH, OUT_OF_SCOPE, STARTERS, STORAGE_KEY, classify, normalize, relatedFor } from './assistantBrain';
 
-// Lịch sử chat giữ trong phiên trình duyệt để chuyển trang Trạm sạc <-> Đặt chỗ không mất
-const STORAGE_KEY = 'sacdau.assistant';
+// Lịch sử chat giữ trong phiên trình duyệt để chuyển trang Trạm sạc <-> Đặt chỗ không mất.
+// Lịch sử có mã check-in nên gắn với userId, và logout() xoá key này
 const MAX_MESSAGES = 40;
 const STATIONS_SHOWN = 5;
 
@@ -94,19 +94,19 @@ async function answerIntent(intent, text) {
   return OUT_OF_SCOPE;
 }
 
-function loadState() {
+function loadState(userId) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
-    if (Array.isArray(saved?.messages) && saved.messages.length > 0) return saved;
+    if (saved?.userId === userId && Array.isArray(saved.messages) && saved.messages.length > 0) return saved;
   } catch {
-    // dữ liệu hỏng thì bắt đầu lại
+    // dữ liệu hỏng hoặc trình duyệt chặn storage thì bắt đầu lại
   }
-  return { open: false, messages: [GREETING] };
+  return { userId, open: false, messages: [GREETING] };
 }
 
 export default function ChatAssistant() {
   const { user } = useAuth();
-  const [state, setState] = useState(loadState);
+  const [state, setState] = useState(() => loadState(user?.id));
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const listRef = useRef(null);
@@ -114,8 +114,16 @@ export default function ChatAssistant() {
   const toggleRef = useRef(null);
   const { open, messages } = state;
 
+  // Đổi tài khoản trên cùng tab thì không dùng lại lịch sử của người trước
+  if (state.userId !== user?.id) setState(loadState(user?.id));
+
   useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (state.userId == null) return;
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // storage bị chặn hoặc đầy: chỉ mất lịch sử khi chuyển trang
+    }
   }, [state]);
 
   useEffect(() => {

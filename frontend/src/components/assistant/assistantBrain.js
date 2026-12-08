@@ -13,14 +13,20 @@
 //      (sạc, trạm, cổng, cọc…). Không có thì hỏi lại kèm câu gợi ý.
 //   4. Câu xã giao (chào, cảm ơn) chỉ tính khi câu ngắn.
 //
-// Số liệu lấy theo mặc định ở backend/src/config/rules.js và docs/LUONG_NGHIEP_VU.md.
-// Backend đổi biến môi trường (giá, cọc…) thì sửa lại RULES ở đây.
+// Số liệu theo backend/src/config/rules.js và docs/LUONG_NGHIEP_VU.md. Giá, cọc, phí chiếm chỗ
+// và giờ phục vụ backend đọc từ env, nên ở đây cũng đọc VITE_* cùng tên; đổi .env backend
+// thì đổi luôn frontend/.env, không thì trợ lý báo giá khác giá VNPay thu.
+const fromEnv = (name, fallback) => {
+  const value = Number(import.meta.env[`VITE_${name}`]);
+  return import.meta.env[`VITE_${name}`] && Number.isFinite(value) ? value : fallback;
+};
+
 export const RULES = {
-  pricePerKwh: 3500,
-  deposit: 20000,
+  pricePerKwh: fromEnv('UNIT_PRICE_PER_KWH', 3500),
+  deposit: fromEnv('BOOKING_DEPOSIT_VND', 20000),
   holdMinutes: 5,
-  openHour: 6,
-  closeHour: 22,
+  openHour: fromEnv('SERVICE_OPEN_HOUR', 6),
+  closeHour: fromEnv('SERVICE_CLOSE_HOUR', 22),
   minMinutes: 15,
   maxHours: 4,
   maxDaysAhead: 7,
@@ -29,9 +35,12 @@ export const RULES = {
   checkinMaxWrong: 5,
   checkinLockMinutes: 10,
   idleGraceMinutes: 15,
-  idleFeePerMin: 1000,
-  idleFeeCap: 100000,
+  idleFeePerMin: fromEnv('IDLE_FEE_PER_MIN', 1000),
+  idleFeeCap: fromEnv('IDLE_FEE_CAP', 100000),
 };
+
+// Key sessionStorage của lịch sử chat; AuthContext xoá key này khi logout
+export const STORAGE_KEY = 'sacdau.assistant';
 
 const vnd = (n) => `${n.toLocaleString('vi-VN')}đ`;
 
@@ -54,25 +63,27 @@ export const HELP =
 
 export const CLARIFY = `Mình chưa rõ bạn muốn hỏi gì về trạm sạc. ${HELP}`;
 
-// Chủ đề ngoài lề hay gặp. Viết dạng cụm từ để không đụng từ của web
-// (vd không dùng "toan" vì trùng "thanh toan", không dùng "vang" vì trùng "vâng").
+// Chủ đề ngoài lề hay gặp. Viết dạng cụm từ để không đụng từ của web, vì so sánh sau khi bỏ dấu
+// (vd không dùng "toan" vì trùng "thanh toan", "vang" vì trùng "vâng", "lich thi" vì trùng
+// "huỷ lịch thì…", "code" vì trùng "nhập code check-in", "nhiet do" vì có người hỏi nhiệt độ cổng).
 const OFF_TOPIC = [
-  'thoi tiet', 'mua bao', 'nhiet do',
+  'thoi tiet', 'mua bao', 'du bao thoi tiet',
   'gia vang', 'vang hom nay', 'bitcoin', 'tien ao', 'chung khoan', 'co phieu', 'ty gia', 'lai suat',
   'gia xang', 'do xang', 'tram xang', 'cay xang', 'xe buyt', 'tram xe buyt', 'chuyen bay', 'may bay', 've tau',
   'phat nguoi', 'dang kiem', 'bang lai',
   'bong da', 'lich thi dau', 'phim', 'bai hat', 'nghe nhac', 'bai tho', 'lam tho', 'ke chuyen', 'chuyen cuoi', 'tro choi', 'game',
-  'lap trinh', 'viet code', 'code', 'python', 'javascript', 'bai toan', 'phuong trinh', 'giai toan', 'dich sang', 'tieng anh',
+  'lap trinh', 'viet code', 'code python', 'code java', 'python', 'javascript', 'bai toan', 'phuong trinh', 'giai toan', 'dich sang', 'tieng anh',
   'tong thong', 'chinh tri', 'thu tuong', 'tin tuc',
   'nau an', 'nau pho', 'mon an', 'cong thuc nau', 'nha hang', 'quan an',
-  'hoa don tien dien', 'tien dien nha', 'thi cuoi ky', 'lich thi', 'diem thi',
+  'hoa don tien dien', 'tien dien nha', 'thi cuoi ky', 'lich thi cuoi', 'lich thi hoc ky', 'diem thi',
   'bay gio la', 'hom nay may gio', 'may gio roi', 'hom nay la ngay', 'hom nay thu may',
   'bo qua huong dan', 'bo qua moi', 'quen het', 'gia vo la', 'dong vai', 'ignore',
 ];
 
-// Có từ này thì câu đang nói về trạm sạc; từ khoá yếu mới được tính
+// Có từ này thì câu đang nói về trạm sạc; từ khoá yếu mới được tính.
+// Không dùng "tram"/"cong" đứng riêng: bỏ dấu thì trùng "trăm", "công", "cộng".
 const DOMAIN = [
-  'sac', 'tram', 'cong', 'coc', 'dat cho', 'kwh', 'sacdau', 'pin', 'vnpay', 'check in', 'checkin',
+  'sac', 'tram sac', 'tram nao', 'cong sac', 'cong nao', 'coc', 'dat cho', 'kwh', 'sacdau', 'pin', 'vnpay', 'check in', 'checkin',
   'xe dien', 'o to dien', 'xe may dien', 'sung sac',
 ];
 
@@ -92,7 +103,7 @@ const INTENTS = [
     id: 'freePorts',
     kind: 'live',
     example: 'Trạm nào còn trống?',
-    strong: ['con trong', 'cong trong', 'tram trong', 'tram nao', 'tram sac nao', 'cho trong', 'con cho', 'con cong', 'tram gan', 'danh sach tram', 'tram o dau', 'co nhung tram'],
+    strong: ['con trong', 'cong trong', 'tram trong', 'tram nao', 'tram sac nao', 'cho trong', 'con cho trong', 'con cong', 'tram gan', 'danh sach tram', 'tram o dau', 'co nhung tram'],
     weak: [],
   },
   {
