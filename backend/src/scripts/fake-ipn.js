@@ -22,13 +22,16 @@ const signVnpay = (params) => {
 async function main() {
   const txnRef = process.argv[2];
   const { rows } = txnRef
-    ? await query(`SELECT id, purpose, amount, vnpay_txn_ref FROM payments WHERE vnpay_txn_ref = $1`, [txnRef])
+    ? await query(`SELECT id, purpose, amount, vnpay_txn_ref FROM payments WHERE vnpay_txn_ref = $1 AND status = 'pending'`, [
+        txnRef,
+      ])
     : await query(
         `SELECT id, purpose, amount, vnpay_txn_ref FROM payments
          WHERE status = 'pending' AND (expires_at IS NULL OR expires_at > now()) ORDER BY id`,
       );
   if (rows.length === 0) {
-    console.log(txnRef ? `Không thấy giao dịch ${txnRef}` : 'Không có giao dịch nào đang chờ.');
+    // Giao dịch đã failed/cancelled mà giả IPN thành công thì backend ghi nhận khoản "cần hoàn" không có thật
+    console.log(txnRef ? `Không thấy giao dịch ${txnRef} đang chờ thanh toán` : 'Không có giao dịch nào đang chờ.');
     return;
   }
 

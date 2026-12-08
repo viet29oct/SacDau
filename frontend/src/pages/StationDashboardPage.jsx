@@ -115,7 +115,8 @@ export default function StationDashboardPage() {
           ? `Đã check-in lượt #${result.booking.id} và gắn phiên #${result.session.id}.`
           : `Đã check-in lượt #${result.booking.id}. Tài xế cắm súng sạc là phiên bắt đầu.`,
       );
-      await loadStationData(stationId);
+      // Check-in đã xong; tải lại lỗi thì báo lỗi tải, không báo như check-in thất bại
+      loadStationData(stationId).catch((err) => setLoadError(err.message));
     } catch (err) {
       // Cổng đang có phiên chưa gắn ai: hỏi quản lý xác nhận rồi gửi lại kèm attachSessionId
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED' && err.details?.session) {
@@ -153,7 +154,14 @@ export default function StationDashboardPage() {
               name="station"
               className="field__input"
               value={stationId}
-              onChange={(e) => setStationId(e.target.value)}
+              onChange={(e) => {
+                // Lượt đặt chỗ và phiên chờ gắn là của trạm cũ, không mang sang trạm mới
+                setStationId(e.target.value);
+                setCheckIn({ bookingId: '', code: '' });
+                setPendingAttach(null);
+                setCheckInError('');
+                setCheckInDone('');
+              }}
             >
               {stations.map((s) => (
                 <option key={s.id} value={s.id}>
