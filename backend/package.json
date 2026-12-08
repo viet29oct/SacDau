@@ -15,7 +15,8 @@
     "e2e:demo": "node src/scripts/e2e-demo.js",
     "fake-ipn": "node src/scripts/fake-ipn.js",
     "fake-station": "node src/scripts/fake-station.js",
-    "demo:reset": "node src/scripts/demo-reset.js"
+    "demo:reset": "node src/scripts/demo-reset.js",
+    "demo:auto": "node src/scripts/demo-auto.js"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",
