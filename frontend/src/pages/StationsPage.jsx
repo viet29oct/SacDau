@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import ChatAssistant from '../components/assistant/ChatAssistant';
 import BookingForm from '../components/stations/BookingForm';
 
 // Cùng cách tính với StationDashboardPage để 2 trang hiện giống nhau
@@ -160,6 +161,7 @@ export default function StationsPage() {
           )}
         </div>
       )}
+      <ChatAssistant />
     </div>
   );
 }

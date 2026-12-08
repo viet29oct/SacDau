@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import ChatAssistant from '../components/assistant/ChatAssistant';
 
 const STATUS_LABEL = {
   pending: 'Chờ trả cọc',
@@ -186,6 +187,7 @@ export default function BookingsPage() {
           </table>
         </section>
       )}
+      <ChatAssistant />
     </div>
   );
 }
