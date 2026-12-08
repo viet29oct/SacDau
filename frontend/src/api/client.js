@@ -1,9 +1,10 @@
 const API_URL = import.meta.env.VITE_API_URL;
 
 export class ApiError extends Error {
-  constructor(code, message) {
+  constructor(code, message, details) {
     super(message);
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -73,7 +74,7 @@ export async function apiRequest(path, options = {}, { retry = true } = {}) {
   }
 
   if (body?.error?.code === 'UNAUTHORIZED') clearTokens();
-  throw new ApiError(body?.error?.code ?? 'INTERNAL_ERROR', body?.error?.message ?? 'Có lỗi xảy ra');
+  throw new ApiError(body?.error?.code ?? 'INTERNAL_ERROR', body?.error?.message ?? 'Có lỗi xảy ra', body?.error?.details);
 }
 
 export const api = {

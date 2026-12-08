@@ -277,3 +277,14 @@ small, th, figcaption { font-weight: 500; }
 .app-title { max-width: none; font-size: var(--text-2xl); line-height: 1.1; }
 .app-lead { color: var(--color-ink-2); }
 .loading { padding: var(--space-xl); color: var(--color-muted); text-align: center; }
+.app-stack { display: flex; flex-direction: column; gap: var(--space-lg); }
+.app-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--space-lg); align-items: start; }
+.app-subtitle { font-size: var(--text-title); }
+.app-head__picker { max-width: 24rem; }
+.app-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.app-list li { padding: var(--space-sm) var(--space-lg); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.app-list li:last-child { border-bottom: 0; }
+.app-list__time { font-weight: 800; }
+.app-rules { padding-inline: var(--space-lg); border-top: 0; }
+.app-rules > div:last-child { border-bottom: 0; }
+@media (max-width: 60rem) { .app-split { grid-template-columns: minmax(0, 1fr); } }
