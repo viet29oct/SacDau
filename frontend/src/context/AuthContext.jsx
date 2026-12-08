@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, clearTokens, getTokens, setTokens } from '../api/client';
+import { closeSocket } from '../api/socket';
 
 const AuthContext = createContext(null);
 
@@ -38,6 +39,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    closeSocket();
     clearTokens();
     setUser(null);
   }, []);
