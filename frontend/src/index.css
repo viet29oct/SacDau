@@ -288,3 +288,7 @@ small, th, figcaption { font-weight: 500; }
 .app-rules { padding-inline: var(--space-lg); border-top: 0; }
 .app-rules > div:last-child { border-bottom: 0; }
 @media (max-width: 60rem) { .app-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* Trang tài xế: nút trong bảng và mã check-in */
+.board__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-xs); }
+.checkin-code { font-size: var(--text-lg); font-weight: 800; letter-spacing: 0.15em; }
