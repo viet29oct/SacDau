@@ -62,3 +62,17 @@ Trình duyệt ──HTTPS──> Cloudflare ──tunnel──> cloudflared ─
 - Log và ảnh gửi qua nhóm Zalo, **không commit vào repo** (ảnh dễ vượt 1 MB, CI chặn; log certbot có email).
 - Phi và Huấn không cần clone repo: đọc issue và file này trên GitHub, gửi kết quả qua Zalo. Việt commit vào repo.
 - Chỉ quét (ZAP, SSL Labs…) vào domain của nhóm.
+
+## Giữ chạy tới buổi demo (laptop Việt)
+
+Một lệnh bật cái nào đang tắt rồi kiểm tra 11 mục (máy không tự ngủ, Docker, backend, nginx, cloudflared, 3 tên miền):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File security\https\start-demo.ps1             # bật + kiểm tra
+powershell -ExecutionPolicy Bypass -File security\https\start-demo.ps1 -CheckOnly  # chỉ kiểm tra
+```
+
+- Backend chạy trong cửa sổ PowerShell riêng tên **"SacDau backend - KHONG DONG"**: đóng cửa sổ là API chết.
+- Ubuntu WSL tắt khi không còn tiến trình `wsl.exe` nào, kéo theo nginx và tunnel. Script bật một `wsl.exe ... sleep infinity` ẩn để giữ nó sống; khởi động lại máy thì chạy lại script.
+- Máy đã đặt không ngủ khi cắm sạc (`powercfg /change standby-timeout-ac 0`, `hibernate-timeout-ac 0`). Sau môn học trả lại: `standby-timeout-ac 15`, `hibernate-timeout-ac 180`.
+- Không gập màn hình nếu Windows đặt "gập máy = ngủ". Tắt tự khởi động lại của Windows Update: *Settings → Windows Update → Pause updates*.
