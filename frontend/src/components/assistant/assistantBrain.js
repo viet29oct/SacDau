@@ -208,19 +208,74 @@ function best(text, pick) {
   return top;
 }
 
+export const MAX_LENGTH = 300;
+
+// Vị trí cụm khớp đầu tiên, để trả lời 2 ý theo đúng thứ tự người dùng hỏi
+function firstHit(text, phrases) {
+  const padded = ` ${text} `;
+  const idx = phrases.map((p) => padded.indexOf(` ${p} `)).filter((i) => i >= 0);
+  return idx.length ? Math.min(...idx) : Infinity;
+}
+
+// Câu hỏi gợi ý tiếp theo sau mỗi câu trả lời
+const RELATED = {
+  freePorts: ['Cách đặt chỗ', 'Giá sạc bao nhiêu?'],
+  myBookings: ['Check-in như thế nào?', 'Huỷ đặt chỗ thế nào?'],
+  cancel: ['Mã check-in của tôi', 'Trả cọc bằng gì?'],
+  checkin: ['Mã check-in của tôi', 'Phí chiếm chỗ là gì?'],
+  deposit: ['Huỷ đặt chỗ thế nào?', 'Mã check-in của tôi'],
+  idleFee: ['Giá sạc bao nhiêu?', 'Check-in như thế nào?'],
+  price: ['Phí chiếm chỗ là gì?', 'Trả cọc bằng gì?'],
+  hours: ['Trạm nào còn trống?', 'Cách đặt chỗ'],
+  howToBook: ['Trạm nào còn trống?', 'Trả cọc bằng gì?'],
+  portStatus: ['Trạm nào còn trống?', 'Cách đặt chỗ'],
+};
+
+export const STARTERS = ['Trạm nào còn trống?', 'Mã check-in của tôi', 'Cách đặt chỗ', 'Huỷ đặt chỗ thế nào?', 'Giá sạc bao nhiêu?'];
+
+export function relatedFor(intents) {
+  const asked = new Set(intents.map((i) => i.example));
+  const out = [];
+  for (const i of intents) for (const q of RELATED[i.id] ?? []) if (!asked.has(q) && !out.includes(q)) out.push(q);
+  return out.length ? out.slice(0, 3) : STARTERS.slice(0, 3);
+}
+
+// Câu hỏi 2 ý ("giá sạc và cách huỷ"): trả lời thêm ý thứ 2 nếu nó khớp cụm từ riêng,
+// không phải cụm nằm trong cụm của ý 1 ("huỷ đặt chỗ" không kéo theo "cách đặt chỗ").
+function secondIntent(text, first, pick) {
+  const firstHits = pick(first).filter((p) => has(text, p));
+  let top = null;
+  let topScore = 0;
+  for (const intent of INTENTS) {
+    if (intent === first) continue;
+    const own = pick(intent).filter((p) => has(text, p) && !firstHits.some((f) => f.includes(p)));
+    const s = own.reduce((sum, p) => sum + p.split(' ').length, 0);
+    if (s > topScore) {
+      top = intent;
+      topScore = s;
+    }
+  }
+  return top;
+}
+
 export function classify(rawText) {
-  const text = normalize(rawText ?? '');
+  const text = normalize((rawText ?? '').slice(0, MAX_LENGTH));
   if (!text) return { type: 'refuse' };
   if (OFF_TOPIC.some((p) => has(text, p))) return { type: 'refuse' };
 
   const inDomain = DOMAIN.some((p) => has(text, p));
 
-  const strong = best(text, (i) => (inDomain ? [...i.strong, ...i.weak] : i.strong));
-  if (strong) return { type: 'answer', intent: strong };
+  const pick = (i) => (inDomain ? [...i.strong, ...i.weak] : i.strong);
+  const strong = best(text, pick);
+  if (strong) {
+    const second = secondIntent(text, strong, pick);
+    const intents = second ? [strong, second].sort((a, b) => firstHit(text, pick(a)) - firstHit(text, pick(b))) : [strong];
+    return { type: 'answer', intent: strong, intents, text };
+  }
 
   if (text.split(' ').length <= SHORT_WORDS) {
     const social = best(text, (i) => i.social ?? []);
-    if (social) return { type: 'answer', intent: social };
+    if (social) return { type: 'answer', intent: social, intents: [social], text };
   }
 
   // Có từ khoá yếu nhưng thiếu ngữ cảnh trạm sạc ("giá bao nhiêu", "huỷ thế nào"): hỏi lại
