@@ -15,10 +15,12 @@ function portState(port) {
   return { text: 'Đang trống', tone: 'free' };
 }
 
+const freeCount = (st) => st.ports?.filter((p) => portState(p).tone === 'free').length ?? 0;
+
 export default function StationsPage() {
   const [stations, setStations] = useState(null);
-  const [selected, setSelected] = useState(null);
-  const [bookingPort, setBookingPort] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [bookingPortId, setBookingPortId] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -31,21 +33,32 @@ export default function StationsPage() {
       });
   }, []);
 
+  // Một nguồn dữ liệu: trạm đang mở lấy từ danh sách, tải lại thì ghi đè vào danh sách,
+  // để bản đồ, danh sách và bảng cổng không bao giờ lệch nhau
+  const selected = stations?.find((s) => s.id === selectedId) ?? null;
+  const bookingPort = selected?.ports.find((p) => p.id === bookingPortId) ?? null;
+
   async function openStation(id) {
     setError('');
-    setBookingPort(null);
+    setBookingPortId(null);
+    setSelectedId(id);
     try {
-      setSelected(await api.get(`/stations/${id}`));
+      const fresh = await api.get(`/stations/${id}`);
+      setStations((list) => list.map((s) => (s.id === id ? fresh : s)));
     } catch (err) {
       setError(err.message);
     }
   }
 
-  // port:update: cập nhật cổng trong cả danh sách lẫn trạm đang mở
+  function closeStation() {
+    setSelectedId(null);
+    setBookingPortId(null);
+  }
+
+  // port:update: cập nhật cổng trong danh sách, kéo theo bản đồ và bảng cổng
   const applyUpdate = useCallback(({ portId, status, online }) => {
     const patch = (ports) => ports?.map((p) => (p.id === portId ? { ...p, status, online } : p));
     setStations((list) => list?.map((st) => ({ ...st, ports: patch(st.ports) })));
-    setSelected((st) => (st ? { ...st, ports: patch(st.ports) } : st));
   }, []);
   useSocketEvent('port:update', applyUpdate);
 
@@ -61,7 +74,7 @@ export default function StationsPage() {
     <div className="app-stack">
       <Card className="app-head">
         <h1 className="app-title">Trạm sạc</h1>
-        <p className="app-lead">Trạng thái cổng cập nhật trực tiếp. Chọn trạm để đặt chỗ.</p>
+        <p className="app-lead">Trạng thái cổng cập nhật trực tiếp. Chọn trạm trên bản đồ hoặc trong danh sách để đặt chỗ.</p>
       </Card>
 
       {error && (
@@ -73,101 +86,101 @@ export default function StationsPage() {
       {stations.length === 0 && !error && <p className="form-note">Chưa có trạm nào đang hoạt động.</p>}
 
       {stations.length > 0 && (
-        <StationMap
-          stations={stations}
-          freeCount={(st) => st.ports?.filter((p) => portState(p).tone === 'free').length ?? 0}
-          selectedId={selected?.id}
-          onSelect={openStation}
-        />
-      )}
+        <div className="app-split app-split--map">
+          <StationMap stations={stations} freeCount={freeCount} selectedId={selectedId} onSelect={openStation} />
 
-      {stations.length > 0 && (
-        <section className="board" aria-label="Danh sách trạm">
-          <div className="board__head">
-            <h2 className="board__title">Danh sách trạm</h2>
-            <span className="board__live">Cập nhật trực tiếp</span>
-          </div>
-          <table className="board__table">
-            <thead>
-              <tr>
-                <th scope="col">Trạm</th>
-                <th scope="col" className="num">
-                  Cổng trống
-                </th>
-                <th scope="col" className="num">
-                  <span className="visually-hidden">Thao tác</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {stations.map((st) => {
-                const free = st.ports?.filter((p) => portState(p).tone === 'free').length ?? 0;
-                return (
-                  <tr key={st.id}>
-                    <td className="board__port">{st.name}</td>
-                    <td className={`num state state--${free > 0 ? 'free' : 'down'}`}>
-                      {free}/{st.ports?.length ?? 0}
-                    </td>
-                    <td className="num">
-                      <Button variant="secondary" className="btn--sm" onClick={() => openStation(st.id)}>
-                        Xem cổng
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      {selected && (
-        <div className="app-split">
-          <section className="board" aria-label={`Cổng sạc ${selected.name}`}>
-            <div className="board__head">
-              <h2 className="board__title">{selected.name}</h2>
-              <span className="board__live">Cập nhật trực tiếp</span>
-            </div>
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Cổng</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col" className="num">
-                    <span className="visually-hidden">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {selected.ports.map((p) => {
-                  const state = portState(p);
-                  return (
-                    <tr key={p.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
-                      <td className="board__port">Cổng {p.portNumber}</td>
-                      <td className={`state state--${state.tone}`}>{state.text}</td>
-                      <td className="num">
-                        {p.serviceStatus !== 'maintenance' && (
-                          <Button
-                            variant={bookingPort?.id === p.id ? 'primary' : 'secondary'}
-                            className="btn--sm"
-                            onClick={() => setBookingPort(bookingPort?.id === p.id ? null : p)}
-                          >
-                            {bookingPort?.id === p.id ? 'Đang chọn' : 'Đặt chỗ'}
-                          </Button>
-                        )}
-                      </td>
+          <div className="app-stack">
+            {selected ? (
+              <section className="board" aria-label={`Cổng sạc ${selected.name}`}>
+                <div className="board__head on-ink">
+                  <h2 className="board__title">{selected.name}</h2>
+                  <Button variant="secondary" className="btn--sm" onClick={closeStation}>
+                    Tất cả trạm
+                  </Button>
+                </div>
+                <table className="board__table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Cổng</th>
+                      <th scope="col">Trạng thái</th>
+                      <th scope="col" className="num">
+                        <span className="visually-hidden">Thao tác</span>
+                      </th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </section>
+                  </thead>
+                  <tbody>
+                    {selected.ports.map((p) => {
+                      const state = portState(p);
+                      const chosen = bookingPortId === p.id;
+                      return (
+                        <tr key={p.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
+                          <td className="board__port">Cổng {p.portNumber}</td>
+                          <td className={`state state--${state.tone}`}>{state.text}</td>
+                          <td className="num">
+                            <Button
+                              variant={chosen ? 'primary' : 'secondary'}
+                              className="btn--sm"
+                              disabled={state.tone === 'down'}
+                              aria-pressed={chosen}
+                              onClick={() => setBookingPortId(chosen ? null : p.id)}
+                            >
+                              {chosen ? 'Đang chọn' : 'Đặt chỗ'}
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {selected.ports.some((p) => portState(p).tone === 'down') && (
+                  <p className="board__note">Cổng mất kết nối, lỗi hoặc bảo trì tạm thời không đặt được.</p>
+                )}
+                {!bookingPort && selected.ports.some((p) => portState(p).tone !== 'down') && (
+                  <p className="board__note">Chọn "Đặt chỗ" ở một cổng để chọn giờ và trả cọc.</p>
+                )}
+              </section>
+            ) : (
+              <section className="board" aria-label="Danh sách trạm">
+                <div className="board__head">
+                  <h2 className="board__title">Danh sách trạm</h2>
+                  <span className="board__live">Cập nhật trực tiếp</span>
+                </div>
+                <table className="board__table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Trạm</th>
+                      <th scope="col" className="num">
+                        Cổng trống
+                      </th>
+                      <th scope="col" className="num">
+                        <span className="visually-hidden">Thao tác</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stations.map((st) => {
+                      const free = freeCount(st);
+                      return (
+                        <tr key={st.id}>
+                          <td className="board__port">{st.name}</td>
+                          <td className={`num state state--${free > 0 ? 'free' : 'down'}`}>
+                            {free}/{st.ports?.length ?? 0}
+                          </td>
+                          <td className="num">
+                            <Button variant="secondary" className="btn--sm" onClick={() => openStation(st.id)}>
+                              Xem cổng
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
+            )}
 
-          {bookingPort ? (
-            <BookingForm key={bookingPort.id} port={bookingPort} stationName={selected.name} />
-          ) : (
-            <p className="form-note">Chọn "Đặt chỗ" ở một cổng để chọn giờ và trả cọc.</p>
-          )}
+            {bookingPort && <BookingForm key={bookingPort.id} port={bookingPort} stationName={selected.name} />}
+          </div>
         </div>
       )}
     </div>

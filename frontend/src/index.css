@@ -299,3 +299,6 @@ small, th, figcaption { font-weight: 500; }
 .station-map__dot { stroke: var(--color-ink); cursor: pointer; }
 .station-map__dot--free { fill: var(--color-accent); }
 .station-map__dot--down { fill: var(--color-muted); }
+.app-split--map { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.app-split--map > .station-map { position: sticky; top: var(--space-lg); }
+@media (max-width: 60rem) { .app-split--map { grid-template-columns: minmax(0, 1fr); } .app-split--map > .station-map { position: static; } }
