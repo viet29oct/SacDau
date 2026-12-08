@@ -307,3 +307,4 @@ small, th, figcaption { font-weight: 500; }
 .assistant__chip:hover { background: var(--color-paper-2); }
 .assistant__form { display: flex; gap: var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-md); }
 .assistant__form .field__input { flex: 1; min-width: 0; }
+.assistant__suggest { display: block; margin-top: var(--space-xs); }

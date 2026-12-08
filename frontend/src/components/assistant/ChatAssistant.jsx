@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import Button from '../ui/Button';
-import { classify, OUT_OF_SCOPE } from './assistantBrain';
+import { CLARIFY, classify, OUT_OF_SCOPE } from './assistantBrain';
 
 const SUGGESTIONS = ['Trạm nào còn trống?', 'Mã check-in của tôi', 'Cách đặt chỗ', 'Huỷ có mất cọc không?', 'Giá sạc bao nhiêu?'];
 
@@ -69,23 +69,32 @@ export default function ChatAssistant() {
     setInput('');
     setMessages((m) => [...m, { from: 'me', text }]);
 
-    const intent = classify(text);
+    const result = classify(text);
     let reply;
-    if (!intent) {
+    let suggest = null;
+    if (result.type === 'refuse') {
       reply = OUT_OF_SCOPE;
-    } else if (intent.kind === 'text') {
-      reply = intent.answer();
+    } else if (result.type === 'clarify') {
+      // Đoán được chủ đề thì gợi ý đúng câu hỏi để bấm, không tự trả lời thay
+      if (result.intent?.example) {
+        reply = `Mình chỉ hỗ trợ về trạm sạc SacDau. Có phải bạn muốn hỏi "${result.intent.example}"?`;
+        suggest = result.intent.example;
+      } else {
+        reply = CLARIFY;
+      }
+    } else if (result.intent.kind === 'text') {
+      reply = result.intent.answer();
     } else {
       setThinking(true);
       try {
-        reply = await answerLive(intent.id);
+        reply = await answerLive(result.intent.id);
       } catch (err) {
         reply = `Mình chưa lấy được dữ liệu: ${err.message}`;
       } finally {
         setThinking(false);
       }
     }
-    setMessages((m) => [...m, { from: 'bot', text: reply }]);
+    setMessages((m) => [...m, { from: 'bot', text: reply, suggest }]);
   }
 
   return (
@@ -102,6 +111,11 @@ export default function ChatAssistant() {
             {messages.map((m, i) => (
               <li key={i} className={`assistant__msg assistant__msg--${m.from}`}>
                 {m.text}
+                {m.suggest && (
+                  <button type="button" className="assistant__chip assistant__suggest" disabled={thinking} onClick={() => ask(m.suggest)}>
+                    {m.suggest}
+                  </button>
+                )}
               </li>
             ))}
             {thinking && (

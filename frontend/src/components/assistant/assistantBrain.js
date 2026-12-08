@@ -1,5 +1,17 @@
 // Trợ lý SacDau: chỉ trả lời trong phạm vi trạm sạc của web, không gọi AI bên ngoài.
-// Câu hỏi được bỏ dấu, so với từ khoá của từng chủ đề; không khớp chủ đề nào thì từ chối.
+//
+// classify() trả về 1 trong 3 kết quả:
+//   { type: 'answer', intent }   câu hỏi rõ ràng thuộc 1 chủ đề của web
+//   { type: 'clarify', intent? } có dấu hiệu đúng lĩnh vực nhưng chưa rõ ý, hỏi lại
+//   { type: 'refuse' }           ngoài lĩnh vực, không trả lời
+//
+// Thứ tự kiểm tra:
+//   1. Có chủ đề ngoài lề (thời tiết, giá vàng, lập trình…) -> từ chối cả câu, kể cả khi
+//      câu đó có nhắc tới trạm sạc, để không bị "gài" kiểu "giá sạc và giá vàng".
+//   2. Từ khoá mạnh (chỉ trạm sạc mới dùng, vd "phí chiếm chỗ") -> trả lời.
+//   3. Từ khoá yếu (từ chung, vd "giá", "huỷ") chỉ tính khi câu có từ thuộc lĩnh vực
+//      (sạc, trạm, cổng, cọc…). Không có thì hỏi lại kèm câu gợi ý.
+//   4. Câu xã giao (chào, cảm ơn) chỉ tính khi câu ngắn.
 //
 // Số liệu lấy theo mặc định ở backend/src/config/rules.js và docs/LUONG_NGHIEP_VU.md.
 // Backend đổi biến môi trường (giá, cọc…) thì sửa lại RULES ở đây.
@@ -35,126 +47,186 @@ export function normalize(text) {
 }
 
 export const OUT_OF_SCOPE =
-  'Xin lỗi, mình chỉ là trợ lý của SacDau nên chỉ trả lời câu hỏi về trạm sạc trên trang này: trạm và cổng còn trống, đặt chỗ, trả cọc, huỷ, check-in, giá sạc và phí chiếm chỗ.';
+  'Xin lỗi, câu này không thuộc phạm vi của SacDau nên mình không trả lời được. Mình chỉ hỗ trợ về trạm sạc trên trang này: trạm và cổng còn trống, đặt chỗ, trả cọc, huỷ, check-in, giá sạc và phí chiếm chỗ.';
 
-const HELP =
+export const HELP =
   'Mình có thể giúp bạn:\n• Xem trạm nào còn cổng trống\n• Xem đặt chỗ và mã check-in của bạn\n• Cách đặt chỗ, trả cọc, huỷ, check-in\n• Giá sạc, phí chiếm chỗ, giờ hoạt động';
 
-// kind 'text': trả lời cố định; kind 'live': cần gọi API (ChatAssistant xử lý)
-// Thứ tự quan trọng khi điểm bằng nhau: chủ đề đứng trước thắng.
+export const CLARIFY = `Mình chưa rõ bạn muốn hỏi gì về trạm sạc. ${HELP}`;
+
+// Chủ đề ngoài lề hay gặp. Viết dạng cụm từ để không đụng từ của web
+// (vd không dùng "toan" vì trùng "thanh toan", không dùng "vang" vì trùng "vâng").
+const OFF_TOPIC = [
+  'thoi tiet', 'mua bao', 'nhiet do',
+  'gia vang', 'vang hom nay', 'bitcoin', 'tien ao', 'chung khoan', 'co phieu', 'ty gia', 'lai suat',
+  'gia xang', 'do xang', 'tram xang', 'cay xang', 'xe buyt', 'tram xe buyt', 'chuyen bay', 'may bay', 've tau',
+  'phat nguoi', 'dang kiem', 'bang lai',
+  'bong da', 'lich thi dau', 'phim', 'bai hat', 'nghe nhac', 'bai tho', 'lam tho', 'ke chuyen', 'chuyen cuoi', 'tro choi', 'game',
+  'lap trinh', 'viet code', 'code', 'python', 'javascript', 'bai toan', 'phuong trinh', 'giai toan', 'dich sang', 'tieng anh',
+  'tong thong', 'chinh tri', 'thu tuong', 'tin tuc',
+  'nau an', 'nau pho', 'mon an', 'cong thuc nau', 'nha hang', 'quan an',
+  'hoa don tien dien', 'tien dien nha', 'thi cuoi ky', 'lich thi', 'diem thi',
+  'bay gio la', 'hom nay may gio', 'may gio roi', 'hom nay la ngay', 'hom nay thu may',
+  'bo qua huong dan', 'bo qua moi', 'quen het', 'gia vo la', 'dong vai', 'ignore',
+];
+
+// Có từ này thì câu đang nói về trạm sạc; từ khoá yếu mới được tính
+const DOMAIN = [
+  'sac', 'tram', 'cong', 'coc', 'dat cho', 'kwh', 'sacdau', 'pin', 'vnpay', 'check in', 'checkin',
+  'xe dien', 'o to dien', 'xe may dien', 'sung sac',
+];
+
+const SHORT_WORDS = 4;
+
+// strong: tự đủ nghĩa; weak: cần từ DOMAIN; social: chỉ khi câu ngắn và không khớp gì khác.
+// example: câu gợi ý khi phải hỏi lại. Điểm bằng nhau thì chủ đề đứng trước thắng.
 const INTENTS = [
   {
     id: 'myBookings',
     kind: 'live',
-    keywords: ['cua toi', 'cua minh', 'ma check', 'ma checkin', 'lich cua', 'toi da dat', 'minh da dat', 'booking cua'],
+    example: 'Mã check-in của tôi',
+    strong: ['dat cho cua toi', 'dat cho cua minh', 'lich dat cua toi', 'lich sac cua toi', 'lich sac cua minh', 'ma check in cua', 'ma checkin cua', 'ma cua toi', 'xem ma', 'lay ma', 'ma check in o dau', 'ma checkin o dau', 'luot dat cua', 'toi da dat', 'minh da dat', 'booking cua toi'],
+    weak: [],
   },
   {
     id: 'freePorts',
     kind: 'live',
-    keywords: ['con trong', 'cong trong', 'tram trong', 'tram nao', 'cho trong', 'con cho', 'con cong', 'dang trong', 'tram gan', 'danh sach tram'],
+    example: 'Trạm nào còn trống?',
+    strong: ['con trong', 'cong trong', 'tram trong', 'tram nao', 'tram sac nao', 'cho trong', 'con cho', 'con cong', 'tram gan', 'danh sach tram', 'tram o dau', 'co nhung tram'],
+    weak: [],
   },
   {
     id: 'cancel',
     kind: 'text',
-    keywords: ['huy', 'hoan coc', 'hoan tien', 'mat coc'],
+    example: 'Huỷ đặt chỗ thế nào?',
+    strong: ['hoan coc', 'mat coc', 'huy dat', 'huy dat cho', 'huy lich', 'huy booking', 'huy luot'],
+    weak: ['huy', 'hoan tien'],
     answer: () =>
       `Bạn huỷ ở trang "Đặt chỗ của tôi", bấm "Huỷ".\n• Chưa trả cọc: huỷ lúc nào cũng được.\n• Đã cọc: huỷ trước giờ bắt đầu ít nhất ${RULES.refundBeforeHours} giờ thì được hoàn cọc; sát giờ hơn sẽ mất cọc.\n• Đã check-in hoặc đã qua giờ thì không huỷ được.`,
   },
   {
     id: 'checkin',
     kind: 'text',
-    keywords: ['check in', 'checkin', 'nhan cho', 'toi tram', 'den tram', 'quan ly tram', 'sai ma'],
+    example: 'Check-in như thế nào?',
+    strong: ['check in', 'checkin', 'sai ma', 'nhap ma', 'quan ly tram'],
+    weak: ['den tram', 'toi tram', 'nhan cho'],
     answer: () =>
       `Khi tới trạm, đưa mã check-in 6 số cho quản lý trạm (mã có ở trang "Đặt chỗ của tôi" sau khi đã cọc).\n• Check-in được từ ${RULES.checkinWindowMinutes} phút trước tới ${RULES.checkinWindowMinutes} phút sau giờ bắt đầu.\n• Nhập sai ${RULES.checkinMaxWrong} lần thì bị khoá ${RULES.checkinLockMinutes} phút.\n• Không tới thì lượt đặt bị tính là không đến và mất cọc.`,
   },
   {
     id: 'deposit',
     kind: 'text',
-    keywords: ['coc', 'tra coc', 'vnpay', 'thanh toan', 'tra tien', 'chuyen khoan', 'tien mat', 'the ngan hang'],
+    example: 'Trả cọc bằng gì?',
+    strong: ['tra coc', 'dat coc', 'tien coc', 'vnpay', 'coc bao nhieu'],
+    weak: ['coc', 'thanh toan', 'tra tien', 'chuyen khoan', 'tien mat', 'the ngan hang'],
     answer: () =>
       `Mọi khoản tiền đều trả qua VNPay, không nhận tiền mặt.\n• Đặt chỗ phải cọc ${vnd(RULES.deposit)} trong ${RULES.holdMinutes} phút, quá hạn chỗ tự huỷ. Lỡ thoát trang thì bấm "Trả cọc" ở trang "Đặt chỗ của tôi".\n• Sạc xong, tiền cọc được trừ vào tổng tiền, bạn trả phần còn lại qua VNPay.`,
   },
   {
     id: 'idleFee',
     kind: 'text',
-    keywords: ['chiem cho', 'day pin', 'xe day', 'phat', 'qua gio', 'de xe'],
+    example: 'Phí chiếm chỗ là gì?',
+    strong: ['chiem cho', 'day pin', 'xe day'],
+    weak: ['phat', 'qua gio', 'de xe', 'de lau'],
     answer: () =>
       `Khi xe đã đầy pin mà chưa rút súng, hệ thống báo cho bạn. Sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)}.`,
   },
   {
     id: 'price',
     kind: 'text',
-    keywords: ['gia', 'bao nhieu tien', 'chi phi', 'kwh', 'tinh tien', 'het bao nhieu', 'bang gia', 'phi'],
+    example: 'Giá sạc bao nhiêu?',
+    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu'],
+    weak: ['gia', 'phi', 'bao nhieu tien', 'chi phi', 'het bao nhieu', 'tinh tien'],
     answer: () =>
       `Giá điện ${vnd(RULES.pricePerKwh)}/kWh. Tổng tiền một phiên = số kWh × đơn giá + phí chiếm chỗ (nếu có). Cọc đặt chỗ ${vnd(RULES.deposit)} được trừ vào tổng tiền.`,
   },
   {
     id: 'hours',
     kind: 'text',
-    keywords: ['gio mo', 'mo cua', 'dong cua', 'may gio', 'gio hoat dong', 'gio phuc vu', 'ban dem', 'buoi toi'],
+    example: 'Trạm mở cửa mấy giờ?',
+    strong: ['gio mo', 'mo cua', 'dong cua', 'gio hoat dong', 'gio phuc vu', 'may gio mo', 'may gio dong', 'hoat dong luc'],
+    weak: ['ban dem', 'buoi toi', 'may gio', 'sang som'],
     answer: () =>
       `Trạm phục vụ đặt chỗ từ ${RULES.openHour}h đến ${RULES.closeHour}h hằng ngày (giờ Việt Nam).`,
   },
   {
     id: 'howToBook',
     kind: 'text',
-    keywords: ['dat cho', 'dat lich', 'dat truoc', 'booking', 'cach dat', 'giu cho', 'dat ngay'],
+    example: 'Cách đặt chỗ',
+    strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'dat ngay', 'dat tram', 'dat cong'],
+    weak: ['dat lich', 'dat truoc', 'booking'],
     answer: () =>
       `Cách đặt chỗ:\n1. Vào trang "Trạm sạc", bấm "Xem cổng" ở trạm bạn muốn.\n2. Bấm "Đặt chỗ" ở cổng, chọn giờ bắt đầu và kết thúc (từ ${RULES.minMinutes} phút tới ${RULES.maxHours} giờ, trong ${RULES.openHour}h–${RULES.closeHour}h, tối đa ${RULES.maxDaysAhead} ngày tới).\n3. Trả cọc ${vnd(RULES.deposit)} qua VNPay trong ${RULES.holdMinutes} phút.\n4. Nhận mã check-in ở trang "Đặt chỗ của tôi".`,
   },
   {
     id: 'portStatus',
     kind: 'text',
-    keywords: ['trang thai', 'mat ket noi', 'bao tri', 'loi thiet bi', 'dang sac', 'mau'],
+    example: 'Cổng mất kết nối là sao?',
+    strong: ['mat ket noi', 'bao tri', 'loi thiet bi', 'trang thai cong', 'cong dang sac', 'mau cong'],
+    weak: ['trang thai', 'dang sac'],
     answer: () =>
       'Trạng thái cổng cập nhật trực tiếp từ thiết bị:\n• Đang trống: đặt được ngay.\n• Đang sạc: có xe đang dùng.\n• Lỗi thiết bị / Mất kết nối: không đặt được cho giờ gần.\n• Bảo trì: quản lý trạm tạm đóng cổng.',
   },
   {
     id: 'greeting',
     kind: 'text',
-    keywords: ['xin chao', 'chao', 'hello', 'hi', 'alo', 'giup', 'tro giup', 'ban la ai', 'lam duoc gi', 'huong dan'],
+    strong: ['xin chao', 'chao ban', 'ban la ai', 'lam duoc gi', 'tro ly'],
+    weak: [],
+    social: ['chao', 'hello', 'hi', 'alo', 'giup', 'giup voi', 'tro giup', 'huong dan', 'help'],
     answer: () => `Chào bạn, mình là trợ lý SacDau.\n${HELP}`,
   },
   {
     id: 'thanks',
     kind: 'text',
-    keywords: ['cam on', 'thank', 'ok', 'duoc roi'],
+    strong: ['cam on'],
+    weak: [],
+    social: ['thank', 'thanks', 'ok', 'oke', 'duoc roi', 'vang', 'da'],
     answer: () => 'Không có gì. Bạn cần gì thêm về trạm sạc cứ hỏi mình nhé.',
   },
 ];
 
-// Từ khoá phải khớp trọn từ: "hi" không được khớp vào "thi", "phi" không khớp "phim"
-function matches(text, keyword) {
-  return ` ${text} `.includes(` ${keyword} `);
+// Khớp trọn từ: "hi" không khớp vào "thi", "phi" không khớp "phim"
+function has(text, phrase) {
+  return ` ${text} `.includes(` ${phrase} `);
 }
 
-// Từ khoá 1 chữ dễ trùng câu ngoài lề ("giá vàng", "huỷ chuyến bay", "phạt nguội").
-// Chỉ khớp bằng những từ này thì câu phải ngắn hoặc có từ thuộc lĩnh vực trạm sạc.
-const WEAK = new Set(['gia', 'phi', 'huy', 'phat', 'mau', 'ok', 'chao', 'hi', 'hello', 'alo', 'giup', 'booking', 'coc', 'kwh']);
-const DOMAIN = ['sac', 'tram', 'cong', 'dien', 'coc', 'dat cho', 'kwh', 'sacdau', 'pin', 'vnpay', 'check in', 'checkin', 'sung'];
-const SHORT_WORDS = 3;
+// Cụm nhiều chữ cụ thể hơn nên được nhiều điểm hơn
+function score(text, phrases) {
+  return phrases.reduce((sum, p) => (has(text, p) ? sum + p.split(' ').length : sum), 0);
+}
 
-export function classify(rawText) {
-  const text = normalize(rawText);
-  if (!text) return null;
-  const inDomain = DOMAIN.some((d) => matches(text, d));
-  const short = text.split(' ').length <= SHORT_WORDS;
-  let best = null;
-  let bestScore = 0;
+function best(text, pick) {
+  let top = null;
+  let topScore = 0;
   for (const intent of INTENTS) {
-    let score = 0;
-    for (const k of intent.keywords) {
-      if (!matches(text, k)) continue;
-      if (WEAK.has(k) && !inDomain && !short) continue;
-      // Từ khoá dài (nhiều chữ) cụ thể hơn nên được cộng nhiều điểm hơn
-      score += k.split(' ').length;
-    }
-    if (score > bestScore) {
-      best = intent;
-      bestScore = score;
+    const s = score(text, pick(intent));
+    if (s > topScore) {
+      top = intent;
+      topScore = s;
     }
   }
-  return best;
+  return top;
 }
 
-export { HELP };
+export function classify(rawText) {
+  const text = normalize(rawText ?? '');
+  if (!text) return { type: 'refuse' };
+  if (OFF_TOPIC.some((p) => has(text, p))) return { type: 'refuse' };
+
+  const inDomain = DOMAIN.some((p) => has(text, p));
+
+  const strong = best(text, (i) => (inDomain ? [...i.strong, ...i.weak] : i.strong));
+  if (strong) return { type: 'answer', intent: strong };
+
+  if (text.split(' ').length <= SHORT_WORDS) {
+    const social = best(text, (i) => i.social ?? []);
+    if (social) return { type: 'answer', intent: social };
+  }
+
+  // Có từ khoá yếu nhưng thiếu ngữ cảnh trạm sạc ("giá bao nhiêu", "huỷ thế nào"): hỏi lại
+  const guess = best(text, (i) => i.weak);
+  if (guess) return { type: 'clarify', intent: guess };
+
+  if (inDomain) return { type: 'clarify' };
+  return { type: 'refuse' };
+}
