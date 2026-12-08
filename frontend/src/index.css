@@ -93,7 +93,7 @@ small, th, figcaption { font-weight: 500; }
 /* The station board (a built product sample in a slot) */
 .board { border: var(--rule-bar) solid var(--color-ink); background: var(--color-paper-3); }
 .board__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); padding: var(--space-md) var(--space-lg); background: var(--color-ink); color: var(--color-paper); }
-.board__title { font-weight: 800; }
+.board__title { font-size: inherit; line-height: inherit; font-weight: 800; }
 .board__live { font-size: var(--text-sm); font-weight: 500; color: var(--color-accent-lit); }
 .board__table { width: 100%; border-collapse: collapse; }
 .board__table th { padding: var(--space-sm) var(--space-lg); border-bottom: var(--rule-bar) solid var(--color-ink); font-size: var(--text-sm); color: var(--color-muted); text-align: left; }
