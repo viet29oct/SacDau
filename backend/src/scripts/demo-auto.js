@@ -5,7 +5,10 @@
 //   - phiên vừa được trả tiền -> cắm sạc cổng còn lại khi chưa ai check-in (phiên trái phép), rồi rút
 // Ctrl+C để dừng; dừng hẳn thì sau 60–90 giây các cổng thành "Mất kết nối".
 //
-// Dùng: npm run demo:auto
+// Chạy mạch Wokwi thì dùng `npm run demo:ipn` (thêm --ipn-only): chỉ tự xác nhận VNPay, không nối MQTT,
+// cắm/rút do người demo bấm nút trên mạch. Chạy cả hai cùng nối ST01 thì trạng thái cổng đá nhau.
+//
+// Dùng: npm run demo:auto | npm run demo:ipn
 // Cần: backend đang chạy, mosquitto/stations.local có ST01=<mật khẩu MQTT trạm>
 require('dotenv/config');
 const crypto = require('crypto');
@@ -25,10 +28,11 @@ const CHARGE_SECONDS = 30;
 const UNAUTHORIZED_DELAY_SECONDS = 8;
 const UNAUTHORIZED_SECONDS = 25;
 const API = `http://localhost:${process.env.PORT ?? 3000}`;
+const IPN_ONLY = process.argv.includes('--ipn-only');
 
 const file = path.join(__dirname, '..', '..', '..', 'mosquitto', 'stations.local');
 const match = fs.existsSync(file) && fs.readFileSync(file, 'utf8').match(new RegExp(`^${STATION}=(\\S+)`, 'm'));
-if (!match) {
+if (!match && !IPN_ONLY) {
   console.error(`Thiếu mật khẩu MQTT của trạm ${STATION} trong mosquitto/stations.local`);
   process.exit(1);
 }
@@ -51,11 +55,13 @@ const signVnpay = (params) => {
   return crypto.createHmac('sha512', process.env.VNPAY_HASH_SECRET).update(data, 'utf-8').digest('hex');
 };
 
-const client = mqtt.connect(process.env.MQTT_BROKER_URL ?? 'mqtt://localhost:1883', {
-  username: STATION,
-  password: match[1],
-  clientId: `${STATION}-auto-${process.pid}`,
-});
+const client = IPN_ONLY
+  ? null
+  : mqtt.connect(process.env.MQTT_BROKER_URL ?? 'mqtt://localhost:1883', {
+      username: STATION,
+      password: match[1],
+      clientId: `${STATION}-auto-${process.pid}`,
+    });
 
 function publishAll() {
   for (const [num, port] of Object.entries(ports)) {
@@ -166,10 +172,12 @@ async function tick() {
   if (busy) return;
   busy = true;
   try {
-    unplugDue();
     await confirmPayments();
-    await plugCheckedIn();
-    await scheduleUnauthorized();
+    if (!IPN_ONLY) {
+      unplugDue();
+      await plugCheckedIn();
+      await scheduleUnauthorized();
+    }
   } catch (err) {
     log(`lỗi: ${err.message}`);
   } finally {
@@ -177,17 +185,24 @@ async function tick() {
   }
 }
 
-client.on('connect', () => {
-  log(`Đã nối broker bằng ${STATION}, mọi cổng rảnh. Thao tác trên giao diện, Ctrl+C để dừng.`);
-  publishAll();
-  setInterval(publishAll, HEARTBEAT_MS);
+if (IPN_ONLY) {
+  log('Chỉ tự xác nhận VNPay; cắm/rút sạc bằng nút trên mạch Wokwi. Ctrl+C để dừng.');
   setInterval(tick, TICK_MS);
-});
-client.on('error', (err) => {
-  console.error('MQTT lỗi:', err.message);
-  process.exit(1);
-});
+} else {
+  client.on('connect', () => {
+    log(`Đã nối broker bằng ${STATION}, mọi cổng rảnh. Thao tác trên giao diện, Ctrl+C để dừng.`);
+    publishAll();
+    setInterval(publishAll, HEARTBEAT_MS);
+    setInterval(tick, TICK_MS);
+  });
+  client.on('error', (err) => {
+    console.error('MQTT lỗi:', err.message);
+    process.exit(1);
+  });
+}
 process.on('SIGINT', () => {
-  log('Dừng. Sau 60–90 giây các cổng sẽ "Mất kết nối".');
-  client.end(true, () => pool.end().finally(() => process.exit(0)));
+  log(IPN_ONLY ? 'Dừng.' : 'Dừng. Sau 60–90 giây các cổng sẽ "Mất kết nối".');
+  const done = () => pool.end().finally(() => process.exit(0));
+  if (client) client.end(true, done);
+  else done();
 });
