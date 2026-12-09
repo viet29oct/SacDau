@@ -8,18 +8,22 @@ const { logAudit } = require('../services/audit');
 
 const router = Router();
 
-// Sự cố cổng sạc (fault / offline) do hệ thống tự mở (sessionEngine, watchdog); quản lý trạm xem
+// Sự cố cổng sạc (fault, offline, overheat, high_humidity, power_unstable) do hệ thống tự mở
+// (sessionEngine, watchdog); quản lý trạm xem
 // và đóng kèm ghi chú. Phục vụ báo cáo "sự cố & thời gian ngừng hoạt động" (LUONG_NGHIEP_VU mục 10).
 
 const INCIDENT_SELECT = `
-  SELECT i.*, p.station_id, s.owner_id AS station_owner_id
+  SELECT i.*, p.station_id, p.port_number, s.name AS station_name, s.owner_id AS station_owner_id
   FROM incidents i JOIN ports p ON p.id = i.port_id JOIN stations s ON s.id = p.station_id`;
 
 const toIncident = (row) => ({
   id: row.id,
   portId: row.port_id,
   stationId: row.station_id,
+  stationName: row.station_name,
+  portNumber: row.port_number,
   type: row.type,
+  detail: row.detail,
   openedAt: row.opened_at,
   recoveredAt: row.recovered_at,
   resolvedAt: row.resolved_at,

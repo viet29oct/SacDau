@@ -9,6 +9,8 @@
 // Hợp đồng bản tin: docs/contracts.md mục 1. Luồng nghiệp vụ: docs/LUONG_NGHIEP_VU.md.
 //   - Nút bấm  = cắm / rút súng sạc (nhấn giữ 2s = giả lập lỗi fault, nhấn ngắn lúc fault = reset)
 //   - Biến trở = công suất sạc; vặn về 0 = xe đã đầy pin nhưng chưa rút súng (vẫn "charging")
+//     vặn qua lại liên tục khi đang sạc = công suất không ổn định (backend mở sự cố power_unstable)
+//   - DHT22 = nhiệt độ + độ ẩm; kéo nhiệt độ >= 60°C / độ ẩm >= 85% để backend cảnh báo
 
 // ===== Cấu hình =====
 // WiFi, broker, mật khẩu trạm nằm trong secrets.h (không commit).
@@ -30,6 +32,8 @@ const char* STATION_ID = MQTT_USER;   // mã trạm = username MQTT (ACL station
 #define RECONNECT_MS         3000UL
 #define OVERHEAT_C           80.0f
 #define MAX_POWER_KW         22.0f
+#define POWER_PUBLISH_KW      1.0f    // công suất đổi >= 1 kW -> gửi sớm, không chờ heartbeat
+#define MIN_PUBLISH_GAP_MS  1000UL    // gửi sớm tối đa 1 bản tin/giây mỗi cổng
 #define VALID_EPOCH  1700000000UL     // trước mốc này coi như chưa đồng bộ NTP
 
 DHT dht(DHT_PIN, DHT_TYPE);
@@ -56,14 +60,16 @@ struct Port {
   // Gửi bản tin
   bool dirty;                  // đổi trạng thái chưa gửi được -> gửi ngay khi có kết nối
   unsigned long lastPublishMs;
+  float lastPublishedKw;
 };
 
 Port ports[2] = {
-  { 1, 16, 17, 18, 32, "idle", 0.0f, false, false, 0, 0, true, 0 },
-  { 2, 19, 21, 22, 33, "idle", 0.0f, false, false, 0, 0, true, 0 },
+  { 1, 16, 17, 18, 32, "idle", 0.0f, false, false, 0, 0, true, 0, 0.0f },
+  { 2, 19, 21, 22, 33, "idle", 0.0f, false, false, 0, 0, true, 0, 0.0f },
 };
 
 float temperature = NAN;
+float humidity = NAN;
 unsigned long lastDhtMs = 0;
 unsigned long lastLoopMs = 0;
 unsigned long lastWifiTryMs = 0;
@@ -129,10 +135,13 @@ bool publishStatus(Port &p) {
   doc["stationId"] = STATION_ID;
   doc["portId"] = p.portId;
   doc["status"] = p.status;
-  doc["powerKw"] = roundf(currentPowerKw(p) * 100) / 100;
+  float kw = currentPowerKw(p);
+  doc["powerKw"] = roundf(kw * 100) / 100;
   doc["energyKwh"] = roundf(p.energyKwh * 1000) / 1000;
   if (isnan(temperature)) doc["temperature"] = nullptr;
   else doc["temperature"] = roundf(temperature * 10) / 10;
+  if (isnan(humidity)) doc["humidity"] = nullptr;
+  else doc["humidity"] = roundf(humidity * 10) / 10;
   // Chưa đồng bộ NTP -> gửi null, server tự dùng giờ của server (contract)
   if (clockSynced()) doc["timestamp"] = isoTimestamp();
   else doc["timestamp"] = nullptr;
@@ -142,6 +151,7 @@ bool publishStatus(Port &p) {
   String topic = String("stations/") + STATION_ID + "/status";
   bool ok = mqtt.publish(topic.c_str(), payload);
   Serial.printf("[pub] %s -> %s : %s\n", topic.c_str(), ok ? "OK" : "FAIL", payload);
+  if (ok) p.lastPublishedKw = kw;
   return ok;
 }
 
@@ -220,6 +230,7 @@ void loop() {
     float t = dht.readTemperature();
     if (isnan(t)) Serial.println("[dht] doc nhiet do that bai");
     temperature = t;
+    humidity = dht.readHumidity();
   }
 
   for (auto &p : ports) {
@@ -234,8 +245,10 @@ void loop() {
       p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0f);   // chỉ tăng trong phiên
     }
 
-    // Gửi ngay khi đổi trạng thái; ngoài ra gửi heartbeat định kỳ
-    if (p.dirty || nowMs - p.lastPublishMs >= HEARTBEAT_MS) {
+    // Gửi ngay khi đổi trạng thái hoặc công suất đổi rõ; ngoài ra gửi heartbeat định kỳ
+    bool powerMoved = fabsf(currentPowerKw(p) - p.lastPublishedKw) >= POWER_PUBLISH_KW
+                      && nowMs - p.lastPublishMs >= MIN_PUBLISH_GAP_MS;
+    if (p.dirty || powerMoved || nowMs - p.lastPublishMs >= HEARTBEAT_MS) {
       if (publishStatus(p)) {
         p.dirty = false;
         p.lastPublishMs = nowMs;

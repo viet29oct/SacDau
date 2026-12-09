@@ -54,6 +54,14 @@ module.exports = {
   IDLE_DETECT_MINUTES: 5, // công suất thấp liên tục 5' -> báo xe đầy
   IDLE_GRACE_MINUTES: 15, // sau khi báo, ân hạn 15' rồi mới tính phí chiếm chỗ
 
+  // Sự cố theo điều kiện vận hành (mở khi chạm ngưỡng, phục hồi khi xuống dưới ngưỡng - độ trễ)
+  OVERHEAT_WARN_C: 60, // thiết bị tự báo fault ở 80°C, backend cảnh báo sớm hơn
+  HIGH_HUMIDITY_PCT: 85,
+  CONDITION_HYSTERESIS: 5, // tránh mở/đóng liên tục khi giá trị dao động quanh ngưỡng
+  POWER_SWING_KW: 3, // 2 bản tin liền nhau lệch >= 3 kW tính là 1 lần nhảy
+  POWER_SWING_COUNT: 3, // >= 3 lần nhảy trong cửa sổ -> công suất không ổn định
+  POWER_SWING_WINDOW_SECONDS: 60,
+
   // Watchdog
   OFFLINE_AFTER_SECONDS: 60,
   WATCHDOG_GRACE_SECONDS: 90,

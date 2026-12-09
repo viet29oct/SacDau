@@ -104,8 +104,14 @@ router.get(
   rbacMiddleware('admin'),
   asyncHandler(async (req, res) => {
     const status = req.query.status === 'refunded' ? 'refunded' : 'due';
-    const { rows } = await query('SELECT * FROM payments WHERE refund_status = $1 ORDER BY paid_at, id', [status]);
-    ok(res, rows.map(toPayment));
+    // Kèm tên/email người trả để admin biết hoàn cho ai (hoàn tay ngoài hệ thống)
+    const { rows } = await query(
+      `SELECT p.*, u.name AS payer_name, u.email AS payer_email
+       FROM payments p LEFT JOIN users u ON u.id = p.user_id
+       WHERE p.refund_status = $1 ORDER BY p.paid_at, p.id`,
+      [status],
+    );
+    ok(res, rows.map((row) => ({ ...toPayment(row), payerName: row.payer_name, payerEmail: row.payer_email })));
   }),
 );
 

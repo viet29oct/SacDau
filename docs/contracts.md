@@ -34,6 +34,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
   "powerKw": 7.4,
   "energyKwh": 12.3,
   "temperature": 29.5,
+  "humidity": 62.0,
   "timestamp": "2026-10-12T10:00:00Z"
 }
 ```
@@ -46,6 +47,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 | `powerKw` | number | 0 – 22 | công suất hiện tại |
 | `energyKwh` | number | ≥ 0 | điện năng tích luỹ của phiên hiện tại, **chỉ tăng**, về `0` khi bắt đầu phiên mới |
 | `temperature` | number \| null | | không có cảm biến/đọc lỗi thì gửi `null` |
+| `humidity` | number \| null | 0 – 100 (%) | tuỳ chọn; không có cảm biến/đọc lỗi thì gửi `null` hoặc bỏ field |
 | `timestamp` | string \| null | ISO 8601 UTC | chưa đồng bộ NTP thì gửi `null` |
 
 **Ý nghĩa `status` (bắt buộc):**
@@ -64,7 +66,8 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 3. `charging` và cổng chưa có phiên mở → mở phiên mới, chụp `unit_price` lúc mở. Gán booking **chỉ khi** có booking `checked_in` trên cổng này, check-in trong vòng 15 phút trước đó và chưa có phiên. Không có → **phiên trái phép** (`userId = null`, `unauthorized = true`), báo quản lý trạm. Nếu `energyKwh` đầu tiên > 0.5 → lưu làm mốc (`energy_start_kwh`), chỉ tính phần tăng thêm, gắn `needsReview`.
 4. `charging` và cổng đã có phiên → `energy_kwh = max(cũ, mới)`; tăng vượt `22 kW × thời gian` → bỏ giá trị, gắn `needsReview`. Công suất ≤ 0.1 kW liên tục ≥ 5 phút → bắt đầu đếm phí chiếm chỗ (`idle_since`), sau 15 phút ân hạn tính 1.000đ/phút, trần 100.000đ.
 5. `idle`/`fault` và có phiên mở → đóng phiên: `energy_kwh = max(cũ, payload)`, `cost = energyCost + idleFee`, trừ cọc, ghi `end_reason`. `fault` không tính phí chiếm chỗ và mở `incident`.
-6. Sau mỗi bước, phát sự kiện WebSocket (mục 1b).
+6. Sự cố theo điều kiện vận hành (chỉ cảnh báo, không đóng phiên, không chặn đặt chỗ — muốn chặn thì quản lý bật bảo trì): `temperature` ≥ 60°C → `overheat`; `humidity` ≥ 85% → `high_humidity`; đang `charging` mà trong 60 giây gần nhất công suất nhảy ≥ 3 lần (2 bản tin liền nhau lệch ≥ 3 kW) → `power_unstable`. Phục hồi (`recoveredAt`) khi nhiệt độ < 55°C, độ ẩm < 80%, hoặc 60 giây không còn lần nhảy nào. Ngưỡng ở `backend/src/config/rules.js`.
+7. Sau mỗi bước, phát sự kiện WebSocket (mục 1b).
 
 **Mock khi chưa có ESP32 thật:** `mosquitto_pub` với tài khoản MQTT của trạm (lệnh mẫu ở `mosquitto/README.md`), hoặc `npm run e2e:demo` trong `backend/`.
 
@@ -85,7 +88,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 | Event | Payload | Ai nhận |
 |---|---|---|
 | `session:update` | object `ChargingSession` (mục 3) | Tài xế sở hữu phiên, quản lý của trạm, admin |
-| `alert` | `{ type, stationId, portId, sessionId?, message }` — `type` ∈ `unauthorized_session` \| `vehicle_full` \| `idle_fee_started` \| `port_offline` \| `port_fault` | Quản lý của trạm + admin; `vehicle_full`/`idle_fee_started` gửi thêm cho tài xế của phiên |
+| `alert` | `{ type, stationId, portId, sessionId?, message }` — `type` ∈ `unauthorized_session` \| `vehicle_full` \| `idle_fee_started` \| `port_offline` \| `port_fault` \| `port_overheat` \| `port_high_humidity` \| `port_power_unstable` | Quản lý của trạm + admin; `vehicle_full`/`idle_fee_started` gửi thêm cho tài xế của phiên |
 
 ---
 
@@ -239,12 +242,13 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 
 ```json
 {
-  "id": 3, "portId": 10, "stationId": 1, "type": "offline",
+  "id": 3, "portId": 10, "stationId": 1, "stationName": "Trạm Cầu Giấy", "portNumber": 1,
+  "type": "overheat", "detail": "Nhiệt độ 72.5°C (ngưỡng 60°C)",
   "openedAt": "...", "recoveredAt": "...", "resolvedAt": null, "resolvedBy": null, "note": null
 }
 ```
 
-`type` ∈ `fault` \| `offline`. `recoveredAt` = lúc thiết bị báo bình thường trở lại; `resolvedAt` = lúc quản lý đóng sự cố.
+`type` ∈ `fault` \| `offline` \| `overheat` \| `high_humidity` \| `power_unstable` (3 loại sau: mục 1, quy tắc 6). `detail` = giá trị đo lúc mở/mở lại sự cố, `null` với `fault`/`offline`. `recoveredAt` = lúc thiết bị báo bình thường trở lại; `resolvedAt` = lúc quản lý đóng sự cố.
 
 ---
 
@@ -312,7 +316,7 @@ Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend �
 | POST | `/payments` *(chủ phiên)* | `{ chargingSessionId }` | `{ paymentId, paymentUrl }` |
 | GET | `/payments/:id` *(người trả / admin)* | — | `Payment` |
 | GET | `/payments/:id/checkout` *(người trả)* | — | `{ paymentUrl }` — dựng lại đúng link cũ khi còn `pending` và chưa hết hạn |
-| GET | `/payments/refunds` *(admin)* | `?status=due\|refunded` (mặc định `due`) | `Payment[]` |
+| GET | `/payments/refunds` *(admin)* | `?status=due\|refunded` (mặc định `due`) | `Payment[]`, mỗi phần tử thêm `payerName`, `payerEmail` |
 | POST | `/payments/:id/mark-refunded` *(admin)* | `{ note? }` | `Payment` |
 
 **Điều kiện `POST /payments`:** phiên đã đóng, `userId` là người gọi, `amountDue > 0`, chưa có giao dịch `session` thành công; đang có giao dịch `pending` chưa hết hạn → `PAYMENT_IN_PROGRESS`; đã trả đủ → `PAYMENT_ALREADY_PROCESSED`. Số tiền = `amountDue`. Giao dịch hết hạn sau 15 phút (cọc: 5 phút).

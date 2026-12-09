@@ -9,7 +9,7 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 ## 1. Theo vai trò
 
 **Tài xế** (`driver`, tự đăng ký)
-- Tìm trạm trên bản đồ (public), lọc theo trạng thái / khoảng cách (đường chim bay)
+- Tìm trạm trên bản đồ (public), lọc theo trạng thái / khoảng cách (đường chim bay, từ vị trí hiện tại của trình duyệt)
 - Xem trạng thái từng cổng real-time
 - Đặt chỗ theo khung giờ (15 phút – 4 giờ, trong 6h–22h), **trả cọc VNPay ngay** (5 phút không trả → tự huỷ); tới trạm chưa đặt thì "đặt ngay"
 - Huỷ đặt chỗ (trước ≥ 2 giờ được hoàn cọc)
@@ -34,7 +34,8 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 
 **Hệ thống / IoT**
 - ESP32 gửi telemetry qua MQTT (broker có xác thực theo trạm) → backend tự suy ra phiên sạc; phiên chỉ gắn với tài xế qua check-in
-- Phát hiện cổng mất kết nối (watchdog), lỗi `fault` (quá nhiệt) → tự mở sự cố
+- Phát hiện cổng mất kết nối (watchdog), lỗi `fault` → tự mở sự cố
+- Cảnh báo sớm từ cảm biến: quá nhiệt (≥ 60°C), độ ẩm cao (≥ 85%), công suất sạc dao động liên tục → tự mở sự cố
 - Phát hiện xe đầy pin (công suất ≈ 0) để tính phí chiếm chỗ
 
 ## 2. Theo môn học
