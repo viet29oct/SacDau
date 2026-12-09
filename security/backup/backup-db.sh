@@ -4,6 +4,7 @@
 #   ./backup-db.sh                 tạo bản sao lưu mới, giữ 7 bản mới nhất
 #   ./backup-db.sh restore-test    phục hồi bản mới nhất vào DB tạm, so số dòng, rồi xoá DB tạm
 #   ./backup-db.sh list            liệt kê các bản sao lưu
+#   COPY_TO=<thư mục> ./backup-db.sh   sao lưu rồi chép thêm 1 bản sang thư mục đó
 #
 # Bản sao lưu nằm NGOÀI repo (mặc định ~/sacdau-backups) vì có dữ liệu người dùng.
 # Không commit, không gửi file .dump qua Zalo.
@@ -18,13 +19,14 @@ DB_USER="${DB_USER:-sacdau_user}"
 DB_NAME="${DB_NAME:-sacdau}"
 BACKUP_DIR="${BACKUP_DIR:-$HOME/sacdau-backups}"
 KEEP="${KEEP:-7}"
+COPY_TO="${COPY_TO:-}"   # để trống thì không chép đi đâu
 TEST_DB=sacdau_restore_test
 TABLES=(users bookings)
 
 die() { echo "LỖI: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 check_docker() {
@@ -76,6 +78,20 @@ do_backup() {
     done <<< "$old"
   fi
   echo "Hiện có $(list_backups | wc -l | tr -d ' ') bản trong $BACKUP_DIR"
+
+  [[ -n "$COPY_TO" ]] && copy_offsite "$file"
+  return 0
+}
+
+# Bản thứ hai ở nơi khác (vd thư mục OneDrive), để hỏng ổ laptop vẫn còn bản sao lưu.
+# Cũng chỉ giữ KEEP bản mới nhất.
+copy_offsite() {
+  mkdir -p "$COPY_TO"
+  cp -f -- "$1" "$COPY_TO/"
+  echo "Đã chép sang: $COPY_TO/$(basename "$1")"
+  ls -1t "$COPY_TO"/sacdau_*.dump 2>/dev/null | tail -n +"$((KEEP + 1))" | while IFS= read -r f; do
+    rm -f -- "$f"
+  done
 }
 
 drop_test_db() {
