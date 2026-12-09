@@ -48,10 +48,23 @@ export default function Navbar() {
                 Đặt chỗ
               </NavLink>
             )}
-            {user?.role === 'owner' && (
+            {(user?.role === 'owner' || user?.role === 'admin') && (
               <NavLink to="/station-dashboard" className="app-nav__link" onClick={closeMenu}>
-                Quản lý trạm
+                {user?.role === 'admin' ? 'Vận hành trạm' : 'Quản lý trạm'}
               </NavLink>
+            )}
+            {user?.role === 'admin' && (
+              <>
+                <NavLink to="/admin/stations" className="app-nav__link" onClick={closeMenu}>
+                  Trạm & cổng
+                </NavLink>
+                <NavLink to="/admin/users" className="app-nav__link" onClick={closeMenu}>
+                  Tài khoản
+                </NavLink>
+                <NavLink to="/admin/refunds" className="app-nav__link" onClick={closeMenu}>
+                  Hoàn cọc
+                </NavLink>
+              </>
             )}
             {(user?.role === 'owner' || user?.role === 'admin') && (
               <NavLink to="/reports" className="app-nav__link" onClick={closeMenu}>

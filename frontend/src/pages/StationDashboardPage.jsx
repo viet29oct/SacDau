@@ -7,9 +7,25 @@ import Input from '../components/ui/Input';
 
 const SESSIONS_SHOWN = 10;
 const ALERTS_SHOWN = 5;
+const MAX_PORT_POWER_KW = 22; // contracts.md mục 4, giới hạn kWh khi đóng tay
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
 const formatTime = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+const formatDateTime = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+
+const INCIDENT_LABEL = {
+  fault: 'Lỗi thiết bị',
+  offline: 'Mất kết nối',
+  overheat: 'Quá nhiệt',
+  high_humidity: 'Độ ẩm cao',
+  power_unstable: 'Công suất dao động',
+};
+
+function incidentState(i) {
+  if (i.resolvedAt) return { text: 'Đã đóng', tone: 'busy' };
+  if (i.recoveredAt) return { text: 'Đã phục hồi, chờ đóng', tone: 'free' };
+  return { text: 'Đang xảy ra', tone: 'down' };
+}
 
 const bookingLabel = {
   pending: 'Chờ cọc',
@@ -66,6 +82,15 @@ export default function StationDashboardPage() {
   const [checkInDone, setCheckInDone] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const [incidents, setIncidents] = useState([]);
+  const [incidentView, setIncidentView] = useState('open');
+  const [resolving, setResolving] = useState(null); // { id, note }
+  const [portBusy, setPortBusy] = useState(null);
+  const [affected, setAffected] = useState(null); // { portId, bookings }
+  const [closing, setClosing] = useState(null); // { session, energyKwh, note }
+  const [actionError, setActionError] = useState('');
+  const [actionDone, setActionDone] = useState('');
+
   const station = stations?.find((s) => String(s.id) === stationId) ?? null;
   const portLabel = (portId) => {
     const port = station?.ports.find((p) => p.id === portId);
@@ -83,6 +108,14 @@ export default function StationDashboardPage() {
     setBookings(b);
     setSessions(s);
   }, []);
+
+  const loadIncidents = useCallback(async (view) => {
+    setIncidents(await api.get(`/incidents?status=${view}`));
+  }, []);
+
+  useEffect(() => {
+    loadIncidents(incidentView).catch((err) => setLoadError(err.message));
+  }, [incidentView, loadIncidents]);
 
   useEffect(() => {
     loadStations().catch((err) => setLoadError(err.message));
@@ -114,7 +147,90 @@ export default function StationDashboardPage() {
 
   useSocketEvent('alert', (a) => {
     setAlerts((list) => [{ ...a, at: new Date().toISOString() }, ...list].slice(0, ALERTS_SHOWN));
+    // Cảnh báo cổng thường đi kèm sự cố mới mở hoặc mở lại -> tải lại bảng sự cố
+    if (a.type?.startsWith('port_')) loadIncidents(incidentView).catch(() => {});
   });
+
+  function startAction() {
+    setActionError('');
+    setActionDone('');
+  }
+
+  async function toggleMaintenance(port) {
+    const toMaintenance = port.serviceStatus !== 'maintenance';
+    if (toMaintenance && !window.confirm(`Bật bảo trì Cổng ${port.portNumber}? Tài xế sẽ không đặt được cổng này.`)) return;
+    startAction();
+    setPortBusy(port.id);
+    try {
+      const result = await api.patch(`/ports/${port.id}/service`, {
+        serviceStatus: toMaintenance ? 'maintenance' : 'in_service',
+      });
+      setStations((list) =>
+        list.map((s) => ({ ...s, ports: s.ports.map((p) => (p.id === port.id ? { ...p, ...result.port } : p)) })),
+      );
+      setAffected(result.affectedBookings.length ? { portId: port.id, bookings: result.affectedBookings } : null);
+      setActionDone(
+        toMaintenance
+          ? `Cổng ${port.portNumber} đang bảo trì.${result.affectedBookings.length ? ` Có ${result.affectedBookings.length} lượt đặt bị ảnh hưởng bên dưới.` : ''}`
+          : `Cổng ${port.portNumber} hoạt động lại.`,
+      );
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setPortBusy(null);
+    }
+  }
+
+  async function cancelAffected(booking) {
+    if (!window.confirm(`Huỷ lượt đặt #${booking.id}? Cọc của tài xế sẽ vào danh sách cần hoàn.`)) return;
+    startAction();
+    try {
+      await api.patch(`/bookings/${booking.id}/cancel`, { reason: 'Cổng bảo trì' });
+      setAffected((a) => {
+        const rest = a.bookings.filter((b) => b.id !== booking.id);
+        return rest.length ? { ...a, bookings: rest } : null;
+      });
+      setActionDone(`Đã huỷ lượt #${booking.id}, cọc chuyển sang danh sách cần hoàn.`);
+      loadStationData(stationId).catch((err) => setLoadError(err.message));
+    } catch (err) {
+      setActionError(err.message);
+    }
+  }
+
+  async function submitForceClose(e) {
+    e.preventDefault();
+    startAction();
+    setSubmitting(true);
+    try {
+      const closed = await api.post(`/sessions/${closing.session.id}/force-close`, {
+        energyKwh: Number(closing.energyKwh),
+        note: closing.note.trim(),
+      });
+      setSessions((list) => list.map((s) => (s.id === closed.id ? closed : s)));
+      setClosing(null);
+      setActionDone(`Đã đóng phiên #${closed.id}: ${closed.energyKwh} kWh, ${formatVnd(closed.cost ?? 0)}.`);
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submitResolve(e) {
+    e.preventDefault();
+    startAction();
+    setSubmitting(true);
+    try {
+      await api.patch(`/incidents/${resolving.id}/resolve`, { note: resolving.note.trim() });
+      setActionDone(`Đã đóng sự cố #${resolving.id}.`);
+      setResolving(null);
+      await loadIncidents(incidentView);
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function submitCheckIn(e, attachSessionId) {
     e?.preventDefault();
@@ -156,12 +272,16 @@ export default function StationDashboardPage() {
 
   const waiting = bookings.filter((b) => b.status === 'confirmed');
   const stats = station ? todayStats(station, sessions) : null;
+  const stationIncidents = incidents.filter((i) => i.stationId === station?.id);
+  const portOf = (portId) => station?.ports.find((p) => p.id === portId);
+  // force-close chỉ khi phiên đang mở và (cổng offline hoặc phiên needsReview) — contracts.md mục 4
+  const canForceClose = (s) => !s.endedAt && (s.needsReview || portOf(s.portId)?.online === false);
 
   return (
     <div className="app-stack">
       <Card className="app-head">
         <h1 className="app-title">{station ? station.name : 'Quản lý trạm'}</h1>
-        <p className="app-lead">Check-in tài xế bằng mã, theo dõi cổng và phiên sạc của trạm theo thời gian thực.</p>
+        <p className="app-lead">Check-in tài xế bằng mã, theo dõi cổng, phiên sạc và sự cố của trạm theo thời gian thực.</p>
         {stations?.length > 1 && (
           <div className="field app-head__picker">
             <label htmlFor="station" className="field__label">
@@ -179,6 +299,10 @@ export default function StationDashboardPage() {
                 setPendingAttach(null);
                 setCheckInError('');
                 setCheckInDone('');
+                setAffected(null);
+                setClosing(null);
+                setResolving(null);
+                startAction();
               }}
             >
               {stations.map((s) => (
@@ -241,6 +365,17 @@ export default function StationDashboardPage() {
             ))}
           </ul>
         </section>
+      )}
+
+      {actionError && (
+        <p className="form-error" role="alert">
+          {actionError}
+        </p>
+      )}
+      {actionDone && (
+        <p className="form-note" role="status">
+          {actionDone}
+        </p>
       )}
 
       {station && (
@@ -323,20 +458,56 @@ export default function StationDashboardPage() {
                 <tr>
                   <th scope="col">Cổng</th>
                   <th scope="col">Trạng thái</th>
+                  <th scope="col" className="num">
+                    <span className="visually-hidden">Thao tác</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {station.ports.map((port) => {
                   const state = portState(port);
+                  const inMaintenance = port.serviceStatus === 'maintenance';
                   return (
                     <tr key={port.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
                       <td className="board__port">Cổng {port.portNumber}</td>
                       <td className={`state state--${state.tone}`}>{state.text}</td>
+                      <td className="num">
+                        <Button
+                          variant="secondary"
+                          className="btn--sm"
+                          disabled={portBusy === port.id}
+                          aria-busy={portBusy === port.id || undefined}
+                          onClick={() => toggleMaintenance(port)}
+                        >
+                          {inMaintenance ? 'Tắt bảo trì' : 'Bật bảo trì'}
+                        </Button>
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            {affected && (
+              <>
+                <p className="board__note">
+                  Lượt đặt sắp tới trên Cổng {portOf(affected.portId)?.portNumber}: huỷ để hoàn cọc, hoặc đổi cổng khi
+                  check-in.
+                </p>
+                <ul className="app-list">
+                  {affected.bookings.map((b) => (
+                    <li key={b.id} className="app-list__row">
+                      <span>
+                        <span className="app-list__time">{formatDateTime(b.startTime)}</span> · lượt #{b.id} ·{' '}
+                        {b.driverName ?? 'Tài xế'}
+                      </span>
+                      <Button variant="secondary" className="btn--sm" onClick={() => cancelAffected(b)}>
+                        Huỷ, hoàn cọc
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </section>
         </div>
       )}
@@ -397,6 +568,9 @@ export default function StationDashboardPage() {
                     Tiền
                   </th>
                   <th scope="col">Trạng thái</th>
+                  <th scope="col" className="num">
+                    <span className="visually-hidden">Thao tác</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -407,11 +581,163 @@ export default function StationDashboardPage() {
                     <td>{formatTime(s.startedAt)}</td>
                     <td className="num">{Number(s.energyKwh).toLocaleString('vi-VN')} kWh</td>
                     <td className="num">{s.endedAt ? formatVnd(s.cost ?? 0) : '—'}</td>
-                    <td>{sessionState(s)}</td>
+                    <td>
+                      {sessionState(s)}
+                      {s.needsReview && <p className="form-note">Cần kiểm tra số điện</p>}
+                    </td>
+                    <td className="num">
+                      {canForceClose(s) && (
+                        <Button
+                          variant="secondary"
+                          className="btn--sm"
+                          onClick={() => {
+                            startAction();
+                            setClosing({ session: s, energyKwh: String(s.energyKwh), note: '' });
+                          }}
+                        >
+                          Đóng tay
+                        </Button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+          {closing && (
+            <form onSubmit={submitForceClose} className="form-panel app-inline-form">
+              <h3 className="app-subtitle">Đóng tay phiên #{closing.session.id}</h3>
+              <p className="form-note">
+                Nhập số điện đọc trên công tơ của cổng. Hệ thống chỉ nhận từ {closing.session.energyKwh} kWh (số đo
+                cuối) tới số đo cuối cộng {MAX_PORT_POWER_KW} kW × thời gian mất tín hiệu. Thao tác được ghi audit.
+              </p>
+              <Input
+                id="force-energy"
+                label="Điện năng cuối (kWh)"
+                type="number"
+                step="0.01"
+                min={closing.session.energyKwh}
+                required
+                value={closing.energyKwh}
+                onChange={(e) => setClosing({ ...closing, energyKwh: e.target.value })}
+              />
+              <Input
+                id="force-note"
+                label="Ghi chú"
+                required
+                maxLength={500}
+                placeholder="Vd: thiết bị mất kết nối, đọc công tơ tại trạm"
+                value={closing.note}
+                onChange={(e) => setClosing({ ...closing, note: e.target.value })}
+              />
+              <div className="board__actions app-inline-form__actions">
+                <Button variant="secondary" onClick={() => setClosing(null)}>
+                  Thôi
+                </Button>
+                <Button type="submit" disabled={submitting} aria-busy={submitting || undefined}>
+                  {submitting ? 'Đang đóng…' : 'Đóng phiên'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
+      {station && (
+        <section className="board" aria-label="Sự cố">
+          <div className="board__head on-ink">
+            <h2 className="board__title">Sự cố</h2>
+            <div className="board__actions">
+              <Button
+                variant={incidentView === 'open' ? 'primary' : 'secondary'}
+                className="btn--sm"
+                aria-pressed={incidentView === 'open'}
+                onClick={() => setIncidentView('open')}
+              >
+                Chưa đóng
+              </Button>
+              <Button
+                variant={incidentView === 'resolved' ? 'primary' : 'secondary'}
+                className="btn--sm"
+                aria-pressed={incidentView === 'resolved'}
+                onClick={() => setIncidentView('resolved')}
+              >
+                Đã đóng
+              </Button>
+            </div>
+          </div>
+          {stationIncidents.length === 0 ? (
+            <p className="board__note">
+              {incidentView === 'open' ? 'Trạm không có sự cố nào chưa đóng.' : 'Chưa có sự cố nào đã đóng.'}
+            </p>
+          ) : (
+            <table className="board__table">
+              <thead>
+                <tr>
+                  <th scope="col">Sự cố</th>
+                  <th scope="col">Cổng</th>
+                  <th scope="col">Mở lúc</th>
+                  <th scope="col">Chi tiết</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col" className="num">
+                    <span className="visually-hidden">Thao tác</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {stationIncidents.map((i) => {
+                  const state = incidentState(i);
+                  return (
+                    <tr key={i.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
+                      <td className="board__port">{INCIDENT_LABEL[i.type] ?? i.type}</td>
+                      <td>Cổng {i.portNumber}</td>
+                      <td>{formatDateTime(i.openedAt)}</td>
+                      <td>
+                        {i.detail ?? '—'}
+                        {i.note && <p className="form-note">Ghi chú: {i.note}</p>}
+                      </td>
+                      <td className={`state state--${state.tone}`}>{state.text}</td>
+                      <td className="num">
+                        {!i.resolvedAt && (
+                          <Button
+                            variant="secondary"
+                            className="btn--sm"
+                            onClick={() => {
+                              startAction();
+                              setResolving({ id: i.id, note: '' });
+                            }}
+                          >
+                            Đóng sự cố
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {resolving && (
+            <form onSubmit={submitResolve} className="form-panel app-inline-form">
+              <h3 className="app-subtitle">Đóng sự cố #{resolving.id}</h3>
+              <Input
+                id="resolve-note"
+                label="Đã xử lý thế nào"
+                required
+                maxLength={1000}
+                placeholder="Vd: đã kiểm tra quạt tản nhiệt, nhiệt độ về bình thường"
+                value={resolving.note}
+                onChange={(e) => setResolving({ ...resolving, note: e.target.value })}
+              />
+              <div className="board__actions app-inline-form__actions">
+                <Button variant="secondary" onClick={() => setResolving(null)}>
+                  Thôi
+                </Button>
+                <Button type="submit" disabled={submitting} aria-busy={submitting || undefined}>
+                  {submitting ? 'Đang đóng…' : 'Đóng sự cố'}
+                </Button>
+              </div>
+            </form>
           )}
         </section>
       )}
