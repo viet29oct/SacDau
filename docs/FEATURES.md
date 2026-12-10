@@ -16,6 +16,7 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 - Nhận mã check-in 6 số, đưa cho quản lý trạm khi tới
 - Theo dõi phiên sạc real-time, nhận cảnh báo xe đầy pin / bắt đầu tính phí chiếm chỗ
 - Lịch sử phiên + chi phí; trả phần còn lại qua VNPay (còn nợ thì không đặt chỗ mới được)
+- Trợ lý hỏi đáp trên trang Trạm sạc và Đặt chỗ: trả lời theo luật viết sẵn (giá lấy từ `GET /config`), chỉ trong phạm vi trạm sạc, không gọi dịch vụ AI bên ngoài
 
 **Quản lý trạm** (`owner`, admin tạo — không tự đăng ký)
 - Xem trạm được phân công và booking hôm nay
@@ -59,4 +60,4 @@ Ghi lại để không ai đề xuất lại giữa đường. Muốn thêm lạ
 - Điều khiển thiết bị từ server (khoá/mở cổng, dừng sạc từ xa) — mạch chỉ gửi 1 chiều
 - Hoàn tiền tự động qua API VNPay — admin hoàn tay rồi xác nhận
 - Routing thật tới trạm (OSRM/pgRouting) — dùng đường chim bay
-- Đánh giá trạm, chatbot, ví điện tử, app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường
+- Đánh giá trạm, chatbot gọi AI (trợ lý hiện có chỉ dùng luật viết sẵn), ví điện tử, app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường
