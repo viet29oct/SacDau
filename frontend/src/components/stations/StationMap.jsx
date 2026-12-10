@@ -9,8 +9,11 @@ const SINGLE_ZOOM = 14;
 // Zoom tối thiểu khi bay về vị trí người dùng, đủ gần để thấy đường quanh mình
 const LOCATE_ZOOM = 15;
 
-// Pane riêng cho vùng trống, dưới overlayPane (400) nên chấm trạm luôn nằm trên và bấm được
+// Pane riêng cho vùng trống và vị trí người dùng, dưới overlayPane (400) của chấm trạm,
+// nên chấm trạm luôn nằm trên và bấm được (thứ tự JSX không quyết định thứ tự vẽ SVG)
 const GAPS_PANE_Z = 350;
+const ME_PANE_Z = 390;
+const GAP_STYLE = { className: 'station-map__gap', weight: 2, fillOpacity: 0.35 };
 
 function gapTooltip(feature, layer) {
   const km2 = Number(feature.properties?.dt_km2);
@@ -47,7 +50,7 @@ function LocateControl({ here, onLocate, locating }) {
       button.innerHTML = CROSSHAIR_SVG;
       buttonRef.current = button;
 
-      const flyTo = (pos) => map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), LOCATE_ZOOM));
+      const flyTo = (pos) => control._map && map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), LOCATE_ZOOM));
       L.DomEvent.disableClickPropagation(bar);
       L.DomEvent.on(button, 'click', (e) => {
         L.DomEvent.preventDefault(e);
@@ -100,9 +103,33 @@ export default function StationMap({ stations, freeCount, selectedId, onSelect, 
           {gaps && (
             <GeoJSON
               data={gaps}
-              style={{ className: 'station-map__gap', weight: 2, fillOpacity: 0.35 }}
+              style={GAP_STYLE}
               onEachFeature={gapTooltip}
             />
+          )}
+        </Pane>
+        <Pane name="me" style={{ zIndex: ME_PANE_Z }}>
+          {here && (
+            <>
+              {/* Vòng sai số (mét) không bắt chuột, để vẫn bấm được chấm trạm nằm trong vòng */}
+              {here.accuracy > 0 && (
+                <Circle
+                  center={[here.lat, here.lng]}
+                  radius={here.accuracy}
+                  interactive={false}
+                  pathOptions={{ className: 'station-map__accuracy', weight: 1, fillOpacity: 0.12 }}
+                />
+              )}
+              <CircleMarker
+                center={[here.lat, here.lng]}
+                radius={7}
+                pathOptions={{ className: 'station-map__me', weight: 3, fillOpacity: 1 }}
+              >
+                <Tooltip direction="top" offset={[0, -8]}>
+                  Vị trí của bạn
+                </Tooltip>
+              </CircleMarker>
+            </>
           )}
         </Pane>
         {points.map((s) => {
@@ -123,28 +150,6 @@ export default function StationMap({ stations, freeCount, selectedId, onSelect, 
             </CircleMarker>
           );
         })}
-        {here && (
-          <>
-            {/* Vòng sai số (mét) không bắt chuột, để vẫn bấm được chấm trạm nằm trong vòng */}
-            {here.accuracy > 0 && (
-              <Circle
-                center={[here.lat, here.lng]}
-                radius={here.accuracy}
-                interactive={false}
-                pathOptions={{ className: 'station-map__accuracy', weight: 1, fillOpacity: 0.12 }}
-              />
-            )}
-            <CircleMarker
-              center={[here.lat, here.lng]}
-              radius={7}
-              pathOptions={{ className: 'station-map__me', weight: 3, fillOpacity: 1 }}
-            >
-              <Tooltip direction="top" offset={[0, -8]}>
-                Vị trí của bạn
-              </Tooltip>
-            </CircleMarker>
-          </>
-        )}
       </MapContainer>
     </div>
   );

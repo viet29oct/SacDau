@@ -293,9 +293,6 @@ small, th, figcaption { font-weight: 500; }
 @media (max-width: 60rem) { .app-split { grid-template-columns: minmax(0, 1fr); } }
 
 /* Trang tài xế: nút trong bảng và mã check-in */
-/* Vùng trống (chỉ admin). TẠM: style .qml vùng trống của Dương chưa có trong repo;
-   có file thì thay 2 màu dưới cho khớp. Màu đỏ cam để tách khỏi cobalt (chấm trạm) */
-.station-map__gap { fill: oklch(64% 0.19 35); stroke: oklch(48% 0.17 35); stroke-dasharray: 6 4; }
 .board__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-xs); }
 .checkin-code { font-size: var(--text-lg); font-weight: 800; letter-spacing: 0.15em; }
 
@@ -333,7 +330,9 @@ small, th, figcaption { font-weight: 500; }
 .station-map__accuracy { fill: var(--color-ink); stroke: var(--color-ink); stroke-dasharray: 4 4; }
 .station-map__locate a { display: flex; align-items: center; justify-content: center; color: var(--color-ink); }
 .station-map__locate a[aria-busy="true"] { cursor: progress; opacity: 0.55; }
-.board__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+/* Vùng trống (chỉ admin). TẠM: style .qml vùng trống của Dương chưa có trong repo;
+   có file thì thay 2 màu dưới cho khớp. Màu đỏ cam để tách khỏi cobalt (chấm trạm) */
+.station-map__gap { fill: oklch(64% 0.19 35); stroke: oklch(48% 0.17 35); stroke-dasharray: 6 4; }
 .app-split--map { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
 .app-split--map > .station-map { position: sticky; top: var(--space-lg); }
 @media (max-width: 60rem) { .app-split--map { grid-template-columns: minmax(0, 1fr); } .app-split--map > .station-map { position: static; } }

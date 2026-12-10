@@ -69,6 +69,8 @@ export default function StationsPage() {
         return res.json();
       })
       .then((data) => {
+        // File hỏng làm L.geoJSON ném lỗi lúc render, trắng cả trang, nên chặn ở đây
+        if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw new Error('GeoJSON sai');
         if (!cancelled) setGaps(data);
       })
       .catch(() => {
@@ -268,6 +270,7 @@ export default function StationsPage() {
                         href={directionsUrl(selected.location, here)}
                         target="_blank"
                         rel="noopener noreferrer"
+                        aria-label="Chỉ đường tới trạm trên Google Maps (mở tab mới)"
                       >
                         Chỉ đường
                       </a>
