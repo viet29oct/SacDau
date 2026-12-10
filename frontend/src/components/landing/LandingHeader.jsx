@@ -17,9 +17,15 @@ export default function LandingHeader() {
         </Link>
 
         <nav className="site-nav__links" aria-label="Chính">
-          <Link to="/stations" className="site-nav__link site-nav__link--wide">
-            Tìm trạm
-          </Link>
+          {user ? (
+            <Link to="/stations" className="site-nav__link site-nav__link--wide">
+              Tìm trạm
+            </Link>
+          ) : (
+            <a href="#ban-do" className="site-nav__link site-nav__link--wide">
+              Tìm trạm
+            </a>
+          )}
           {user ? (
             <button
               type="button"

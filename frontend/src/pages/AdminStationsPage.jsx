@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import '../styles/ops.css';
 
 const EMPTY_FORM = { name: '', code: '', lat: '', lng: '', portsCount: '2' };
 
@@ -113,35 +113,48 @@ export default function AdminStationsPage() {
 
   if (stations === null) {
     return (
-      <p className="loading" role="status">
-        Đang tải…
-      </p>
+      <div className="ops-page">
+        <p className="ops-loading" role="status">
+          Đang tải…
+        </p>
+      </div>
     );
   }
 
+  const activeCount = stations.filter((s) => s.isActive).length;
+  const inactiveCount = stations.length - activeCount;
+
   return (
-    <div className="app-stack">
-      <Card className="app-head">
-        <h1 className="app-title">Trạm &amp; cổng</h1>
-        <p className="app-lead">
-          Tạo, sửa, ngừng hoạt động trạm và phân công quản lý. Trạm chỉ nhận đặt chỗ khi đang hoạt động và đã có quản lý.
-        </p>
-      </Card>
+    <div className="ops-page">
+      <header className="ops-head ops-head__row">
+        <div>
+          <h1 className="ops-title">Trạm &amp; cổng</h1>
+          <p className="ops-lead">
+            Tạo, sửa, ngừng hoạt động trạm và phân công quản lý. Trạm chỉ nhận đặt chỗ khi đang hoạt động và đã có quản lý.
+          </p>
+        </div>
+        <div className="ops-summary-strip" aria-label="Tóm tắt trạm">
+          <span className="ops-chip ops-chip--free">{activeCount} đang hoạt động</span>
+          <span className={`ops-chip ${inactiveCount > 0 ? 'ops-chip--down' : 'ops-chip--neutral'}`}>
+            {inactiveCount} đã ngừng
+          </span>
+        </div>
+      </header>
 
       {error && (
-        <p className="form-error" role="alert">
+        <p className="ops-banner ops-banner--err" role="alert">
           {error}
         </p>
       )}
       {done && (
-        <p className="form-note" role="status">
+        <p className="ops-banner ops-banner--ok" role="status">
           {done}
         </p>
       )}
 
-      <div className="app-split">
-        <form onSubmit={submit} className="form-panel">
-          <h2 className="app-subtitle">{editingId ? 'Sửa trạm' : 'Tạo trạm mới'}</h2>
+      <div className="ops-admin-grid">
+        <form onSubmit={submit} className="ops-card ops-card--pad ops-form-card">
+          <h2 className="ops-card__title">{editingId ? 'Sửa trạm' : 'Tạo trạm mới'}</h2>
           <Input
             id="station-name"
             label="Tên trạm"
@@ -160,30 +173,32 @@ export default function AdminStationsPage() {
               onChange={(e) => setForm({ ...form, code: e.target.value })}
             />
           )}
-          <Input
-            id="station-lat"
-            label="Vĩ độ"
-            type="number"
-            step="any"
-            min="-90"
-            max="90"
-            required
-            placeholder="Vd: 21.0368"
-            value={form.lat}
-            onChange={(e) => setForm({ ...form, lat: e.target.value })}
-          />
-          <Input
-            id="station-lng"
-            label="Kinh độ"
-            type="number"
-            step="any"
-            min="-180"
-            max="180"
-            required
-            placeholder="Vd: 105.7829"
-            value={form.lng}
-            onChange={(e) => setForm({ ...form, lng: e.target.value })}
-          />
+          <div className="ops-field-pair">
+            <Input
+              id="station-lat"
+              label="Vĩ độ"
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              required
+              placeholder="Vd: 21.0368"
+              value={form.lat}
+              onChange={(e) => setForm({ ...form, lat: e.target.value })}
+            />
+            <Input
+              id="station-lng"
+              label="Kinh độ"
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              required
+              placeholder="Vd: 105.7829"
+              value={form.lng}
+              onChange={(e) => setForm({ ...form, lng: e.target.value })}
+            />
+          </div>
           {!editingId && (
             <Input
               id="station-ports"
@@ -197,99 +212,109 @@ export default function AdminStationsPage() {
             />
           )}
           {formError && (
-            <p className="form-error" role="alert">
+            <p className="ops-banner ops-banner--err" role="alert">
               {formError}
             </p>
           )}
-          <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
-            {submitting ? 'Đang lưu…' : editingId ? 'Lưu thay đổi' : 'Tạo trạm'}
-          </Button>
-          {editingId && (
-            <Button variant="secondary" className="btn--block" onClick={resetForm}>
-              Thôi, tạo trạm mới
+          <div className="ops-actions">
+            <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
+              {submitting ? 'Đang lưu…' : editingId ? 'Lưu thay đổi' : 'Tạo trạm'}
             </Button>
-          )}
+            {editingId && (
+              <Button variant="secondary" className="btn--block" onClick={resetForm}>
+                Thôi, tạo trạm mới
+              </Button>
+            )}
+          </div>
         </form>
 
-        <section className="board" aria-label="Danh sách trạm">
-          <div className="board__head">
-            <h2 className="board__title">Danh sách trạm</h2>
-            <span className="board__live">{stations.filter((s) => s.isActive).length} đang hoạt động</span>
+        <section className="ops-card" aria-label="Danh sách trạm">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Danh sách trạm</h2>
+            <span className="ops-chip ops-chip--free">{activeCount} đang hoạt động</span>
           </div>
           {stations.length === 0 ? (
-            <p className="board__note">Chưa có trạm nào.</p>
+            <p className="ops-empty">Chưa có trạm nào.</p>
           ) : (
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Trạm</th>
-                  <th scope="col" className="num">
-                    Cổng
-                  </th>
-                  <th scope="col">Quản lý</th>
-                  <th scope="col" className="num">
-                    <span className="visually-hidden">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {stations.map((st) => (
-                  <tr key={st.id} className={st.isActive ? undefined : 'board__row--down'}>
-                    <td>
-                      <span className="board__port">{st.name}</span>
-                      <p className="form-note">
-                        {st.isActive ? 'Đang hoạt động' : 'Đã ngừng hoạt động'} · {st.location.lat.toFixed(4)},{' '}
-                        {st.location.lng.toFixed(4)}
-                      </p>
-                    </td>
-                    <td className="num">{st.ports.length}</td>
-                    <td>
-                      {st.isActive ? (
-                        <select
-                          id={`owner-${st.id}`}
-                          name={`owner-${st.id}`}
-                          aria-label={`Quản lý của ${st.name}`}
-                          className="field__input"
-                          disabled={busyId === st.id}
-                          value={st.ownerId ?? ''}
-                          onChange={(e) => assignOwner(st, e.target.value)}
-                        >
-                          {!st.ownerId && <option value="">Chưa phân công</option>}
-                          {owners.map((o) => (
-                            <option key={o.id} value={o.id} disabled={!o.isActive}>
-                              {o.isActive ? o.name : `${o.name} (đã khoá)`}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        ownerName(st.ownerId) ?? '—'
-                      )}
-                    </td>
-                    <td className="num">
-                      {st.isActive && (
-                        <div className="board__actions">
-                          <Button variant="secondary" className="btn--sm" onClick={() => startEdit(st)}>
-                            Sửa
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            className="btn--sm"
-                            disabled={busyId === st.id}
-                            aria-busy={busyId === st.id || undefined}
-                            onClick={() => deactivate(st)}
-                          >
-                            Ngừng
-                          </Button>
-                        </div>
-                      )}
-                    </td>
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Trạm</th>
+                    <th scope="col" className="num">
+                      Cổng
+                    </th>
+                    <th scope="col">Quản lý</th>
+                    <th scope="col" className="num">
+                      <span className="visually-hidden">Thao tác</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {stations.map((st) => (
+                    <tr key={st.id} className={st.isActive ? undefined : 'ops-row--down'}>
+                      <td>
+                        <div className="ops-actions ops-actions--start">
+                          <strong>{st.name}</strong>
+                          <span className={`ops-chip ${st.isActive ? 'ops-chip--free' : 'ops-chip--down'}`}>
+                            {st.isActive ? 'Đang hoạt động' : 'Đã ngừng hoạt động'}
+                          </span>
+                        </div>
+                        <p className="form-note">
+                          {st.location.lat.toFixed(4)}, {st.location.lng.toFixed(4)}
+                        </p>
+                      </td>
+                      <td className="num">{st.ports.length}</td>
+                      <td>
+                        {st.isActive ? (
+                          <select
+                            id={`owner-${st.id}`}
+                            name={`owner-${st.id}`}
+                            aria-label={`Quản lý của ${st.name}`}
+                            className="field__input ops-select-sm"
+                            disabled={busyId === st.id}
+                            value={st.ownerId ?? ''}
+                            onChange={(e) => assignOwner(st, e.target.value)}
+                          >
+                            {!st.ownerId && <option value="">Chưa phân công</option>}
+                            {owners.map((o) => (
+                              <option key={o.id} value={o.id} disabled={!o.isActive}>
+                                {o.isActive ? o.name : `${o.name} (đã khoá)`}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          ownerName(st.ownerId) ?? '—'
+                        )}
+                      </td>
+                      <td className="num">
+                        {st.isActive && (
+                          <div className="ops-actions">
+                            <Button variant="secondary" className="btn--sm" onClick={() => startEdit(st)}>
+                              Sửa
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              className="btn--sm"
+                              disabled={busyId === st.id}
+                              aria-busy={busyId === st.id || undefined}
+                              onClick={() => deactivate(st)}
+                            >
+                              Ngừng
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {!owners.some((o) => o.isActive) && (
-            <p className="board__note">Chưa có tài khoản quản lý trạm nào đang hoạt động. Tạo ở trang "Tài khoản".</p>
+            <div className="ops-card__foot">
+              Chưa có tài khoản quản lý trạm nào đang hoạt động. Tạo ở trang &quot;Tài khoản&quot;.
+            </div>
           )}
         </section>
       </div>

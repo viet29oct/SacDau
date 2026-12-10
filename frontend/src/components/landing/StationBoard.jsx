@@ -1,69 +1,80 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { freeCount, portState } from '../../utils/portState';
 
-// Bảng mẫu: dữ liệu ví dụ để minh hoạ, không phải trạng thái thật của trạm nào.
-// Trạng thái thật lấy từ API /stations + WebSocket port:update (docs/contracts.md).
-const ports = [
-  { name: 'Cổng 1', state: 'Đang trống', tone: 'free', power: '0 kW' },
-  { name: 'Cổng 2', state: 'Đang sạc', tone: 'busy', power: '18,4 kW' },
-  { name: 'Cổng 3', state: 'Đang trống', tone: 'free', power: '0 kW' },
-  { name: 'Cổng 4', state: 'Bảo trì', tone: 'down', power: '0 kW' },
-];
+const MAX_TABS = 4;
 
-const times = ['14:00', '14:30', '15:00', '16:30'];
+const formatClock = (d) => d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-export default function StationBoard() {
+// Bảng cổng của một trạm thật, lấy từ useLiveStations (GET /stations + port:update).
+// Mặc định mở trạm đang có nhiều cổng trống nhất.
+export default function StationBoard({ stations, status, updatedAt }) {
+  const [pickedId, setPickedId] = useState(null);
+
+  const ranked = [...stations].sort((a, b) => freeCount(b) - freeCount(a));
+  const station = stations.find((s) => s.id === pickedId) ?? ranked[0];
+
   return (
-    <div
-      className="board"
-      data-slot="hero-board"
-      data-kind="product"
-      data-alt="Ảnh chụp màn hình bản đồ trạm trong ứng dụng, một trạm đang mở với danh sách cổng"
-    >
+    <div className="board" aria-live="polite">
       <div className="board__head">
-        <span className="board__title">Trạm ví dụ, Hà Nội</span>
-        <span className="board__live">Cập nhật mỗi 10 giây</span>
+        <span className="board__title">{stations.length > 1 || !station ? 'Cổng sạc lúc này' : station.name}</span>
+        {status === 'ready' && <span className="board__live">Trực tiếp</span>}
       </div>
 
-      <div className="plate board__plate">
-        <span className="plate__label">Giá điện</span>
-        <span className="plate__figure">
-          3.500đ<span className="plate__unit"> /kWh</span>
-        </span>
-      </div>
+      {status === 'loading' && <p className="board__empty">Đang tải trạng thái cổng…</p>}
+      {status === 'error' && (
+        <p className="board__empty">Chưa kết nối được máy chủ. Thử tải lại trang sau ít phút.</p>
+      )}
+      {status === 'ready' && !station && <p className="board__empty">Chưa có trạm nào đang hoạt động.</p>}
 
-      <table className="board__table">
-        <thead>
-          <tr>
-            <th scope="col">Cổng</th>
-            <th scope="col">Trạng thái</th>
-            <th scope="col" className="num">
-              Công suất
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {ports.map((p) => (
-            <tr key={p.name} className={p.tone === 'down' ? 'board__row--down' : undefined}>
-              <td className="board__port">{p.name}</td>
-              <td className={`state state--${p.tone}`}>{p.state}</td>
-              <td className="num">{p.power}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {station && (
+        <>
+          {stations.length > 1 && (
+            <div className="board__tabs" role="group" aria-label="Chọn trạm">
+              {ranked.slice(0, MAX_TABS).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="board__tab"
+                  aria-pressed={s.id === station.id}
+                  onClick={() => setPickedId(s.id)}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          )}
 
-      <div className="slots">
-        <span className="slots__label">Giờ trống chiều nay</span>
-        <div className="slots__row">
-          {times.map((t) => (
-            <Link key={t} to="/register" className="slot-cell" aria-label={`Đặt lúc ${t}, cần đăng ký`}>
-              {t}
-            </Link>
-          ))}
-        </div>
-      </div>
+          <div className="plate board__plate">
+            <span className="plate__label">Cổng đang trống</span>
+            <span className="plate__figure">
+              {freeCount(station)}
+              <span className="plate__unit"> / {station.ports?.length ?? 0}</span>
+            </span>
+          </div>
 
-      <p className="board__note">Dữ liệu mẫu. Trạng thái thật cập nhật trong ứng dụng.</p>
+          <table className="board__table">
+            <thead>
+              <tr>
+                <th scope="col">Cổng</th>
+                <th scope="col">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {station.ports?.map((p) => {
+                const state = portState(p);
+                return (
+                  <tr key={p.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
+                    <td className="board__port">Cổng {p.portNumber}</td>
+                    <td className={`state state--${state.tone}`}>{state.text}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {updatedAt && <p className="board__note">Cập nhật lúc {formatClock(updatedAt)}, theo tin báo từ thiết bị ở cổng.</p>}
     </div>
   );
 }

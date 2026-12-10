@@ -14,22 +14,7 @@ export default function HoursSection() {
         <div className="hours__grid">
           <div className="hours__side">
             <h2 id="hours-title">Mở cửa từ 6:00 đến 22:00.</h2>
-            <address className="address">
-              <h3 className="address__head">Liên hệ</h3>
-              <span>235 Hoàng Quốc Việt, Hà Nội</span>
-              <span>
-                Hotline:{' '}
-                <a className="link" href="tel:19001234">
-                  1900 1234
-                </a>
-              </span>
-              <span>
-                Email:{' '}
-                <a className="link" href="mailto:support@sacdau.vn">
-                  support@sacdau.vn
-                </a>
-              </span>
-            </address>
+            <p className="lead">Các quy định bên cạnh áp dụng cho mọi trạm trong mạng lưới.</p>
           </div>
 
           <dl className="rules">

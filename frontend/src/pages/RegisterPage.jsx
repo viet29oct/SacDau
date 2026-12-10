@@ -1,18 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { dashboardPathForRole } from '../utils/roleDashboard';
-import SiteBar from '../components/SiteBar';
-import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import PasswordInput from '../components/auth/PasswordInput';
+import ChargingBattery from '../components/auth/ChargingBattery';
+import '../styles/ops.css';
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const tiltRef = useRef(null);
   // Tự đăng ký luôn là tài xế; tài khoản quản lý trạm do admin cấp (docs/LUONG_NGHIEP_VU.md mục 2)
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Đăng ký xong: thẻ mờ đi, pin liền một khối xanh, pháo giấy, ~1,6s sau mới chuyển trang (giống trang đăng nhập)
+  const [done, setDone] = useState(false);
+  const leaveTimer = useRef(null);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
+  function handleMouseMove(e) {
+    const el = tiltRef.current;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width - 0.5).toFixed(3);
+    const my = ((e.clientY - rect.top) / rect.height - 0.5).toFixed(3);
+    el.style.setProperty('--mx', mx);
+    el.style.setProperty('--my', my);
+  }
+
+  function handleMouseLeave() {
+    const el = tiltRef.current;
+    if (!el) return;
+    el.style.setProperty('--mx', '0');
+    el.style.setProperty('--my', '0');
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -20,7 +43,8 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       const user = await register(form);
-      navigate(dashboardPathForRole(user.role), { replace: true });
+      setDone(true);
+      leaveTimer.current = setTimeout(() => navigate(dashboardPathForRole(user.role), { replace: true }), 1600);
     } catch (err) {
       setError(err.message ?? 'Đăng ký thất bại');
     } finally {
@@ -29,61 +53,79 @@ export default function RegisterPage() {
   }
 
   return (
-    <>
-      <SiteBar />
-      <main id="main" className="auth">
-        <div className="container auth__grid">
-          <div className="auth__head">
-            <h1>Đăng ký</h1>
-            <p className="lead">
-              Đăng ký tài khoản tài xế. Nhân viên quản lý trạm dùng tài khoản do công ty cấp.
-            </p>
-          </div>
+    <div className={`ops-auth${done ? ' is-success' : ''}`} onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave}>
+      <a className="skip" href="#main">
+        Bỏ qua tới biểu mẫu
+      </a>
+      <Link to="/" className="ops-auth__brand" aria-label="SạcĐâu, trang chủ">
+        SạcĐâu
+      </Link>
 
-          <form onSubmit={handleSubmit} className="form-panel">
-            <Input
-              id="name"
-              label="Họ tên"
-              autoComplete="name"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <Input
-              id="email"
-              label="Email"
-              type="email"
-              autoComplete="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
-            <Input
-              id="password"
-              label="Mật khẩu"
-              type="password"
-              autoComplete="new-password"
-              required
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
-              {submitting ? 'Đang đăng ký…' : 'Đăng ký'}
-            </Button>
-            <p className="form-alt">
-              Đã có tài khoản?{' '}
-              <Link to="/login" className="link">
-                Đăng nhập
-              </Link>
-            </p>
-          </form>
+      <div className="ops-auth__bg keep-motion" aria-hidden="true">
+        <div className="ops-battery-tilt" ref={tiltRef}>
+          <div className="ops-battery-float keep-motion">
+            <ChargingBattery fast={submitting} full={done} />
+          </div>
         </div>
+      </div>
+
+      <main id="main" className="ops-auth__card keep-motion">
+        <h1 className="ops-auth__title">Đăng ký SạcĐâu</h1>
+        <p className="ops-auth__sub">Tài khoản tài xế; quản lý trạm do công ty cấp.</p>
+
+        <form onSubmit={handleSubmit} className="ops-auth__form">
+          <Input
+            id="name"
+            label="Họ tên"
+            autoComplete="name"
+            required
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+          />
+          <Input
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="email"
+            required
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+          />
+          <PasswordInput
+            id="password"
+            label="Mật khẩu"
+            autoComplete="new-password"
+            hint="Ít nhất 8 ký tự."
+            minLength={8}
+            maxLength={72}
+            required
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+          />
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="ops-auth__submit"
+            disabled={submitting || done}
+            aria-busy={submitting || undefined}
+          >
+            {done ? 'Đã sạc đầy · đang vào…' : submitting ? 'Đang đăng ký…' : 'Đăng ký'}
+          </button>
+          <p className="ops-sr" role="status">
+            {done ? 'Đăng ký thành công, đang chuyển tới trang của bạn.' : ''}
+          </p>
+          <p className="ops-auth__alt">
+            Đã có tài khoản?{' '}
+            <Link to="/login" className="link">
+              Đăng nhập
+            </Link>
+          </p>
+        </form>
       </main>
-    </>
+    </div>
   );
 }

@@ -1,18 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { dashboardPathForRole } from '../utils/roleDashboard';
-import SiteBar from '../components/SiteBar';
-import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import PasswordInput from '../components/auth/PasswordInput';
+import ChargingBattery from '../components/auth/ChargingBattery';
+import '../styles/ops.css';
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const tiltRef = useRef(null);
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Đăng nhập xong: thẻ mờ đi, pin đầy 100%, pháo giấy, ~1,6s sau mới chuyển trang
+  const [done, setDone] = useState(false);
+  const leaveTimer = useRef(null);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
+  function handleMouseMove(e) {
+    const el = tiltRef.current;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width - 0.5).toFixed(3);
+    const my = ((e.clientY - rect.top) / rect.height - 0.5).toFixed(3);
+    el.style.setProperty('--mx', mx);
+    el.style.setProperty('--my', my);
+  }
+
+  function handleMouseLeave() {
+    const el = tiltRef.current;
+    if (!el) return;
+    el.style.setProperty('--mx', '0');
+    el.style.setProperty('--my', '0');
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -21,7 +44,9 @@ export default function LoginPage() {
     try {
       const user = await login(form.email, form.password);
       const from = location.state?.from;
-      navigate(from ? `${from.pathname}${from.search ?? ''}` : dashboardPathForRole(user.role), { replace: true });
+      const target = from ? `${from.pathname}${from.search ?? ''}` : dashboardPathForRole(user.role);
+      setDone(true);
+      leaveTimer.current = setTimeout(() => navigate(target, { replace: true }), 1600);
     } catch (err) {
       setError(err.message ?? 'Đăng nhập thất bại');
     } finally {
@@ -30,51 +55,68 @@ export default function LoginPage() {
   }
 
   return (
-    <>
-      <SiteBar />
-      <main id="main" className="auth">
-        <div className="container auth__grid">
-          <div className="auth__head">
-            <h1>Đăng nhập</h1>
-            <p className="lead">Xem cổng trống, lịch đặt chỗ và phiên sạc của bạn.</p>
-          </div>
+    <div className={`ops-auth${done ? ' is-success' : ''}`} onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave}>
+      <a className="skip" href="#main">
+        Bỏ qua tới biểu mẫu
+      </a>
+      <Link to="/" className="ops-auth__brand" aria-label="SạcĐâu, trang chủ">
+        SạcĐâu
+      </Link>
 
-          <form onSubmit={handleSubmit} className="form-panel">
-            <Input
-              id="email"
-              label="Email"
-              type="email"
-              autoComplete="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
-            <Input
-              id="password"
-              label="Mật khẩu"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
-              {submitting ? 'Đang đăng nhập…' : 'Đăng nhập'}
-            </Button>
-            <p className="form-alt">
-              Chưa có tài khoản?{' '}
-              <Link to="/register" className="link">
-                Đăng ký
-              </Link>
-            </p>
-          </form>
+      <div className="ops-auth__bg keep-motion" aria-hidden="true">
+        <div className="ops-battery-tilt" ref={tiltRef}>
+          <div className="ops-battery-float keep-motion">
+            <ChargingBattery fast={submitting} full={done} />
+          </div>
         </div>
+      </div>
+
+      <main id="main" className="ops-auth__card keep-motion">
+        <h1 className="ops-auth__title">Đăng nhập SạcĐâu</h1>
+        <p className="ops-auth__sub">Theo dõi cổng trống, đặt chỗ và phiên sạc.</p>
+
+        <form onSubmit={handleSubmit} className="ops-auth__form">
+          <Input
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="email"
+            required
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+          />
+          <PasswordInput
+            id="password"
+            label="Mật khẩu"
+            autoComplete="current-password"
+            required
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+          />
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="ops-auth__submit"
+            disabled={submitting || done}
+            aria-busy={submitting || undefined}
+          >
+            {done ? 'Đã sạc đầy · đang vào…' : submitting ? 'Đang đăng nhập…' : 'Đăng nhập'}
+          </button>
+          <p className="ops-sr" role="status">
+            {done ? 'Đăng nhập thành công, đang chuyển tới trang của bạn.' : ''}
+          </p>
+          <p className="ops-auth__alt">
+            Chưa có tài khoản?{' '}
+            <Link to="/register" className="link">
+              Đăng ký
+            </Link>
+          </p>
+        </form>
       </main>
-    </>
+    </div>
   );
 }
