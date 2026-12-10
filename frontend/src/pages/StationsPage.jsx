@@ -31,6 +31,9 @@ function distanceKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+// Vùng trống xuất từ plugin QGIS (gis/data/vung_trong.geojson, issue #28), chép vào frontend/public/
+const GAPS_URL = `${import.meta.env.BASE_URL}vung_trong.geojson`;
+
 const formatKm = (km) => `${km.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km`;
 
 // Link chỉ đường Google Maps; có vị trí thì gắn điểm đi, không thì Google tự lấy vị trí máy
@@ -50,6 +53,33 @@ export default function StationsPage() {
   const [here, setHere] = useState(null);
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState('');
+  const isAdmin = user?.role === 'admin';
+  const [showGaps, setShowGaps] = useState(false);
+  const [gaps, setGaps] = useState(null);
+  const [gapsError, setGapsError] = useState('');
+
+  // Lớp vùng trống chỉ cho admin, tải lần đầu bật để tài xế không phải tải file
+  useEffect(() => {
+    if (!isAdmin || !showGaps || gaps) return;
+    let cancelled = false;
+    setGapsError('');
+    fetch(GAPS_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (!cancelled) setGaps(data);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGapsError('Không tải được lớp vùng trống.');
+        setShowGaps(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, showGaps, gaps]);
 
   useEffect(() => {
     api
@@ -176,7 +206,27 @@ export default function StationsPage() {
           <Button variant="secondary" disabled={locating} aria-busy={locating || undefined} onClick={locate}>
             {locating ? 'Đang lấy vị trí…' : here ? 'Cập nhật vị trí' : 'Dùng vị trí của tôi'}
           </Button>
+          {isAdmin && (
+            <Button
+              variant={showGaps ? 'primary' : 'secondary'}
+              aria-pressed={showGaps}
+              onClick={() => setShowGaps((on) => !on)}
+            >
+              {showGaps ? 'Ẩn vùng trống' : 'Hiện vùng trống'}
+            </Button>
+          )}
         </div>
+        {gapsError && (
+          <p className="form-error" role="alert">
+            {gapsError}
+          </p>
+        )}
+        {isAdmin && showGaps && gaps && (
+          <p className="form-note">
+            Vùng trống là kết quả plugin GIS lúc xuất file, không tự cập nhật khi thêm trạm; thêm trạm xong cần chạy lại
+            plugin.
+          </p>
+        )}
         {locateError && (
           <p className="form-error" role="alert">
             {locateError}
@@ -203,6 +253,7 @@ export default function StationsPage() {
             here={here}
             onLocate={locate}
             locating={locating}
+            gaps={isAdmin && showGaps ? gaps : null}
           />
 
           <div className="app-stack">

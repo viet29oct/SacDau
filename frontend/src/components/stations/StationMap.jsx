@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import { Circle, CircleMarker, MapContainer, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import { Circle, CircleMarker, GeoJSON, MapContainer, Pane, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // Khi chưa có trạm nào thì đứng ở Hà Nội
@@ -8,6 +8,17 @@ const FALLBACK_CENTER = [21.0285, 105.8542];
 const SINGLE_ZOOM = 14;
 // Zoom tối thiểu khi bay về vị trí người dùng, đủ gần để thấy đường quanh mình
 const LOCATE_ZOOM = 15;
+
+// Pane riêng cho vùng trống, dưới overlayPane (400) nên chấm trạm luôn nằm trên và bấm được
+const GAPS_PANE_Z = 350;
+
+function gapTooltip(feature, layer) {
+  const km2 = Number(feature.properties?.dt_km2);
+  const text = Number.isFinite(km2)
+    ? `Vùng trống ${km2.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km²`
+    : 'Vùng trống';
+  layer.bindTooltip(text, { sticky: true });
+}
 
 const CROSSHAIR_SVG =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
@@ -66,7 +77,7 @@ function LocateControl({ here, onLocate, locating }) {
 
 // Dùng CircleMarker thay Marker để khỏi cần ảnh icon (Vite không tự chép ảnh của leaflet).
 // Màu chấm lấy từ class trong index.css, không viết cứng ở đây.
-export default function StationMap({ stations, freeCount, selectedId, onSelect, here, onLocate, locating }) {
+export default function StationMap({ stations, freeCount, selectedId, onSelect, here, onLocate, locating, gaps }) {
   const points = stations.filter((s) => s.location);
   const view =
     points.length > 1
@@ -84,6 +95,16 @@ export default function StationMap({ stations, freeCount, selectedId, onSelect, 
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         />
         <LocateControl here={here} onLocate={onLocate} locating={locating} />
+        <Pane name="gaps" style={{ zIndex: GAPS_PANE_Z }}>
+          {/* data của <GeoJSON> chỉ đọc lúc tạo; file chỉ tải một lần nên không cần key */}
+          {gaps && (
+            <GeoJSON
+              data={gaps}
+              style={{ className: 'station-map__gap', weight: 2, fillOpacity: 0.35 }}
+              onEachFeature={gapTooltip}
+            />
+          )}
+        </Pane>
         {points.map((s) => {
           const free = freeCount(s);
           const tone = free > 0 ? 'free' : 'down';
