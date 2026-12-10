@@ -5,6 +5,7 @@ import { dashboardPathForRole } from '../utils/roleDashboard';
 import SiteBar from '../components/SiteBar';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import PasswordInput from '../components/ui/PasswordInput';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -49,10 +50,9 @@ export default function LoginPage() {
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
             />
-            <Input
+            <PasswordInput
               id="password"
               label="Mật khẩu"
-              type="password"
               autoComplete="current-password"
               required
               value={form.password}

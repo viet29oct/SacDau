@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import PasswordInput from '../components/ui/PasswordInput';
 
 const ROLE_LABEL = { driver: 'Tài xế', owner: 'Quản lý trạm', admin: 'Quản trị viên' };
 const EMPTY_FORM = { name: '', email: '', password: '' };
@@ -108,10 +109,9 @@ export default function AdminUsersPage() {
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
           />
-          <Input
+          <PasswordInput
             id="owner-password"
             label="Mật khẩu ban đầu"
-            type="password"
             required
             minLength={8}
             autoComplete="new-password"
