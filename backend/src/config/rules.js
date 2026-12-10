@@ -58,7 +58,7 @@ module.exports = {
   OVERHEAT_WARN_C: 60, // thiết bị tự báo fault ở 80°C, backend cảnh báo sớm hơn
   HIGH_HUMIDITY_PCT: 85,
   CONDITION_HYSTERESIS: 5, // tránh mở/đóng liên tục khi giá trị dao động quanh ngưỡng
-  POWER_SWING_KW: 3, // 2 bản tin liền nhau lệch >= 3 kW tính là 1 lần nhảy
+  POWER_SWING_KW: 3, // 2 bản tin liền nhau lệch >= 3 kW là 1 bước; các bước cùng chiều liên tiếp gộp thành 1 lần nhảy
   POWER_SWING_COUNT: 3, // >= 3 lần nhảy trong cửa sổ -> công suất không ổn định
   POWER_SWING_WINDOW_SECONDS: 60,
 

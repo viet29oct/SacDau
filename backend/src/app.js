@@ -16,12 +16,14 @@ const incidentsRouter = require('./routes/incidents');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { logger } = require('./logger');
 const { frontendOrigins } = require('./config/frontendOrigins');
+const { trustProxySetting } = require('./config/trustProxy');
 
 const app = express();
 
 // Chạy sau nginx/cloudflared: lấy IP thật từ X-Forwarded-For cho rate-limit và audit log.
 // Chỉ bật khi có proxy (vd TRUST_PROXY=loopback); để trống thì client tự gửi header giả cũng không được tin.
-if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
+const trustProxy = trustProxySetting();
+if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
 
 app.use(helmet());
 app.use(cors({ origin: frontendOrigins() }));

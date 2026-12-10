@@ -275,18 +275,28 @@ const recoverConditionIncident = (client, port, type, now) =>
     [port.id, type, now],
   );
 
-// Số lần công suất nhảy (lệch >= POWER_SWING_KW giữa 2 bản tin liền nhau) trong cửa sổ gần nhất.
+// Số lần công suất nhảy trong cửa sổ gần nhất, chỉ xét bản tin `charging`. Một lần nhảy là một đoạn
+// đi cùng chiều gồm các bước lệch >= POWER_SWING_KW: vặn tăng dần 0 -> 22 kW chỉ là 1 lần, vặn lên
+// xuống qua lại mới thành nhiều lần. Bước nhỏ hơn ngưỡng bỏ qua, không cắt đoạn.
+// Cửa sổ tính theo recorded_at của bản tin hiện tại (cùng đồng hồ với các dòng đã ghi), vì recorded_at
+// là giờ thiết bị khi lệch <= 5': lấy giờ server thì thiết bị chậm hơn 60 giây sẽ không có dòng nào.
 // Đọc lại telemetry vừa ghi nên bản tin hiện tại đã nằm trong cửa sổ.
-const countPowerSwings = async (client, portId, now) => {
+const countPowerSwings = async (client, portId, recordedAt) => {
   const { rows } = await client.query(
     `SELECT power_kw FROM telemetry
-     WHERE port_id = $1 AND recorded_at >= $2 AND power_kw IS NOT NULL
+     WHERE port_id = $1 AND status = 'charging' AND power_kw IS NOT NULL
+       AND recorded_at >= $2 AND recorded_at <= $3
      ORDER BY recorded_at, id`,
-    [portId, new Date(now.getTime() - rules.POWER_SWING_WINDOW_SECONDS * 1000)],
+    [portId, new Date(recordedAt.getTime() - rules.POWER_SWING_WINDOW_SECONDS * 1000), recordedAt],
   );
   let swings = 0;
+  let lastDirection = 0;
   for (let i = 1; i < rows.length; i += 1) {
-    if (Math.abs(Number(rows[i].power_kw) - Number(rows[i - 1].power_kw)) >= rules.POWER_SWING_KW) swings += 1;
+    const delta = Number(rows[i].power_kw) - Number(rows[i - 1].power_kw);
+    if (Math.abs(delta) < rules.POWER_SWING_KW) continue;
+    const direction = Math.sign(delta);
+    if (direction !== lastDirection) swings += 1;
+    lastDirection = direction;
   }
   return swings;
 };
@@ -316,7 +326,7 @@ const recordConditionIncidents = async (client, port, payload, now, events) => {
   }
 
   if (payload.powerKw === null || payload.powerKw === undefined) return;
-  const swings = await countPowerSwings(client, port.id, now);
+  const swings = await countPowerSwings(client, port.id, resolveRecordedAt(payload.timestamp, now));
   if (payload.status === 'charging' && swings >= rules.POWER_SWING_COUNT) {
     await openConditionIncident(
       client, port, 'power_unstable',
