@@ -195,6 +195,26 @@ describe('Sự cố theo điều kiện vận hành (nhiệt độ, độ ẩm, 
     expect((await incidentsOf(portId, 'power_unstable'))[0].recovered_at).not.toBeNull();
   });
 
+  it('cắm súng rồi vặn tăng dần 0 -> 21 kW là 1 lần nhảy, không mở power_unstable', async () => {
+    const { portId } = await createStationWithPort();
+    await send({ status: 'idle', powerKw: 0 }, 0);
+    await send({ powerKw: 7 }, 0.02);
+    await send({ powerKw: 14 }, 0.04);
+    await send({ powerKw: 21 }, 0.06);
+    await send({ powerKw: 22 }, 0.08);
+    expect(await incidentsOf(portId, 'power_unstable')).toHaveLength(0);
+  });
+
+  it('đồng hồ thiết bị chậm 2 phút (vẫn trong mức lệch cho phép) vẫn phát hiện power_unstable', async () => {
+    const { portId } = await createStationWithPort();
+    const late = (minutes) => ({ timestamp: at(minutes - 2).toISOString() });
+    await send({ powerKw: 4, ...late(0) }, 0);
+    await send({ powerKw: 18, ...late(0.1) }, 0.1);
+    await send({ powerKw: 4, ...late(0.2) }, 0.2);
+    await send({ powerKw: 18, ...late(0.3) }, 0.3);
+    expect(await incidentsOf(portId, 'power_unstable')).toHaveLength(1);
+  });
+
   it('GET /incidents trả thêm detail, tên trạm, số cổng', async () => {
     const { owner } = await createStationWithPort();
     await send({ status: 'idle', powerKw: 0, temperature: 75 }, 0);
