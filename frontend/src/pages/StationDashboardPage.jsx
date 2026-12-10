@@ -7,6 +7,7 @@ import Input from '../components/ui/Input';
 
 const SESSIONS_SHOWN = 10;
 const ALERTS_SHOWN = 5;
+const BOOKINGS_REFRESH_MS = 10000;
 const MAX_PORT_POWER_KW = 22; // contracts.md mục 4, giới hạn kWh khi đóng tay
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
@@ -127,6 +128,16 @@ export default function StationDashboardPage() {
     loadStationData(stationId).catch((err) => setLoadError(err.message));
   }, [stationId, loadStationData]);
 
+  // Trả cọc xong không có sự kiện WebSocket nào báo về trang này, nên tải lại định kỳ để lượt vừa cọc
+  // hiện ngay trong ô check-in mà không phải F5. Tab ẩn thì không gọi.
+  useEffect(() => {
+    if (!stationId) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadStationData(stationId).catch(() => {});
+    }, BOOKINGS_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [stationId, loadStationData]);
+
   // port:update phát cho mọi trạm, chỉ lấy cổng thuộc trạm đang xem
   useSocketEvent('port:update', (p) => {
     setStations((list) =>
@@ -145,8 +156,12 @@ export default function StationDashboardPage() {
     });
   });
 
+  // Admin và người quản lý nhiều trạm nhận cảnh báo của mọi trạm, còn message chỉ ghi "Cổng N",
+  // nên cảnh báo của trạm khác trạm đang xem phải kèm tên trạm. portId trong alert là id cổng.
   useSocketEvent('alert', (a) => {
-    setAlerts((list) => [{ ...a, at: new Date().toISOString() }, ...list].slice(0, ALERTS_SHOWN));
+    const from = stations?.find((s) => s.ports.some((p) => p.id === a.portId));
+    const message = from?.id === station?.id ? a.message : `${from?.name ?? a.stationId}: ${a.message}`;
+    setAlerts((list) => [{ ...a, message, at: new Date().toISOString() }, ...list].slice(0, ALERTS_SHOWN));
     // Cảnh báo cổng thường đi kèm sự cố mới mở hoặc mở lại -> tải lại bảng sự cố
     if (a.type?.startsWith('port_')) loadIncidents(incidentView).catch(() => {});
   });
