@@ -325,6 +325,12 @@ small, th, figcaption { font-weight: 500; }
 .station-map__dot { stroke: var(--color-ink); cursor: pointer; }
 .station-map__dot--free { fill: var(--color-accent); }
 .station-map__dot--down { fill: var(--color-muted); }
+/* Vị trí người dùng: chấm mực viền giấy (khác chấm trạm viền mực), vòng mờ theo sai số GPS */
+.station-map__me { fill: var(--color-ink); stroke: var(--color-paper-3); }
+.station-map__accuracy { fill: var(--color-ink); stroke: var(--color-ink); stroke-dasharray: 4 4; }
+.station-map__locate a { display: flex; align-items: center; justify-content: center; color: var(--color-ink); }
+.station-map__locate a[aria-busy="true"] { cursor: progress; opacity: 0.55; }
+.board__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .app-split--map { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
 .app-split--map > .station-map { position: sticky; top: var(--space-lg); }
 @media (max-width: 60rem) { .app-split--map { grid-template-columns: minmax(0, 1fr); } .app-split--map > .station-map { position: static; } }

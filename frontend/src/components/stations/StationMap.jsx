@@ -1,13 +1,72 @@
-import { CircleMarker, MapContainer, TileLayer, Tooltip } from 'react-leaflet';
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import { Circle, CircleMarker, MapContainer, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // Khi chưa có trạm nào thì đứng ở Hà Nội
 const FALLBACK_CENTER = [21.0285, 105.8542];
 const SINGLE_ZOOM = 14;
+// Zoom tối thiểu khi bay về vị trí người dùng, đủ gần để thấy đường quanh mình
+const LOCATE_ZOOM = 15;
+
+const CROSSHAIR_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
+  '<circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2"/>' +
+  '<circle cx="12" cy="12" r="2" fill="currentColor"/>' +
+  '<path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg>';
+
+// Nút "Về vị trí của tôi": control Leaflet thường, thêm sau nút +/− nên nằm ngay dưới,
+// dùng class leaflet-bar nên cùng kiểu ô vuông với nút zoom.
+// Chưa có vị trí thì gọi onLocate (trình duyệt hỏi quyền), lấy được rồi mới bay tới.
+function LocateControl({ here, onLocate, locating }) {
+  const map = useMap();
+  const latest = useRef({ here, onLocate });
+  latest.current = { here, onLocate };
+  const buttonRef = useRef(null);
+
+  useEffect(() => {
+    const control = L.control({ position: 'topleft' });
+    control.onAdd = () => {
+      const bar = L.DomUtil.create('div', 'leaflet-bar station-map__locate');
+      const button = L.DomUtil.create('a', '', bar);
+      button.href = '#';
+      button.setAttribute('role', 'button');
+      button.title = 'Về vị trí của tôi';
+      button.setAttribute('aria-label', 'Về vị trí của tôi');
+      button.innerHTML = CROSSHAIR_SVG;
+      buttonRef.current = button;
+
+      const flyTo = (pos) => map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), LOCATE_ZOOM));
+      L.DomEvent.disableClickPropagation(bar);
+      L.DomEvent.on(button, 'click', (e) => {
+        L.DomEvent.preventDefault(e);
+        if (button.getAttribute('aria-busy') === 'true') return;
+        const { here: pos, onLocate: locate } = latest.current;
+        if (pos) flyTo(pos);
+        else locate?.().then((found) => found && flyTo(found));
+      });
+      return bar;
+    };
+    control.addTo(map);
+    return () => {
+      control.remove();
+      buttonRef.current = null;
+    };
+  }, [map]);
+
+  useEffect(() => {
+    const button = buttonRef.current;
+    if (!button) return;
+    if (locating) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+  }, [locating]);
+
+  return null;
+}
 
 // Dùng CircleMarker thay Marker để khỏi cần ảnh icon (Vite không tự chép ảnh của leaflet).
 // Màu chấm lấy từ class trong index.css, không viết cứng ở đây.
-export default function StationMap({ stations, freeCount, selectedId, onSelect }) {
+export default function StationMap({ stations, freeCount, selectedId, onSelect, here, onLocate, locating }) {
   const points = stations.filter((s) => s.location);
   const view =
     points.length > 1
@@ -24,6 +83,7 @@ export default function StationMap({ stations, freeCount, selectedId, onSelect }
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         />
+        <LocateControl here={here} onLocate={onLocate} locating={locating} />
         {points.map((s) => {
           const free = freeCount(s);
           const tone = free > 0 ? 'free' : 'down';
@@ -42,6 +102,28 @@ export default function StationMap({ stations, freeCount, selectedId, onSelect }
             </CircleMarker>
           );
         })}
+        {here && (
+          <>
+            {/* Vòng sai số (mét) không bắt chuột, để vẫn bấm được chấm trạm nằm trong vòng */}
+            {here.accuracy > 0 && (
+              <Circle
+                center={[here.lat, here.lng]}
+                radius={here.accuracy}
+                interactive={false}
+                pathOptions={{ className: 'station-map__accuracy', weight: 1, fillOpacity: 0.12 }}
+              />
+            )}
+            <CircleMarker
+              center={[here.lat, here.lng]}
+              radius={7}
+              pathOptions={{ className: 'station-map__me', weight: 3, fillOpacity: 1 }}
+            >
+              <Tooltip direction="top" offset={[0, -8]}>
+                Vị trí của bạn
+              </Tooltip>
+            </CircleMarker>
+          </>
+        )}
       </MapContainer>
     </div>
   );

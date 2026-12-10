@@ -33,6 +33,12 @@ function distanceKm(a, b) {
 
 const formatKm = (km) => `${km.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km`;
 
+// Link chỉ đường Google Maps; có vị trí thì gắn điểm đi, không thì Google tự lấy vị trí máy
+function directionsUrl(dest, origin) {
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`;
+  return origin ? `${url}&origin=${origin.lat},${origin.lng}` : url;
+}
+
 export default function StationsPage() {
   const { user } = useAuth();
   const [stations, setStations] = useState(null);
@@ -84,24 +90,30 @@ export default function StationsPage() {
   }, []);
   useSocketEvent('port:update', applyUpdate);
 
+  // Trả về Promise vị trí (null khi lỗi) để nút trên bản đồ biết lúc nào bay tới
   function locate() {
     if (!navigator.geolocation) {
       setLocateError('Trình duyệt không hỗ trợ lấy vị trí.');
-      return;
+      return Promise.resolve(null);
     }
     setLocating(true);
     setLocateError('');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setHere({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocating(false);
-      },
-      () => {
-        setLocateError('Không lấy được vị trí. Hãy cho phép trình duyệt truy cập vị trí rồi thử lại.');
-        setLocating(false);
-      },
-      { enableHighAccuracy: false, timeout: 10000 },
-    );
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const found = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
+          setHere(found);
+          setLocating(false);
+          resolve(found);
+        },
+        () => {
+          setLocateError('Không lấy được vị trí. Hãy cho phép trình duyệt truy cập vị trí rồi thử lại.');
+          setLocating(false);
+          resolve(null);
+        },
+        { enableHighAccuracy: false, timeout: 10000 },
+      );
+    });
   }
 
   if (stations === null) {
@@ -183,16 +195,36 @@ export default function StationsPage() {
 
       {stations.length > 0 && (
         <div className="app-split app-split--map">
-          <StationMap stations={visible} freeCount={freeCount} selectedId={selectedId} onSelect={openStation} />
+          <StationMap
+            stations={visible}
+            freeCount={freeCount}
+            selectedId={selectedId}
+            onSelect={openStation}
+            here={here}
+            onLocate={locate}
+            locating={locating}
+          />
 
           <div className="app-stack">
             {selected ? (
               <section className="board" aria-label={`Cổng sạc ${selected.name}`}>
                 <div className="board__head on-ink">
                   <h2 className="board__title">{selected.name}</h2>
-                  <Button variant="secondary" className="btn--sm" onClick={closeStation}>
-                    Tất cả trạm
-                  </Button>
+                  <div className="board__actions">
+                    {selected.location && (
+                      <a
+                        className="btn btn--sm"
+                        href={directionsUrl(selected.location, here)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Chỉ đường
+                      </a>
+                    )}
+                    <Button variant="secondary" className="btn--sm" onClick={closeStation}>
+                      Tất cả trạm
+                    </Button>
+                  </div>
                 </div>
                 <table className="board__table">
                   <thead>
