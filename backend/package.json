@@ -12,7 +12,12 @@
     "test": "jest --runInBand --forceExit",
     "test:db:migrate": "node-pg-migrate up -d TEST_DATABASE_URL",
     "create-admin": "node src/scripts/create-admin.js",
-    "e2e:demo": "node src/scripts/e2e-demo.js"
+    "e2e:demo": "node src/scripts/e2e-demo.js",
+    "fake-ipn": "node src/scripts/fake-ipn.js",
+    "fake-station": "node src/scripts/fake-station.js",
+    "demo:reset": "node src/scripts/demo-reset.js",
+    "demo:auto": "node src/scripts/demo-auto.js",
+    "demo:ipn": "node src/scripts/demo-auto.js --ipn-only"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",

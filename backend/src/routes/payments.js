@@ -7,6 +7,7 @@ const { validateBody, parseBody } = require('../validation/validate');
 const { createPaymentSchema, markRefundedSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
+const { frontendOrigins } = require('../config/frontendOrigins');
 const vnpay = require('../services/vnpay');
 const { createVnpayPayment, processIpn, toPayment } = require('../services/payments');
 
@@ -103,8 +104,14 @@ router.get(
   rbacMiddleware('admin'),
   asyncHandler(async (req, res) => {
     const status = req.query.status === 'refunded' ? 'refunded' : 'due';
-    const { rows } = await query('SELECT * FROM payments WHERE refund_status = $1 ORDER BY paid_at, id', [status]);
-    ok(res, rows.map(toPayment));
+    // Kèm tên/email người trả để admin biết hoàn cho ai (hoàn tay ngoài hệ thống)
+    const { rows } = await query(
+      `SELECT p.*, u.name AS payer_name, u.email AS payer_email
+       FROM payments p LEFT JOIN users u ON u.id = p.user_id
+       WHERE p.refund_status = $1 ORDER BY p.paid_at, p.id`,
+      [status],
+    );
+    ok(res, rows.map((row) => ({ ...toPayment(row), payerName: row.payer_name, payerEmail: row.payer_email })));
   }),
 );
 
@@ -113,7 +120,7 @@ router.get(
 router.get(
   '/payments/vnpay-return',
   asyncHandler(async (req, res) => {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+    const [frontendUrl] = frontendOrigins();
     const valid = vnpay.verifySignature(req.query);
     if (!valid) {
       await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-return', query: req.query });

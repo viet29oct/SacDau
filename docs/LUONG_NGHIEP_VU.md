@@ -142,7 +142,7 @@ Phiên mở trên cổng mà không gắn được booking nào (không check-in
 
 ## 10. Sự cố, báo cáo, real-time
 
-- `incident` (`fault`/`offline`) do hệ thống tự mở; quản lý xem và đóng kèm ghi chú.
+- `incident` do hệ thống tự mở; quản lý xem và đóng kèm ghi chú. Loại: `fault` (thiết bị báo), `offline` (watchdog), và 3 loại backend tự phát hiện từ telemetry: `overheat` (≥ 60°C, cảnh báo trước khi mạch tự báo `fault` ở 80°C), `high_humidity` (≥ 85%), `power_unstable` (công suất nhảy liên tục khi đang sạc). Ba loại sau chỉ cảnh báo: không đóng phiên, không chặn đặt chỗ; quản lý tự quyết bật bảo trì cổng. Ngưỡng: `contracts.md` mục 1.
 - Báo cáo doanh thu/sử dụng: admin xem toàn hệ thống, quản lý xem trạm mình phụ trách. Có thêm: đã thu, phí chiếm chỗ, cọc bị mất, cần hoàn, còn nợ, thất thoát do phiên trái phép.
 - WebSocket: kênh công khai chỉ phát trạng thái cổng; thông tin phiên và cảnh báo chỉ gửi cho đúng tài xế/quản lý/admin đã xác thực.
 

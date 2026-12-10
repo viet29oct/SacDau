@@ -3,6 +3,7 @@ const app = require('../src/app');
 const pool = require('../src/db');
 const engine = require('../src/services/sessionEngine');
 const { runWatchdog } = require('../src/services/watchdog');
+const notify = require('../src/services/notify');
 const { createStationWithPort, insertBooking, registerUser, resetDb } = require('./helpers');
 
 beforeEach(resetDb);
@@ -137,6 +138,89 @@ describe('Bản tin xấu / thiết bị trục trặc', () => {
     expect(Number(session.idle_fee)).toBe(0);
     const { rows } = await pool.query("SELECT * FROM incidents WHERE port_id = $1 AND type = 'fault'", [portId]);
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe('Sự cố theo điều kiện vận hành (nhiệt độ, độ ẩm, công suất)', () => {
+  const incidentsOf = async (portId, type) =>
+    (await pool.query('SELECT * FROM incidents WHERE port_id = $1 AND type = $2', [portId, type])).rows;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('nhiệt độ >= 60°C -> mở overheat kèm giá trị, báo 1 lần; hạ dưới 55°C -> phục hồi; nóng lại -> báo lại', async () => {
+    const { portId } = await createStationWithPort();
+    const alertSpy = jest.spyOn(notify, 'alert');
+    await send({ status: 'idle', powerKw: 0, temperature: 62 }, 0);
+    await send({ status: 'idle', powerKw: 0, temperature: 65 }, 0.1);
+    let [incident] = await incidentsOf(portId, 'overheat');
+    expect(incident.detail).toContain('65');
+    expect(alertSpy.mock.calls.filter(([a]) => a.type === 'port_overheat')).toHaveLength(1);
+
+    await send({ status: 'idle', powerKw: 0, temperature: 57 }, 0.2); // trong vùng trễ -> chưa phục hồi
+    expect((await incidentsOf(portId, 'overheat'))[0].recovered_at).toBeNull();
+    await send({ status: 'idle', powerKw: 0, temperature: 40 }, 0.3);
+    expect((await incidentsOf(portId, 'overheat'))[0].recovered_at).not.toBeNull();
+
+    await send({ status: 'idle', powerKw: 0, temperature: 70 }, 0.4);
+    [incident] = await incidentsOf(portId, 'overheat');
+    expect(incident.recovered_at).toBeNull();
+    expect(alertSpy.mock.calls.filter(([a]) => a.type === 'port_overheat')).toHaveLength(2);
+  });
+
+  it('độ ẩm >= 85% -> mở high_humidity; lưu độ ẩm vào telemetry; không gửi humidity -> không đụng sự cố', async () => {
+    const { portId } = await createStationWithPort();
+    await send({ status: 'idle', powerKw: 0, humidity: 90 }, 0);
+    await send({ status: 'idle', powerKw: 0 }, 0.1);
+    const rows = await incidentsOf(portId, 'high_humidity');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].recovered_at).toBeNull();
+    const { rows: tel } = await pool.query('SELECT humidity FROM telemetry WHERE port_id = $1 ORDER BY id', [portId]);
+    expect(tel.map((t) => (t.humidity === null ? null : Number(t.humidity)))).toEqual([90, null]);
+  });
+
+  it('công suất nhảy >= 3 lần (lệch >= 3 kW) trong 60 giây khi đang sạc -> power_unstable; ổn định lại -> phục hồi', async () => {
+    const { portId } = await createStationWithPort();
+    await send({ powerKw: 7 }, 0);
+    await send({ powerKw: 7.5 }, 0.1); // lệch nhỏ, không tính
+    await send({ powerKw: 15 }, 0.2);
+    await send({ powerKw: 4 }, 0.3);
+    expect(await incidentsOf(portId, 'power_unstable')).toHaveLength(0); // mới 2 lần
+    await send({ powerKw: 18 }, 0.4);
+    const [incident] = await incidentsOf(portId, 'power_unstable');
+    expect(incident.detail).toContain('3 lần');
+
+    // Cửa sổ 60 giây sau không còn lần nhảy nào -> phục hồi
+    await send({ powerKw: 18 }, 1.5);
+    await send({ powerKw: 18 }, 1.6);
+    expect((await incidentsOf(portId, 'power_unstable'))[0].recovered_at).not.toBeNull();
+  });
+
+  it('cắm súng rồi vặn tăng dần 0 -> 21 kW là 1 lần nhảy, không mở power_unstable', async () => {
+    const { portId } = await createStationWithPort();
+    await send({ status: 'idle', powerKw: 0 }, 0);
+    await send({ powerKw: 7 }, 0.02);
+    await send({ powerKw: 14 }, 0.04);
+    await send({ powerKw: 21 }, 0.06);
+    await send({ powerKw: 22 }, 0.08);
+    expect(await incidentsOf(portId, 'power_unstable')).toHaveLength(0);
+  });
+
+  it('đồng hồ thiết bị chậm 2 phút (vẫn trong mức lệch cho phép) vẫn phát hiện power_unstable', async () => {
+    const { portId } = await createStationWithPort();
+    const late = (minutes) => ({ timestamp: at(minutes - 2).toISOString() });
+    await send({ powerKw: 4, ...late(0) }, 0);
+    await send({ powerKw: 18, ...late(0.1) }, 0.1);
+    await send({ powerKw: 4, ...late(0.2) }, 0.2);
+    await send({ powerKw: 18, ...late(0.3) }, 0.3);
+    expect(await incidentsOf(portId, 'power_unstable')).toHaveLength(1);
+  });
+
+  it('GET /incidents trả thêm detail, tên trạm, số cổng', async () => {
+    const { owner } = await createStationWithPort();
+    await send({ status: 'idle', powerKw: 0, temperature: 75 }, 0);
+    const res = await request(app).get('/incidents').set('Authorization', `Bearer ${owner.accessToken}`);
+    expect(res.body.data[0]).toMatchObject({ type: 'overheat', stationName: 'Trạm test', portNumber: 1 });
+    expect(res.body.data[0].detail).toContain('75');
   });
 });
 

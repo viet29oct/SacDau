@@ -42,9 +42,30 @@ export default function Navbar() {
             <NavLink to="/stations" className="app-nav__link" onClick={closeMenu}>
               Bản đồ trạm
             </NavLink>
-            <NavLink to="/bookings" className="app-nav__link" onClick={closeMenu}>
-              Đặt chỗ
-            </NavLink>
+            {/* /bookings là "Đặt chỗ của tôi" của tài xế; quản lý trạm xem lượt đặt ở trang trạm */}
+            {user?.role === 'driver' && (
+              <NavLink to="/bookings" className="app-nav__link" onClick={closeMenu}>
+                Đặt chỗ
+              </NavLink>
+            )}
+            {(user?.role === 'owner' || user?.role === 'admin') && (
+              <NavLink to="/station-dashboard" className="app-nav__link" onClick={closeMenu}>
+                {user?.role === 'admin' ? 'Vận hành trạm' : 'Quản lý trạm'}
+              </NavLink>
+            )}
+            {user?.role === 'admin' && (
+              <>
+                <NavLink to="/admin/stations" className="app-nav__link" onClick={closeMenu}>
+                  Trạm & cổng
+                </NavLink>
+                <NavLink to="/admin/users" className="app-nav__link" onClick={closeMenu}>
+                  Tài khoản
+                </NavLink>
+                <NavLink to="/admin/refunds" className="app-nav__link" onClick={closeMenu}>
+                  Hoàn cọc
+                </NavLink>
+              </>
+            )}
             {(user?.role === 'owner' || user?.role === 'admin') && (
               <NavLink to="/reports" className="app-nav__link" onClick={closeMenu}>
                 Báo cáo

@@ -1,0 +1,24 @@
+# /etc/cloudflared/config.yml  (mẫu, thay <TUNNEL_ID> bằng id in ra khi chạy `cloudflared tunnel create sacdau`)
+# File credentials <TUNNEL_ID>.json là secret: không commit, không gửi qua chat.
+tunnel: <TUNNEL_ID>
+credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
+
+# http2 chạy trên TCP 443, đi qua được wifi chặn QUIC/UDP 7844
+protocol: http2
+
+# cloudflared gọi nginx bằng HTTPS và kiểm tra chứng chỉ Let's Encrypt (noTLSVerify mặc định false).
+# originServerName để SNI và tên trong chứng chỉ khớp với từng tên miền.
+ingress:
+  - hostname: nguyenserovtrongviet.id.vn
+    service: https://localhost:443
+    originRequest:
+      originServerName: nguyenserovtrongviet.id.vn
+  - hostname: api.nguyenserovtrongviet.id.vn
+    service: https://localhost:443
+    originRequest:
+      originServerName: api.nguyenserovtrongviet.id.vn
+  - hostname: www.nguyenserovtrongviet.id.vn
+    service: https://localhost:443
+    originRequest:
+      originServerName: www.nguyenserovtrongviet.id.vn
+  - service: http_status:404

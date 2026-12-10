@@ -3,6 +3,18 @@
 Chạy định kỳ (Phase 4/6), lưu kết quả `npm audit` (text + json) kèm ngày tháng. Không tự `npm audit fix --force`
 nếu fix kéo theo breaking change cho gói lõi — phải báo nhóm trước (xem `docs/TECH_STACK.md` mục 1).
 
+## 2026-12-09
+
+Chạy trên nhánh `feature/demo` trước buổi demo Web an toàn. Kết quả đầy đủ: `backend-2026-12-09.{txt,json}`, `frontend-2026-12-09.{txt,json}`.
+
+- **backend**: 23 cảnh báo (1 critical, 4 high, 18 moderate).
+  - Ảnh hưởng lúc chạy (đi qua API/WebSocket):
+    - `ws` 8.22.0 (high, gói trực tiếp): DoS làm cạn bộ nhớ bằng gói ping liên tục. Bản vá `8.23.1`, cùng major.
+    - `body-parser` (high) và `qs` (moderate), kéo theo từ `express` 4.22.3: DoS với request nén có byte thừa; `qs.stringify` ném lỗi. Có bản vá không đổi major (`npm audit fix`).
+  - Chỉ dùng lúc dev/test, không lộ qua API: `cross-spawn` (critical, chỉ khi spawn file `.bat` trên Windows), `glob` và `node-pg-migrate` (high, CLI migrate), `jest`/`babel-*`/`minimatch` (moderate). Vá `glob` đòi nâng `node-pg-migrate` lên `9.0.1` (đổi major).
+- **frontend**: 2 high, `react-router`/`react-router-dom` 7.18.4: DoS khi mở đường dẫn rất dài. Bản vá `7.18.7`, cùng major.
+- Quyết định: **chưa sửa trước buổi demo** (đổi version phải qua nhóm, `docs/TECH_STACK.md` mục 1). Đề xuất sau demo: nâng `ws` lên `8.23.1`, `react-router-dom` lên `7.18.7`, chạy `npm audit fix` (không `--force`) cho `body-parser`/`qs`, rồi chạy lại `npm test` và `npm run build`. Để `node-pg-migrate` 9 sang đợt khác vì đổi major.
+
 ## 2026-10-14
 
 - **frontend**: `found 0 vulnerabilities`.

@@ -12,6 +12,9 @@ import ReportsPage from './pages/ReportsPage';
 import InfoPlaceholderPage from './pages/InfoPlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
 import PaymentResultPage from './pages/PaymentResultPage';
+import AdminUsersPage from './pages/AdminUsersPage';
+import AdminStationsPage from './pages/AdminStationsPage';
+import AdminRefundsPage from './pages/AdminRefundsPage';
 
 export default function App() {
   return (
@@ -28,8 +31,13 @@ export default function App() {
         <Route element={<ProtectedRoute allowedRoles={['driver']} />}>
           <Route path="/driver-dashboard" element={<DriverDashboardPage />} />
         </Route>
-        <Route element={<ProtectedRoute allowedRoles={['owner']} />}>
+        <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
           <Route path="/station-dashboard" element={<StationDashboardPage />} />
+        </Route>
+        <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+          <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/stations" element={<AdminStationsPage />} />
+          <Route path="/admin/refunds" element={<AdminRefundsPage />} />
         </Route>
         <Route element={<ProtectedRoute />}>
           <Route path="/stations" element={<StationsPage />} />

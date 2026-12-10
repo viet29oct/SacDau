@@ -9,13 +9,14 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 ## 1. Theo vai trò
 
 **Tài xế** (`driver`, tự đăng ký)
-- Tìm trạm trên bản đồ (public), lọc theo trạng thái / khoảng cách (đường chim bay)
+- Tìm trạm trên bản đồ (public), lọc theo trạng thái / khoảng cách (đường chim bay, từ vị trí hiện tại của trình duyệt)
 - Xem trạng thái từng cổng real-time
 - Đặt chỗ theo khung giờ (15 phút – 4 giờ, trong 6h–22h), **trả cọc VNPay ngay** (5 phút không trả → tự huỷ); tới trạm chưa đặt thì "đặt ngay"
 - Huỷ đặt chỗ (trước ≥ 2 giờ được hoàn cọc)
 - Nhận mã check-in 6 số, đưa cho quản lý trạm khi tới
 - Theo dõi phiên sạc real-time, nhận cảnh báo xe đầy pin / bắt đầu tính phí chiếm chỗ
 - Lịch sử phiên + chi phí; trả phần còn lại qua VNPay (còn nợ thì không đặt chỗ mới được)
+- Trợ lý hỏi đáp trên trang Trạm sạc và Đặt chỗ: trả lời theo luật viết sẵn (giá lấy từ `GET /config`), chỉ trong phạm vi trạm sạc, không gọi dịch vụ AI bên ngoài
 
 **Quản lý trạm** (`owner`, admin tạo — không tự đăng ký)
 - Xem trạm được phân công và booking hôm nay
@@ -34,7 +35,8 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 
 **Hệ thống / IoT**
 - ESP32 gửi telemetry qua MQTT (broker có xác thực theo trạm) → backend tự suy ra phiên sạc; phiên chỉ gắn với tài xế qua check-in
-- Phát hiện cổng mất kết nối (watchdog), lỗi `fault` (quá nhiệt) → tự mở sự cố
+- Phát hiện cổng mất kết nối (watchdog), lỗi `fault` → tự mở sự cố
+- Cảnh báo sớm từ cảm biến: quá nhiệt (≥ 60°C), độ ẩm cao (≥ 85%), công suất sạc dao động liên tục → tự mở sự cố
 - Phát hiện xe đầy pin (công suất ≈ 0) để tính phí chiếm chỗ
 
 ## 2. Theo môn học
@@ -58,4 +60,4 @@ Ghi lại để không ai đề xuất lại giữa đường. Muốn thêm lạ
 - Điều khiển thiết bị từ server (khoá/mở cổng, dừng sạc từ xa) — mạch chỉ gửi 1 chiều
 - Hoàn tiền tự động qua API VNPay — admin hoàn tay rồi xác nhận
 - Routing thật tới trạm (OSRM/pgRouting) — dùng đường chim bay
-- Đánh giá trạm, chatbot, ví điện tử, app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường
+- Đánh giá trạm, chatbot gọi AI (trợ lý hiện có chỉ dùng luật viết sẵn), ví điện tử, app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường

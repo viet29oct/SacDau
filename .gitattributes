@@ -7,3 +7,7 @@ mosquitto/* text eol=lf
 
 # Bang thanh vien doc bang awk trong hook va CI
 .github/members.txt text eol=lf
+
+# Script va cau hinh HTTPS chay trong Ubuntu (WSL doc thang tu /mnt/d/...) -> CRLF lam bash bao $'\r'
+security/**/*.sh text eol=lf
+security/https/** text eol=lf

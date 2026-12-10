@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, clearTokens, getTokens, setTokens } from '../api/client';
+import { closeSocket } from '../api/socket';
+import { STORAGE_KEY as ASSISTANT_STORAGE_KEY } from '../components/assistant/assistantBrain';
 
 const AuthContext = createContext(null);
 
@@ -38,7 +40,13 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    closeSocket();
     clearTokens();
+    try {
+      sessionStorage.removeItem(ASSISTANT_STORAGE_KEY);
+    } catch {
+      // storage bị chặn thì cũng không có gì để xoá
+    }
     setUser(null);
   }, []);
 

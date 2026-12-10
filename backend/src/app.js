@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const pinoHttp = require('pino-http');
 const healthRouter = require('./routes/health');
+const configRouter = require('./routes/config');
 const authRouter = require('./routes/auth');
 const usersRouter = require('./routes/users');
 const stationsRouter = require('./routes/stations');
@@ -14,17 +15,23 @@ const paymentsRouter = require('./routes/payments');
 const incidentsRouter = require('./routes/incidents');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { logger } = require('./logger');
+const { frontendOrigins } = require('./config/frontendOrigins');
+const { trustProxySetting } = require('./config/trustProxy');
 
 const app = express();
 
-const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+// Chạy sau nginx/cloudflared: lấy IP thật từ X-Forwarded-For cho rate-limit và audit log.
+// Chỉ bật khi có proxy (vd TRUST_PROXY=loopback); để trống thì client tự gửi header giả cũng không được tin.
+const trustProxy = trustProxySetting();
+if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
 
 app.use(helmet());
-app.use(cors({ origin: frontendUrl }));
+app.use(cors({ origin: frontendOrigins() }));
 app.use(express.json());
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
 
 app.use(healthRouter);
+app.use(configRouter);
 app.use(authRouter);
 app.use(usersRouter);
 app.use(stationsRouter);
