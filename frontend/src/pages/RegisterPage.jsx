@@ -13,6 +13,8 @@ export default function RegisterPage() {
   const tiltRef = useRef(null);
   // Tự đăng ký luôn là tài xế; tài khoản quản lý trạm do admin cấp (docs/LUONG_NGHIEP_VU.md mục 2)
   const [form, setForm] = useState({ name: '', email: '', password: '' });
+  // Ô nhập lại để riêng, không gửi lên API
+  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // Đăng ký xong: thẻ mờ đi, pin liền một khối xanh, pháo giấy, ~1,6s sau mới chuyển trang (giống trang đăng nhập)
@@ -40,6 +42,11 @@ export default function RegisterPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    if (confirm !== form.password) {
+      setError('Mật khẩu nhập lại không khớp');
+      document.getElementById('password-confirm')?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       const user = await register(form);
@@ -101,6 +108,15 @@ export default function RegisterPage() {
             required
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
+          />
+          <PasswordInput
+            id="password-confirm"
+            label="Nhập lại mật khẩu"
+            autoComplete="new-password"
+            maxLength={72}
+            required
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
           />
           {error && (
             <p className="form-error" role="alert">
