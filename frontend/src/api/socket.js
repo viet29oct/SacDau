@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getTokens } from './client';
 
 // Một kết nối WebSocket dùng chung cho cả app (docs/contracts.md mục 1b).
@@ -14,6 +14,17 @@ let sentToken = null;
 // Token server đã từ chối (hết hạn). Không gửi lại token này, chờ client.js refresh ra token mới.
 let rejectedToken = null;
 
+// 'connecting' | 'open' | 'closed'. Chỉ có kết nối khi đang có component nghe event,
+// nên trang chỉ dùng useSocketStatus() mà không subscribe gì sẽ luôn thấy 'closed'.
+let status = 'closed';
+const statusListeners = new Set();
+
+function setStatus(next) {
+  if (status === next) return;
+  status = next;
+  for (const notify of statusListeners) notify();
+}
+
 function sendAuth() {
   const { accessToken } = getTokens();
   if (!accessToken || accessToken === sentToken || accessToken === rejectedToken) return;
@@ -27,8 +38,12 @@ function connect() {
   const ws = new WebSocket(wsUrl());
   socket = ws;
   sentToken = null;
+  setStatus('connecting');
 
-  ws.onopen = sendAuth;
+  ws.onopen = () => {
+    setStatus('open');
+    sendAuth();
+  };
   ws.onmessage = (e) => {
     let message;
     try {
@@ -43,6 +58,7 @@ function connect() {
     if (socket !== ws) return;
     if (e.code === 4401) rejectedToken = sentToken;
     socket = null;
+    setStatus('closed');
     if (listeners.size > 0) reconnectTimer = setTimeout(connect, RECONNECT_MS);
   };
 }
@@ -67,6 +83,18 @@ export function closeSocket() {
   listeners.clear();
   socket?.close();
   socket = null;
+  setStatus('closed');
+}
+
+// Trạng thái kết nối WebSocket hiện tại, render lại khi đổi. Dùng cho nhãn "Live".
+export function useSocketStatus() {
+  return useSyncExternalStore(
+    (notify) => {
+      statusListeners.add(notify);
+      return () => statusListeners.delete(notify);
+    },
+    () => status,
+  );
 }
 
 // Nghe một event trong component. handler đổi mỗi lần render cũng không đăng ký lại.
