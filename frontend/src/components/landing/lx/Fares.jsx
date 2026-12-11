@@ -1,0 +1,147 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import useInView from './useInView';
+import RollingNumber from './RollingNumber';
+import { FARE, fmtVnd } from './data';
+
+// Ba kiểu xe minh hoạ: dung lượng nhận được (kWh) và thời gian sạc (phút) ở công suất của cổng.
+const PRESETS = [
+  { key: 'moto', label: 'Xe máy điện', kwh: 3.5, min: 120 },
+  { key: 'small', label: 'Ô tô cỡ nhỏ', kwh: 18, min: 60 },
+  { key: 'suv', label: 'Ô tô SUV', kwh: 42, min: 150 },
+];
+const W = 320;
+const H = 140;
+// Sạc nhanh lúc đầu, chậm dần khi pin gần đầy.
+const energyAt = (p, t) => p.kwh * (1 - (1 - t) ** 1.7);
+
+export default function Fares() {
+  const [ref, inView] = useInView();
+  const [preset, setPreset] = useState(PRESETS[1]);
+  const [t, setT] = useState(1);
+  const svg = useRef(null);
+  const userDriven = useRef(false);
+
+  // Khi cuộn tới (và mỗi lần đổi kiểu xe): chạy thử một lần sạc từ 0 tới đầy để thấy tiền tăng dần.
+  useEffect(() => {
+    if (!inView || userDriven.current) return undefined;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (now) => {
+      if (userDriven.current) return;
+      const k = Math.min(1, (now - t0) / 2600);
+      setT(0.02 + 0.98 * (1 - (1 - k) ** 2));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [inView, preset]);
+
+  const path = useMemo(() => {
+    const pts = Array.from({ length: 41 }, (_, i) => {
+      const x = i / 40;
+      return `${i ? 'L' : 'M'}${(x * W).toFixed(1)},${(H - (energyAt(preset, x) / preset.kwh) * (H - 16) - 4).toFixed(1)}`;
+    });
+    return pts.join(' ');
+  }, [preset]);
+
+  const kwh = energyAt(preset, t);
+  const cost = kwh * FARE.perKwh;
+  const px = t * W;
+  const py = H - (kwh / preset.kwh) * (H - 16) - 4;
+  const minutes = Math.round(t * preset.min);
+
+  function scrub(clientX) {
+    userDriven.current = true;
+    const r = svg.current.getBoundingClientRect();
+    setT(Math.min(1, Math.max(0.02, (clientX - r.left) / r.width)));
+  }
+  function onKey(e) {
+    userDriven.current = true;
+    if (e.key === 'ArrowLeft') setT((v) => Math.max(0.02, v - 0.05));
+    if (e.key === 'ArrowRight') setT((v) => Math.min(1, v + 0.05));
+  }
+
+  return (
+    <section id="bang-gia" ref={ref} className={`lx-sec lx-fares${inView ? ' is-in' : ''}`} aria-labelledby="fares-title">
+      <div className="lx-wrap lx-fares__grid">
+        <div className="lx-head lx-reveal">
+          <h2 id="fares-title">Giá điện, tiền cọc, phí chiếm chỗ.</h2>
+          <p>Một mức cho mọi trạm trong mạng lưới. Kéo trên biểu đồ để xem một lần sạc tốn bao nhiêu.</p>
+        </div>
+
+        <div className="lx-wallet lx-reveal">
+          <div className="lx-chart">
+            <div className="lx-chart__top">
+              <span className="lx-chart__name">
+                Tiền điện một lần sạc<small>{preset.label} · sạc {minutes} phút · kéo trên biểu đồ để đổi</small>
+              </span>
+              <span className="lx-chart__kwh lx-num">{kwh.toFixed(1).replace('.', ',')} kWh</span>
+            </div>
+            <p className="lx-chart__fig lx-num">
+              <RollingNumber text={Math.round(cost).toLocaleString('vi-VN')} />
+              <span>đ</span>
+            </p>
+            <svg
+              ref={svg}
+              className="lx-chart__svg"
+              viewBox={`0 0 ${W} ${H}`}
+              role="slider"
+              tabIndex={0}
+              aria-label="Thời gian sạc"
+              aria-valuemin={0}
+              aria-valuemax={preset.min}
+              aria-valuenow={minutes}
+              aria-valuetext={`${minutes} phút, ${kwh.toFixed(1)} kWh, ${fmtVnd(cost)}`}
+              onPointerMove={(e) => {
+                // Trang cuộn làm con trỏ "đi qua" biểu đồ (movement = 0): không tính là người dùng kéo.
+                if (e.movementX || e.movementY) scrub(e.clientX);
+              }}
+              onPointerDown={(e) => scrub(e.clientX)}
+              onKeyDown={onKey}
+            >
+              <defs>
+                <clipPath id="lx-past">
+                  <rect x="0" y="0" width={px} height={H} />
+                </clipPath>
+              </defs>
+              <path key={preset.key} d={path} className="lx-chart__ghost" />
+              <path key={`${preset.key}-l`} d={path} className="lx-chart__line" clipPath="url(#lx-past)" pathLength="1" />
+              <line x1={px} x2={px} y1="0" y2={H} className="lx-chart__cursor" />
+              <circle cx={px} cy={py} r="5" className="lx-chart__dot" />
+            </svg>
+            <div className="lx-chart__tabs" role="tablist" aria-label="Kiểu xe">
+              {PRESETS.map((p) => (
+                <button key={p.key} type="button" role="tab" aria-selected={p.key === preset.key} onClick={() => { userDriven.current = false; setPreset(p); }}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="lx-fside">
+            <div className="lx-wcard">
+              <span className="lx-wcard__label">Giá điện</span>
+              <p className="lx-wcard__fig lx-num">{fmtVnd(FARE.perKwh)}<small>/kWh</small></p>
+              <ul className="lx-wcard__facts">
+                <li>Một mức cho mọi trạm trong mạng lưới</li>
+                <li>Tính theo số kWh đo được ở cổng</li>
+                <li>Giữ nguyên đơn giá lúc bắt đầu phiên sạc</li>
+              </ul>
+            </div>
+            <div className="lx-mini lx-mini--deposit">
+              <img className="lx-deco lx-deco--coin" src="/images/3d/coin.webp" width="760" height="730" alt="" loading="lazy" decoding="async" />
+              <span className="lx-mini__label">Tiền cọc</span>
+              <span className="lx-mini__fig lx-num">{fmtVnd(FARE.deposit)}</span>
+              <span className="lx-mini__note">Trả khi giữ chỗ, trừ vào tiền điện. Huỷ trước 2 giờ được hoàn.</span>
+            </div>
+            <div className="lx-mini lx-mini--idle">
+              <span className="lx-mini__label">Phí chiếm chỗ</span>
+              <span className="lx-mini__fig lx-num">{fmtVnd(FARE.idlePerMin)}<small>/phút</small></span>
+              <span className="lx-mini__note">Khi xe đã đầy mà chưa rút sạc quá {FARE.graceMin} phút. Tối đa {fmtVnd(FARE.idleCap)}.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

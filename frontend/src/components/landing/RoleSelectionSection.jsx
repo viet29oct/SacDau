@@ -14,8 +14,8 @@ const roles = [
   {
     key: 'owner',
     title: 'Dành cho Quản lý trạm',
-    desc: 'Theo dõi và vận hành các trạm được công ty phân công, xem báo cáo doanh thu.',
-    action: 'Mở trang quản lý',
+    desc: 'Tài khoản do quản trị viên cấp. Nhận check-in, theo dõi cổng và xem báo cáo của trạm được giao.',
+    action: 'Đăng nhập quản lý',
     path: '/station-dashboard',
   },
 ];
@@ -27,7 +27,9 @@ export default function RoleSelectionSection() {
 
   function handleSelect(path) {
     if (!user) {
-      setModalOpen(true);
+      // Quản lý trạm không tự đăng ký được, chỉ tài xế mới cần lời mời đăng ký
+      if (path === '/station-dashboard') navigate('/login');
+      else setModalOpen(true);
       return;
     }
     navigate(path);

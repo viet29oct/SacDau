@@ -18,9 +18,9 @@ export default function LandingFooter() {
             </p>
             <ul>
               <li>
-                <Link to="/stations" className="site-foot__link">
+                <a href="/#ban-do" className="site-foot__link">
                   Tìm kiếm trạm
-                </Link>
+                </a>
               </li>
               <li>
                 <Link to="/gioi-thieu" className="site-foot__link">
@@ -36,47 +36,6 @@ export default function LandingFooter() {
                 <Link to="/ho-tro" className="site-foot__link">
                   Hỗ trợ
                 </Link>
-              </li>
-            </ul>
-          </nav>
-
-          <nav aria-labelledby="foot-social">
-            <p id="foot-social" className="site-foot__head">
-              Mạng xã hội
-            </p>
-            <ul>
-              <li>
-                <a href="#" className="site-foot__link">
-                  Facebook
-                </a>
-              </li>
-              <li>
-                <a href="#" className="site-foot__link">
-                  Instagram
-                </a>
-              </li>
-              <li>
-                <a href="#" className="site-foot__link">
-                  Youtube
-                </a>
-              </li>
-            </ul>
-          </nav>
-
-          <nav aria-labelledby="foot-policy">
-            <p id="foot-policy" className="site-foot__head">
-              Chính sách
-            </p>
-            <ul>
-              <li>
-                <a href="#" className="site-foot__link">
-                  Chính sách bảo mật
-                </a>
-              </li>
-              <li>
-                <a href="#" className="site-foot__link">
-                  Điều khoản sử dụng
-                </a>
               </li>
             </ul>
           </nav>

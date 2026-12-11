@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import '../styles/ops.css';
 
 const ROLE_LABEL = { driver: 'Tài xế', owner: 'Quản lý trạm', admin: 'Quản trị viên' };
 const EMPTY_FORM = { name: '', email: '', password: '' };
@@ -65,32 +65,43 @@ export default function AdminUsersPage() {
 
   if (users === null) {
     return (
-      <p className="loading" role="status">
-        Đang tải…
-      </p>
+      <div className="ops-page">
+        <p className="ops-loading" role="status">
+          Đang tải…
+        </p>
+      </div>
     );
   }
 
+  const ownerCount = users.filter((u) => u.role === 'owner').length;
+  const driverCount = users.filter((u) => u.role === 'driver').length;
   const shown = users.filter((u) => roleFilter === 'all' || u.role === roleFilter);
 
   return (
-    <div className="app-stack">
-      <Card className="app-head">
-        <h1 className="app-title">Tài khoản</h1>
-        <p className="app-lead">
-          Tạo tài khoản cho quản lý trạm, khoá hoặc mở lại tài khoản. Tài xế tự đăng ký, không tạo ở đây.
-        </p>
-      </Card>
+    <div className="ops-page">
+      <header className="ops-head ops-head__row">
+        <div>
+          <h1 className="ops-title">Tài khoản</h1>
+          <p className="ops-lead">
+            Tạo tài khoản cho quản lý trạm, khoá hoặc mở lại tài khoản. Tài xế tự đăng ký, không tạo ở đây.
+          </p>
+        </div>
+        <div className="ops-summary-strip" aria-label="Tóm tắt tài khoản">
+          <span className="ops-chip ops-chip--free">{ownerCount} quản lý</span>
+          <span className="ops-chip ops-chip--neutral">{driverCount} tài xế</span>
+          <span className="ops-chip ops-chip--dark">{users.length} tổng</span>
+        </div>
+      </header>
 
       {error && (
-        <p className="form-error" role="alert">
+        <p className="ops-banner ops-banner--err" role="alert">
           {error}
         </p>
       )}
 
-      <div className="app-split">
-        <form onSubmit={createOwner} className="form-panel">
-          <h2 className="app-subtitle">Tạo tài khoản quản lý trạm</h2>
+      <div className="ops-admin-grid">
+        <form onSubmit={createOwner} className="ops-card ops-card--pad ops-form-card">
+          <h2 className="ops-card__title">Tạo tài khoản quản lý trạm</h2>
           <Input
             id="owner-name"
             label="Họ tên"
@@ -119,12 +130,12 @@ export default function AdminUsersPage() {
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
           {formError && (
-            <p className="form-error" role="alert">
+            <p className="ops-banner ops-banner--err" role="alert">
               {formError}
             </p>
           )}
           {formDone && (
-            <p className="form-note" role="status">
+            <p className="ops-banner ops-banner--ok" role="status">
               {formDone}
             </p>
           )}
@@ -133,71 +144,81 @@ export default function AdminUsersPage() {
           </Button>
         </form>
 
-        <section className="board" aria-label="Danh sách tài khoản">
-          <div className="board__head on-ink">
-            <h2 className="board__title">Danh sách</h2>
-            <div className="board__actions">
+        <section className="ops-card" aria-label="Danh sách tài khoản">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Danh sách</h2>
+            <div className="ops-tabs" role="group" aria-label="Lọc theo vai trò">
               {[
                 ['owner', 'Quản lý trạm'],
                 ['driver', 'Tài xế'],
                 ['all', 'Tất cả'],
               ].map(([value, label]) => (
-                <Button
+                <button
                   key={value}
-                  variant={roleFilter === value ? 'primary' : 'secondary'}
-                  className="btn--sm"
+                  type="button"
+                  className="ops-tab"
                   aria-pressed={roleFilter === value}
                   onClick={() => setRoleFilter(value)}
                 >
                   {label}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
           {shown.length === 0 ? (
-            <p className="board__note">Chưa có tài khoản nào.</p>
+            <p className="ops-empty">Chưa có tài khoản nào.</p>
           ) : (
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Tên</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Vai trò</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col" className="num">
-                    <span className="visually-hidden">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((u) => (
-                  <tr key={u.id} className={u.isActive ? undefined : 'board__row--down'}>
-                    <td className="board__port">{u.name}</td>
-                    <td>{u.email}</td>
-                    <td>{ROLE_LABEL[u.role] ?? u.role}</td>
-                    <td className={`state state--${u.isActive ? 'free' : 'down'}`}>
-                      {u.isActive ? 'Đang hoạt động' : 'Đã khoá'}
-                    </td>
-                    <td className="num">
-                      {u.id !== me?.id && u.role !== 'admin' && (
-                        <Button
-                          variant="secondary"
-                          className="btn--sm"
-                          disabled={busyId === u.id}
-                          aria-busy={busyId === u.id || undefined}
-                          onClick={() => toggleActive(u)}
-                        >
-                          {u.isActive ? 'Khoá' : 'Mở khoá'}
-                        </Button>
-                      )}
-                    </td>
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Tên</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Vai trò</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col" className="num">
+                      <span className="visually-hidden">Thao tác</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {shown.map((u) => (
+                    <tr key={u.id} className={u.isActive ? undefined : 'ops-row--down'}>
+                      <td>
+                        <strong>{u.name}</strong>
+                      </td>
+                      <td>{u.email}</td>
+                      <td>
+                        <span className="ops-chip ops-chip--neutral">{ROLE_LABEL[u.role] ?? u.role}</span>
+                      </td>
+                      <td>
+                        <span className={`ops-chip ${u.isActive ? 'ops-chip--free' : 'ops-chip--down'}`}>
+                          {u.isActive ? 'Đang hoạt động' : 'Đã khoá'}
+                        </span>
+                      </td>
+                      <td className="num">
+                        {u.id !== me?.id && u.role !== 'admin' && (
+                          <Button
+                            variant="secondary"
+                            className="btn--sm"
+                            disabled={busyId === u.id}
+                            aria-busy={busyId === u.id || undefined}
+                            onClick={() => toggleActive(u)}
+                          >
+                            {u.isActive ? 'Khoá' : 'Mở khoá'}
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {roleFilter === 'owner' && (
-            <p className="board__note">Quản lý đang được phân công trạm thì phải phân công trạm đó cho người khác trước khi khoá.</p>
+            <div className="ops-card__foot">
+              Quản lý đang được phân công trạm thì phải phân công trạm đó cho người khác trước khi khoá.
+            </div>
           )}
         </section>
       </div>

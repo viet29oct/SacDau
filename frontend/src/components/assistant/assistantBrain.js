@@ -144,7 +144,7 @@ const INTENTS = [
     strong: ['chiem cho', 'day pin', 'xe day'],
     weak: ['phat', 'qua gio', 'de xe', 'de lau'],
     answer: () =>
-      `Khi xe đã đầy pin mà chưa rút súng, hệ thống báo cho bạn. Sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)}.`,
+      `Khi xe đã đầy pin mà chưa rút sạc, hệ thống báo cho bạn. Sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)}.`,
   },
   {
     id: 'price',
