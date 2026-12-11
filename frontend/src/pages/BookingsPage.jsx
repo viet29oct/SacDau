@@ -29,7 +29,7 @@ const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
-const kwh = (n) => (Number(n) || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const kwh = (n) => (Number(n) || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const dayOf = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const mmss = (ms) => {
