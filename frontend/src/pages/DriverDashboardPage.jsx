@@ -18,7 +18,7 @@ const TWO_HOURS = 2 * 60 * 60 * 1000;
 const CHECKIN_WINDOW = 15 * 60 * 1000;
 
 const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
-const kwh = (n) => (Number(n) || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const kwh = (n) => (Number(n) || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
@@ -92,8 +92,8 @@ function useScrollReveal(ref, trigger) {
 // Thanh vạch kiểu pin: filled/total vạch sáng
 // Hoá đơn dạng hình: [kWh] × [giá] = tổng, rồi một thanh chia "cọc đã trả" và "còn phải trả"
 function Bill({ kwhUsed, unitPrice, energyCost, idleFee = 0, deposit, due, live }) {
-  // Tạm tính theo số kWh đang hiển thị (làm tròn 0,1) để phép nhân trên màn hình khớp
-  const energy = energyCost ?? (Math.round((Number(kwhUsed) || 0) * 10) / 10) * unitPrice;
+  // Tạm tính theo số kWh đang hiển thị (làm tròn 0,01) để phép nhân trên màn hình khớp
+  const energy = energyCost ?? (Math.round((Number(kwhUsed) || 0) * 100) / 100) * unitPrice;
   const total = energy + (Number(idleFee) || 0);
   const rest = due ?? Math.max(0, total - deposit);
   const covered = Number(deposit) || 0;
@@ -374,7 +374,8 @@ export default function DriverDashboardPage() {
             <span className="dv-figure__num">{kwh(s.energyKwh)}</span>
             <span className="dv-figure__unit">kWh</span>
           </div>
-          <Bill live kwhUsed={s.energyKwh} unitPrice={config.unitPricePerKwh} idleFee={s.idleFee} deposit={s.depositApplied ?? config.bookingDepositVnd} />
+          {/* Server chỉ trừ cọc lúc đóng phiên, nên khi đang sạc depositApplied còn là 0 */}
+          <Bill live kwhUsed={s.energyKwh} unitPrice={config.unitPricePerKwh} idleFee={s.idleFee} deposit={s.depositApplied || state.booking?.depositAmount || config.bookingDepositVnd} />
           {end && (
             <div className="dv-hero__meter dv-rise keep-motion" style={{ '--d': '0.52s' }}>
               <Meter animate filled={Math.round(ratio * 10)} label={`Đã dùng ${Math.round(ratio * 100)}% khung giờ đặt`} />

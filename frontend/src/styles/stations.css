@@ -415,6 +415,17 @@
   background: #7c8b82;
 }
 
+/* Vùng trống (chỉ admin): đỏ để tách khỏi cam "Đang bận" */
+.st-dot--gap {
+  background: var(--color-error);
+}
+
+.st-gap {
+  fill: var(--color-error);
+  stroke: var(--color-error);
+  stroke-dasharray: 6 4;
+}
+
 /* ---------- Panel kính mờ gọn bên phải (máy tính) ---------- */
 .st-panel {
   position: absolute;
@@ -799,6 +810,14 @@
 .st-pill--down {
   background: #eef1ef;
   color: #4f5c54;
+}
+
+.st-pill--link {
+  text-decoration: none;
+}
+
+.st-pill--link:hover {
+  background: var(--color-mint);
 }
 
 .st-step {
