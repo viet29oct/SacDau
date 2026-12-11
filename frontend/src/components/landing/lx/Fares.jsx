@@ -4,6 +4,13 @@ import RollingNumber from './RollingNumber';
 import { FARE, fmtVnd } from './data';
 
 // Ba kiểu xe minh hoạ: dung lượng nhận được (kWh) và thời gian sạc (phút) ở công suất của cổng.
+// Mascot lái đúng loại xe chạy theo con trỏ trên biểu đồ (cỡ theo đơn vị viewBox, bánh xe chạm đường)
+const RIDE = {
+  moto: { src: '/images/mascot/landing/scooter.webp', w: 36, h: 42 },
+  small: { src: '/images/mascot/landing/car.webp', w: 48, h: 43 },
+  suv: { src: '/images/mascot/landing/suv.webp', w: 54, h: 45 },
+};
+
 const PRESETS = [
   { key: 'moto', label: 'Xe máy điện', kwh: 3.5, min: 120 },
   { key: 'small', label: 'Ô tô cỡ nhỏ', kwh: 18, min: 60 },
@@ -107,7 +114,14 @@ export default function Fares() {
               <path key={preset.key} d={path} className="lx-chart__ghost" />
               <path key={`${preset.key}-l`} d={path} className="lx-chart__line" clipPath="url(#lx-past)" pathLength="1" />
               <line x1={px} x2={px} y1="0" y2={H} className="lx-chart__cursor" />
-              <circle cx={px} cy={py} r="5" className="lx-chart__dot" />
+              <image
+                href={RIDE[preset.key].src}
+                x={px - RIDE[preset.key].w / 2}
+                y={py - RIDE[preset.key].h + 3}
+                width={RIDE[preset.key].w}
+                height={RIDE[preset.key].h}
+                className="lx-chart__ride"
+              />
             </svg>
             <div className="lx-chart__tabs" role="tablist" aria-label="Kiểu xe">
               {PRESETS.map((p) => (

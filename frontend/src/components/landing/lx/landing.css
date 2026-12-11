@@ -574,3 +574,26 @@
 .lx-spark i { transition-duration: 1.05s; }
 .lx-wave path, .lx-charge path { transition-duration: 2.8s; }
 .lx-ring .lx-ring__val { transition-duration: 2.1s; }
+
+/* Mascot pin trên landing (11/12) */
+.lx-mascot { position: absolute; pointer-events: none; user-select: none; height: auto; }
+/* Bản đồ trạm: đứng ở góc trên phải, nửa người tràn ra ngoài khung, tay chỉ vào bản đồ */
+.lx-dash__map { overflow: visible; }
+.lx-dash__map .lx-map { border-radius: 24px; overflow: hidden; }
+.lx-mascot--map { z-index: 1100; top: -54px; right: -78px; width: 170px; filter: drop-shadow(0 18px 18px rgb(12 42 28 / 0.28)); }
+/* Bốn bước: ngồi trên mép trên bên phải khung */
+.lx-bento-wrap { position: relative; }
+.lx-mascot--steps { z-index: 2; right: 40px; top: -150px; width: 124px; filter: drop-shadow(0 14px 14px rgb(12 42 28 / 0.25)); }
+/* Bảng giá: xe thay chấm tròn */
+.lx-chart__ride { pointer-events: none; filter: drop-shadow(0 4px 3px rgb(12 42 28 / 0.2)); }
+/* Footer: ló ở góc dưới phải, nằm dưới chữ SạcĐâu, mờ để không tranh nội dung */
+.lx-mascot--foot { z-index: -1; right: 0; bottom: 0; width: min(34%, 440px); opacity: 0.35; border-bottom-right-radius: 40px; }
+@media (max-width: 64rem) {
+  .lx-mascot--map { top: -40px; right: -12px; width: 110px; }
+  .lx-mascot--steps { right: 20px; top: -104px; width: 88px; }
+  .lx-mascot--foot { width: 52%; }
+}
+/* Theo Phi: mascot footer cao bằng chiều cao pin, chỉ ló một góc; khung cắt theo bo góc footer */
+.lx-foot__peek { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: 40px; pointer-events: none; }
+.lx-foot__peek .lx-mascot--foot { z-index: auto; width: auto; height: 100%; right: -22%; bottom: -24%; border-radius: 0; opacity: 0.35; }
+@media (max-width: 64rem) { .lx-foot__peek .lx-mascot--foot { width: min(70%, 420px); height: auto; right: -12%; bottom: -10%; } }

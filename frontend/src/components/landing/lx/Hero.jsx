@@ -10,12 +10,14 @@ import PortCard from './PortCard';
 const OBJECTS = [
   { src: 'car', x: 150, y: 455, w: 580, r: -4, d: 12, amp: 10, dur: 7.4 },
   { src: 'plug', x: -700, y: 100, w: 470, r: -14, d: 26, amp: 22, dur: 8.2 },
-  { src: 'battery', x: -600, y: 455, w: 320, r: 14, d: 16, amp: 16, dur: 6.6 },
+  { src: 'battery', x: -690, y: 545, w: 320, r: 14, d: 16, amp: 16, dur: 6.6 },
   { src: 'pin', x: 205, y: 70, w: 135, r: -10, d: 30, amp: 24, dur: 6.0 },
   { src: 'ticket', x: 215, y: 330, w: 140, r: -18, d: 20, amp: 12, dur: 8.6 },
   { src: 'calendar', x: -360, y: 650, w: 90, r: -12, d: 8, amp: 10, dur: 9.5, back: true },
   { src: 'coin', x: -720, y: 660, w: 80, r: 18, d: 6, amp: 12, dur: 7.6, back: true },
   { src: 'clock', x: 590, y: 60, w: 84, r: 10, d: 6, amp: 10, dur: 9.2, back: true },
+  // mascot pin bay cùng các vật thể
+  { src: 'mascot', img: '/images/mascot/landing/hero.webp', x: -555, y: 245, w: 265, r: -8, d: 22, amp: 18, dur: 6.8 },
 ];
 const CARD = { x: 300, y: 140, w: 400, r: -4, d: 18, amp: 10, dur: 8.4 };
 const H = 860;
@@ -93,7 +95,7 @@ export default function Hero({ live }) {
         {OBJECTS.map((o, i) => (
           <div key={o.src} className={`lx-o${o.back ? ' lx-o--back' : ''}`} style={place(o, i)} aria-hidden="true">
             <div className="lx-o__float">
-              <img src={`/images/3d/${o.src}.webp`} alt="" decoding="async" fetchPriority={o.back ? 'low' : 'high'} />
+              <img src={o.img ?? `/images/3d/${o.src}.webp`} alt="" decoding="async" fetchPriority={o.back ? 'low' : 'high'} />
             </div>
           </div>
         ))}

@@ -118,6 +118,7 @@ export default function Dashboard() {
               ) : (
                 <div className="lx-map lx-map--skel" />
               )}
+              <img className="lx-mascot lx-mascot--map" src="/images/mascot/landing/map.webp" width="360" height="447" alt="" loading="lazy" decoding="async" />
             </div>
           </div>
         </div>
