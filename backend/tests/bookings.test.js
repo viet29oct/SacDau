@@ -518,3 +518,54 @@ describe('GET /stations/:id/bookings — danh sách booking hôm nay của trạ
     expect(forbidden.status).toBe(403);
   });
 });
+
+describe('GET /stations/:id/busy-slots — khung giờ đã giữ của trạm', () => {
+  // Chèn booking ở giờ VN cố định của ngày mai, để lọc theo ngày không phụ thuộc giờ chạy test
+  const insertAt = (userId, portId, startHour, endHour, status, daysAhead = 1) =>
+    pool.query(
+      `INSERT INTO bookings (user_id, port_id, start_time, end_time, status, deposit_amount)
+       VALUES ($1, $2, $3, $4, $5, 20000)`,
+      [userId, portId, vnTime(daysAhead, startHour), vnTime(daysAhead, endHour), status],
+    );
+  const vnDateKey = (daysAhead) => new Date(vnTime(daysAhead, 12).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const busySlots = (stationId, token, date = vnDateKey(1)) =>
+    request(app).get(`/stations/${stationId}/busy-slots?date=${date}`).set('Authorization', `Bearer ${token}`);
+
+  it('trả khung giờ của booking đang giữ chỗ, bỏ booking đã huỷ/xong, không có thông tin người đặt', async () => {
+    const { stationId, portId } = await createStationWithPort();
+    const booker = await registerUser();
+    const viewer = await registerUser({ email: 'b@example.com' });
+    await insertAt(booker.user.id, portId, 8, 9, 'pending');
+    await insertAt(booker.user.id, portId, 10, 11, 'confirmed');
+    await insertAt(booker.user.id, portId, 12, 13, 'checked_in');
+    await insertAt(booker.user.id, portId, 14, 15, 'cancelled');
+    await insertAt(booker.user.id, portId, 15, 16, 'completed');
+    await insertAt(booker.user.id, portId, 16, 17, 'no_show');
+    await insertAt(booker.user.id, portId, 10, 11, 'confirmed', 2);
+
+    const res = await busySlots(stationId, viewer.accessToken);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([
+      { portId, startTime: vnTime(1, 8).toISOString(), endTime: vnTime(1, 9).toISOString() },
+      { portId, startTime: vnTime(1, 10).toISOString(), endTime: vnTime(1, 11).toISOString() },
+      { portId, startTime: vnTime(1, 12).toISOString(), endTime: vnTime(1, 13).toISOString() },
+    ]);
+  });
+
+  it('chưa đăng nhập -> 401; ngày sai định dạng -> 400; trạm ngừng hoạt động -> 404', async () => {
+    const { stationId } = await createStationWithPort();
+    const driver = await registerUser();
+
+    const anonymous = await request(app).get(`/stations/${stationId}/busy-slots`);
+    expect(anonymous.status).toBe(401);
+
+    const badDate = await busySlots(stationId, driver.accessToken, '11-12-2026');
+    expect(badDate.status).toBe(400);
+    expect(badDate.body.error.code).toBe('VALIDATION_ERROR');
+
+    await pool.query('UPDATE stations SET is_active = false WHERE id = $1', [stationId]);
+    const inactive = await busySlots(stationId, driver.accessToken);
+    expect(inactive.status).toBe(404);
+    expect(inactive.body.error.code).toBe('STATION_NOT_FOUND');
+  });
+});
