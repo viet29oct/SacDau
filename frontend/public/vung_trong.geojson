@@ -1,0 +1,115 @@
+{
+ "type": "FeatureCollection",
+ "name": "vung_trong_MAU",
+ "_ghi_chu": "FILE MAU de thu ban do web, KHONG phai ket qua that. Thay bang gis/data/vung_trong.geojson (issue #28): chep de len file nay, giu ten.",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:OGC:1.3:CRS84"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": 1,
+    "dt_km2": 28.25
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       106,
+       21.2
+      ],
+      [
+       106.06,
+       21.21
+      ],
+      [
+       106.08,
+       21.17
+      ],
+      [
+       106.03,
+       21.16
+      ],
+      [
+       106,
+       21.2
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": 2,
+    "dt_km2": 30
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       106.17,
+       21.1
+      ],
+      [
+       106.22,
+       21.11
+      ],
+      [
+       106.23,
+       21.06
+      ],
+      [
+       106.18,
+       21.05
+      ],
+      [
+       106.17,
+       21.1
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": 3,
+    "dt_km2": 10.39
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       105.96,
+       21.06
+      ],
+      [
+       105.99,
+       21.07
+      ],
+      [
+       106,
+       21.04
+      ],
+      [
+       105.97,
+       21.035
+      ],
+      [
+       105.96,
+       21.06
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -122,20 +122,6 @@ export function getAvailableDurations(startMinutes, closeHour = DEFAULT_CLOSE_HO
   return DURATION_OPTIONS.filter((opt) => startMinutes + opt.minutes <= closeMin);
 }
 
-export function getPortPowerKw(port) {
-  const raw = port?.maxPowerKw ?? port?.powerKw;
-  const num = Number(raw);
-  return Number.isFinite(num) && num > 0 ? num : null;
-}
-
-export function getStationMaxPowerKw(station) {
-  const portPowers = (station?.ports ?? []).map(getPortPowerKw).filter((v) => v !== null);
-  if (portPowers.length > 0) return Math.max(...portPowers);
-  const raw = station?.maxPowerKw ?? station?.powerKw;
-  const num = Number(raw);
-  return Number.isFinite(num) && num > 0 ? num : null;
-}
-
 export function getStationTone(station, freeCountFn) {
   if (!station || station.isActive === false) return 'down';
   if (freeCountFn(station) > 0) return 'free';

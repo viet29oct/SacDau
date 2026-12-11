@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
-import { AttributionControl, CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import { AttributionControl, CircleMarker, GeoJSON, MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getStationTone } from './bookingSlots';
 
@@ -41,6 +41,17 @@ function createStationIcon(station, free, total, tone, active) {
     iconSize: [36, 36],
     iconAnchor: [18, 18],
   });
+}
+
+// Vùng trống (chỉ admin) vẽ ở overlayPane, nằm dưới markerPane nên ghim trạm vẫn bấm được
+const GAP_STYLE = { className: 'st-gap', weight: 2, fillOpacity: 0.3 };
+
+function gapTooltip(feature, layer) {
+  const km2 = Number(feature.properties?.dt_km2);
+  const text = Number.isFinite(km2)
+    ? `Vùng trống ${km2.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km²`
+    : 'Vùng trống';
+  layer.bindTooltip(text, { sticky: true });
 }
 
 const USER_LOCATION_ICON = L.divIcon({
@@ -128,6 +139,7 @@ export default function StationMap({
   variant = 'default',
   userLocation = null,
   layoutNonce = 0,
+  gaps = null,
 }) {
   const points = useMemo(() => (stations ?? []).filter((s) => s.location), [stations]);
 
@@ -169,6 +181,8 @@ export default function StationMap({
             keepBuffer={3}
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           />
+          {/* data của GeoJSON chỉ đọc lúc tạo; file chỉ tải một lần nên không cần key */}
+          {gaps && <GeoJSON data={gaps} style={GAP_STYLE} onEachFeature={gapTooltip} />}
           {points.map((s) => {
             const meta = icons.get(s.id);
             return (
@@ -203,7 +217,7 @@ export default function StationMap({
     );
   }
 
-  // Giữ nguyên hành vi mặc định cho LiveMapSection trên landing
+  // Mặc định: vừa khung tất cả các trạm
   const view =
     points.length > 1
       ? { bounds: points.map((s) => [s.location.lat, s.location.lng]), boundsOptions: { padding: [40, 40] } }

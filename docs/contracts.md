@@ -283,6 +283,7 @@ Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend �
 | PATCH | `/ports/:id/service` *(owner của trạm/admin)* | `{ serviceStatus, reason? }` | `{ port: Port, affectedBookings: Booking[] }` |
 | GET | `/stations/:id/bookings` *(owner của trạm/admin)* | `?date=YYYY-MM-DD` (mặc định hôm nay, giờ VN) | `Booking[]` (kèm `driverName`, không có `checkInCode`) |
 | GET | `/stations/:id/sessions` *(owner của trạm/admin)* | — | `ChargingSession[]` |
+| GET | `/stations/:id/busy-slots` *(đã đăng nhập, mọi vai trò)* | `?date=YYYY-MM-DD` (mặc định hôm nay, giờ VN) | `[{ portId, startTime, endTime }]` — khung đã giữ của các cổng trong ngày (booking `pending`/`confirmed`/`checked_in`), xếp theo `portId` rồi `startTime`. Không có người đặt. Trạm ngừng hoạt động → `404 STATION_NOT_FOUND` |
 
 ### Đặt chỗ — `/bookings`
 
