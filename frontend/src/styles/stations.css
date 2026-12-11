@@ -374,37 +374,6 @@
   pointer-events: auto;
 }
 
-.st-power-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.st-power-chip {
-  min-height: 44px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.9);
-  backdrop-filter: blur(12px);
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  box-shadow: 0 10px 22px -12px rgb(13 31 22 / 0.4), 0 0 0 1px rgb(13 31 22 / 0.08);
-  cursor: pointer;
-  transition: transform 0.2s var(--ease-out), opacity 0.2s ease;
-}
-
-.st-power-chip:hover {
-  transform: translateY(-1px);
-  background: var(--color-mint);
-}
-
-.st-power-chip.is-on {
-  background: var(--color-ink);
-  color: #ffffff;
-}
-
 .st-legend {
   display: inline-flex;
   flex-wrap: wrap;
@@ -911,12 +880,6 @@
   justify-content: space-between;
   gap: 6px;
   font-size: var(--text-sm);
-}
-
-.st-port__kw {
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--color-ink-2);
 }
 
 .st-port__status {

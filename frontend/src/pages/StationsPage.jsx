@@ -6,11 +6,7 @@ import ChatAssistant from '../components/assistant/ChatAssistant';
 import BookingForm from '../components/stations/BookingForm';
 import StationMap from '../components/stations/StationMap';
 import { freeCount, portState } from '../utils/portState';
-import {
-  getPortPowerKw,
-  getStationMaxPowerKw,
-  getStationTone,
-} from '../components/stations/bookingSlots';
+import { getStationTone } from '../components/stations/bookingSlots';
 import '../styles/stations.css';
 
 const FALLBACK_CONFIG = {
@@ -68,7 +64,6 @@ export default function StationsPage() {
   const [detailError, setDetailError] = useState('');
 
   const [tab, setTab] = useState('all'); // 'free' | 'near' | 'all'
-  const [powerFilter, setPowerFilter] = useState(null);
 
   const [here, setHere] = useState(null);
   const [locating, setLocating] = useState(false);
@@ -227,23 +222,7 @@ export default function StationsPage() {
 
   function resetFilters() {
     setTab('all');
-    setPowerFilter(null);
   }
-
-  // Các mức công suất có trong dữ liệu trạm/cổng
-  const availablePowers = useMemo(() => {
-    if (!stations) return [];
-    const set = new Set();
-    for (const st of stations) {
-      const stKw = getPortPowerKw(st);
-      if (stKw !== null) set.add(stKw);
-      for (const p of st.ports ?? []) {
-        const kw = getPortPowerKw(p);
-        if (kw !== null) set.add(kw);
-      }
-    }
-    return [...set].sort((a, b) => a - b);
-  }, [stations]);
 
   const enriched = useMemo(() => {
     if (!stations) return [];
@@ -252,7 +231,6 @@ export default function StationsPage() {
       const total = st.ports?.length ?? 0;
       const tone = getStationTone(st, freeCount);
       const distance = here && st.location ? distanceKm(here, st.location) : null;
-      const maxPowerKw = getStationMaxPowerKw(st);
       return {
         ...st,
         _idx: idx,
@@ -260,19 +238,12 @@ export default function StationsPage() {
         total,
         tone,
         distance,
-        maxPowerKw,
       };
     });
   }, [stations, here]);
 
   const visible = useMemo(() => {
-    const filtered = enriched
-      .filter((st) => (tab === 'free' ? st.free > 0 : true))
-      .filter((st) => {
-        if (powerFilter === null) return true;
-        const hasPortMatch = st.ports?.some((p) => getPortPowerKw(p) === powerFilter);
-        return hasPortMatch || st.maxPowerKw === powerFilter;
-      });
+    const filtered = enriched.filter((st) => (tab === 'free' ? st.free > 0 : true));
 
     return [...filtered].sort((a, b) => {
       if (tab === 'near' && here) {
@@ -288,7 +259,7 @@ export default function StationsPage() {
       }
       return a._idx - b._idx;
     });
-  }, [enriched, tab, powerFilter, here]);
+  }, [enriched, tab, here]);
 
   // Kéo tấm đáy trên điện thoại
   function handleHandlePointerDown(e) {
@@ -315,7 +286,7 @@ export default function StationsPage() {
   }
 
   const isLoading = stations === null;
-  const hasActiveFilter = tab !== 'all' || powerFilter !== null;
+  const hasActiveFilter = tab !== 'all';
   const selectedFree = selected ? freeCount(selected) : 0;
   const selectedTotal = selected?.ports?.length ?? 0;
   const selectedStationMeta = selected ? enriched.find((s) => s.id === selected.id) : null;
@@ -369,35 +340,8 @@ export default function StationsPage() {
         )}
       </div>
 
-      {/* Góc dưới trái: chip lọc công suất (theo dữ liệu) + chú thích màu */}
+      {/* Góc dưới trái: chú thích màu */}
       <div ref={mapBottomRef} className="st-map-bottom">
-        {availablePowers.length > 0 && (
-          <div className="st-power-bar" role="group" aria-label="Lọc theo công suất sạc">
-            <button
-              type="button"
-              className={`st-power-chip keep-motion${powerFilter === null ? ' is-on' : ''}`}
-              aria-pressed={powerFilter === null}
-              onClick={() => setPowerFilter(null)}
-            >
-              Tất cả công suất
-            </button>
-            {availablePowers.map((kw) => {
-              const active = powerFilter === kw;
-              return (
-                <button
-                  key={kw}
-                  type="button"
-                  className={`st-power-chip num keep-motion${active ? ' is-on' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => setPowerFilter(active ? null : kw)}
-                >
-                  {kw} kW
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         <div className="st-legend" aria-label="Chú thích trạng thái trạm">
           <span className="st-legend__item">
             <i className="st-dot st-dot--free" aria-hidden="true" />
@@ -471,9 +415,6 @@ export default function StationsPage() {
                     />
                     {portState(bookingPort).text}
                   </span>
-                  {getPortPowerKw(bookingPort) !== null && (
-                    <span className="st-pill num">{getPortPowerKw(bookingPort)} kW</span>
-                  )}
                 </div>
               </div>
             </div>
@@ -522,9 +463,6 @@ export default function StationsPage() {
                   {selectedStationMeta?.distance !== null && selectedStationMeta?.distance !== undefined && (
                     <span className="st-pill num">{formatKm(selectedStationMeta.distance)}</span>
                   )}
-                  {selectedStationMeta?.maxPowerKw !== null && selectedStationMeta?.maxPowerKw !== undefined && (
-                    <span className="st-pill num">Tới {selectedStationMeta.maxPowerKw} kW</span>
-                  )}
                 </div>
               </div>
             </div>
@@ -553,14 +491,12 @@ export default function StationsPage() {
                 {(selected.ports ?? []).map((p) => {
                   const state = portState(p);
                   const isDown = state.tone === 'down';
-                  const pKw = getPortPowerKw(p);
 
                   if (!isDriver) {
                     return (
                       <div key={p.id} className={`st-port st-port--static st-port--${state.tone}`}>
                         <div className="st-port__top">
                           <strong className="num">Cổng {p.portNumber}</strong>
-                          {pKw !== null && <span className="st-port__kw num">{pKw} kW</span>}
                         </div>
                         <span className={`st-port__status st-port__status--${state.tone}`}>
                           <i className={`st-dot st-dot--${state.tone}`} aria-hidden="true" />
@@ -581,7 +517,6 @@ export default function StationsPage() {
                     >
                       <div className="st-port__top">
                         <strong className="num">Cổng {p.portNumber}</strong>
-                        {pKw !== null && <span className="st-port__kw num">{pKw} kW</span>}
                       </div>
                       <span className={`st-port__status st-port__status--${state.tone}`}>
                         <i className={`st-dot st-dot--${state.tone}`} aria-hidden="true" />
@@ -684,7 +619,6 @@ export default function StationsPage() {
                   const metaParts = [
                     `${st.free}/${st.total} cổng trống`,
                     st.distance !== null ? `cách ${formatKm(st.distance)}` : null,
-                    st.maxPowerKw !== null ? `tối đa ${st.maxPowerKw} kW` : null,
                   ]
                     .filter(Boolean)
                     .join(', ');
@@ -704,7 +638,6 @@ export default function StationsPage() {
                             <span className={`st-row__avail st-row__avail--${st.tone}`}>
                               {st.free}/{st.total} cổng trống
                             </span>
-                            {st.maxPowerKw !== null && <span>· {st.maxPowerKw} kW</span>}
                             {st.distance !== null && <span>· {formatKm(st.distance)}</span>}
                           </span>
                         </span>
