@@ -28,6 +28,15 @@ function distanceKm(a, b) {
 
 const formatKm = (km) => `${km.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km`;
 
+// Vùng trống xuất từ plugin QGIS (gis/data/vung_trong.geojson, issue #28), chép vào frontend/public/
+const GAPS_URL = `${import.meta.env.BASE_URL}vung_trong.geojson`;
+
+// Link chỉ đường Google Maps; có vị trí thì gắn điểm đi, không thì Google tự lấy vị trí máy
+function directionsUrl(dest, origin) {
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`;
+  return origin ? `${url}&origin=${origin.lat},${origin.lng}` : url;
+}
+
 function disabledReason(port) {
   if (port.serviceStatus === 'maintenance') return 'Đang tạm ngưng bảo trì';
   if (!port.online) return 'Thiết bị đang mất kết nối';
@@ -45,6 +54,7 @@ const hhmm = (t) => {
 export default function StationsPage() {
   const { user } = useAuth();
   const isDriver = user?.role === 'driver';
+  const isAdmin = user?.role === 'admin';
 
   const [stations, setStations] = useState(null);
   // Mốc dữ liệu mới nhất: lúc tải danh sách, và lúc nhận port:update gần nhất (để biết có đang "Live" thật không)
@@ -68,6 +78,33 @@ export default function StationsPage() {
   const [here, setHere] = useState(null);
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState('');
+
+  const [showGaps, setShowGaps] = useState(false);
+  const [gaps, setGaps] = useState(null);
+  const [gapsError, setGapsError] = useState('');
+
+  // Lớp vùng trống chỉ cho admin, tải lần đầu bật để tài xế không phải tải file
+  useEffect(() => {
+    if (!isAdmin || !showGaps || gaps) return undefined;
+    let cancelled = false;
+    setGapsError('');
+    fetch(GAPS_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (!cancelled) setGaps(data);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGapsError('Không tải được lớp vùng trống.');
+        setShowGaps(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, showGaps, gaps]);
 
   const [sheetSnap, setSheetSnap] = useState('half'); // 'low' | 'half' | 'full'
   const panelBodyRef = useRef(null);
@@ -305,6 +342,7 @@ export default function StationsPage() {
           onSelect={openStation}
           userLocation={here}
           layoutNonce={sheetSnap}
+          gaps={isAdmin && showGaps ? gaps : null}
         />
       )}
 
@@ -324,6 +362,32 @@ export default function StationsPage() {
           </svg>
           <span>{locating ? 'Đang định vị…' : here ? 'Đã định vị' : 'Vị trí của tôi'}</span>
         </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            className={`st-locate keep-motion${showGaps ? ' is-ready' : ''}`}
+            aria-pressed={showGaps}
+            onClick={() => setShowGaps((on) => !on)}
+          >
+            <i className="st-dot st-dot--gap" aria-hidden="true" />
+            <span>{showGaps ? 'Ẩn vùng trống' : 'Hiện vùng trống'}</span>
+          </button>
+        )}
+
+        {gapsError && (
+          <div className="st-toast" role="alert">
+            <span>{gapsError}</span>
+            <button
+              type="button"
+              className="st-toast__close"
+              aria-label="Đóng thông báo vùng trống"
+              onClick={() => setGapsError('')}
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {locateError && (
           <div className="st-toast" role="alert">
@@ -355,6 +419,12 @@ export default function StationsPage() {
             <i className="st-dot st-dot--down" aria-hidden="true" />
             Ngừng / mất kết nối
           </span>
+          {isAdmin && showGaps && gaps && (
+            <span className="st-legend__item">
+              <i className="st-dot st-dot--gap" aria-hidden="true" />
+              Vùng trống
+            </span>
+          )}
         </div>
       </div>
 
@@ -462,6 +532,17 @@ export default function StationsPage() {
                   </span>
                   {selectedStationMeta?.distance !== null && selectedStationMeta?.distance !== undefined && (
                     <span className="st-pill num">{formatKm(selectedStationMeta.distance)}</span>
+                  )}
+                  {selected.location && (
+                    <a
+                      className="st-pill st-pill--link"
+                      href={directionsUrl(selected.location, here)}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Chỉ đường tới trạm trên Google Maps (mở tab mới)"
+                    >
+                      Chỉ đường ↗
+                    </a>
                   )}
                 </div>
               </div>
