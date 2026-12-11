@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
-import Card from '../components/ui/Card';
+import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import '../styles/ops.css';
 
 const SESSIONS_SHOWN = 10;
 const ALERTS_SHOWN = 5;
@@ -23,8 +24,8 @@ const INCIDENT_LABEL = {
 };
 
 function incidentState(i) {
-  if (i.resolvedAt) return { text: 'Đã đóng', tone: 'busy' };
-  if (i.recoveredAt) return { text: 'Đã phục hồi, chờ đóng', tone: 'free' };
+  if (i.resolvedAt) return { text: 'Đã đóng', tone: 'neutral' };
+  if (i.recoveredAt) return { text: 'Đã phục hồi, chờ đóng', tone: 'warn' };
   return { text: 'Đang xảy ra', tone: 'down' };
 }
 
@@ -37,12 +38,29 @@ const bookingLabel = {
   no_show: 'Không đến',
 };
 
+const bookingTone = {
+  pending: 'warn',
+  confirmed: 'free',
+  checked_in: 'busy',
+  completed: 'neutral',
+  cancelled: 'down',
+  no_show: 'down',
+};
+
 function portState(port) {
   if (port.serviceStatus === 'maintenance') return { text: 'Bảo trì', tone: 'down' };
   if (!port.online) return { text: 'Mất kết nối', tone: 'down' };
   if (port.status === 'fault') return { text: 'Lỗi thiết bị', tone: 'down' };
   if (port.status === 'charging') return { text: 'Đang sạc', tone: 'busy' };
   return { text: 'Đang trống', tone: 'free' };
+}
+
+function portMetaText(port) {
+  if (port.serviceStatus === 'maintenance') return 'Bảo trì';
+  if (!port.online) return 'Mất kết nối';
+  if (port.status === 'fault') return 'Lỗi thiết bị';
+  if (port.status === 'charging') return 'Đang sạc';
+  return 'Sẵn sàng';
 }
 
 const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
@@ -69,7 +87,14 @@ function sessionState(s) {
   return 'Đã thanh toán';
 }
 
-export default function StationDashboardPage() {
+function sessionTone(s) {
+  if (!s.endedAt) return s.unauthorized ? 'down' : 'busy';
+  if (s.unauthorized) return 'down';
+  if (s.paymentStatus === 'unpaid') return 'warn';
+  return 'free';
+}
+
+function StationDashboardPageContent() {
   const [stations, setStations] = useState(null);
   const [stationId, setStationId] = useState('');
   const [bookings, setBookings] = useState([]);
@@ -261,7 +286,7 @@ export default function StationDashboardPage() {
       setCheckInDone(
         result.session
           ? `Đã check-in lượt #${result.booking.id} và gắn phiên #${result.session.id}.`
-          : `Đã check-in lượt #${result.booking.id}. Tài xế cắm súng sạc là phiên bắt đầu.`,
+          : `Đã check-in lượt #${result.booking.id}. Tài xế cắm sạc là phiên bắt đầu.`,
       );
       // Check-in đã xong; tải lại lỗi thì báo lỗi tải, không báo như check-in thất bại
       loadStationData(stationId).catch((err) => setLoadError(err.message));
@@ -279,9 +304,11 @@ export default function StationDashboardPage() {
 
   if (stations === null && !loadError) {
     return (
-      <p className="loading" role="status">
-        Đang tải…
-      </p>
+      <div className="ops-page">
+        <p className="ops-loading" role="status">
+          Đang tải…
+        </p>
+      </div>
     );
   }
 
@@ -293,89 +320,104 @@ export default function StationDashboardPage() {
   const canForceClose = (s) => !s.endedAt && (s.needsReview || portOf(s.portId)?.online === false);
 
   return (
-    <div className="app-stack">
-      <Card className="app-head">
-        <h1 className="app-title">{station ? station.name : 'Quản lý trạm'}</h1>
-        <p className="app-lead">Check-in tài xế bằng mã, theo dõi cổng, phiên sạc và sự cố của trạm theo thời gian thực.</p>
-        {stations?.length > 1 && (
-          <div className="field app-head__picker">
-            <label htmlFor="station" className="field__label">
-              Trạm
-            </label>
-            <select
-              id="station"
-              name="station"
-              className="field__input"
-              value={stationId}
-              onChange={(e) => {
-                // Lượt đặt chỗ và phiên chờ gắn là của trạm cũ, không mang sang trạm mới
-                setStationId(e.target.value);
-                setCheckIn({ bookingId: '', code: '' });
-                setPendingAttach(null);
-                setCheckInError('');
-                setCheckInDone('');
-                setAffected(null);
-                setClosing(null);
-                setResolving(null);
-                startAction();
-              }}
-            >
-              {stations.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+    <div className="ops-page">
+      <header className="ops-head">
+        <div className="ops-head__row">
+          <div>
+            <h1 className="ops-title">{station ? station.name : 'Quản lý trạm'}</h1>
+            <p className="ops-lead">
+              Check-in tài xế bằng mã, theo dõi cổng, phiên sạc và sự cố của trạm theo thời gian thực.
+            </p>
           </div>
-        )}
-      </Card>
+          {stations?.length > 1 && (
+            <div className="field">
+              <label htmlFor="station" className="field__label">
+                Trạm
+              </label>
+              <select
+                id="station"
+                name="station"
+                className="field__input"
+                value={stationId}
+                onChange={(e) => {
+                  // Lượt đặt chỗ và phiên chờ gắn là của trạm cũ, không mang sang trạm mới
+                  setStationId(e.target.value);
+                  setCheckIn({ bookingId: '', code: '' });
+                  setPendingAttach(null);
+                  setCheckInError('');
+                  setCheckInDone('');
+                  setAffected(null);
+                  setClosing(null);
+                  setResolving(null);
+                  startAction();
+                }}
+              >
+                {stations.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </header>
 
       {stats && (
-        <section className="app-stats" aria-label="Số liệu hôm nay">
-          <div className="plate">
-            <span className="plate__label">Cổng đang sạc</span>
-            <span className="plate__figure">
+        <section className="ops-kpis ops-kpis--4" aria-label="Số liệu hôm nay">
+          <div className="ops-kpi ops-kpi--forest">
+            <span className="ops-kpi__label">Cổng đang sạc</span>
+            <span className="ops-kpi__value">
               {stats.charging}
-              <span className="plate__unit">/{stats.ports}</span>
+              <span className="ops-kpi__unit">/{stats.ports}</span>
             </span>
           </div>
-          <div className="plate">
-            <span className="plate__label">Phiên sạc hôm nay</span>
-            <span className="plate__figure">{stats.sessions}</span>
+          <div className="ops-kpi">
+            <span className="ops-kpi__label">Phiên sạc hôm nay</span>
+            <span className="ops-kpi__value">{stats.sessions}</span>
           </div>
-          <div className="plate">
-            <span className="plate__label">Điện đã sạc hôm nay</span>
-            <span className="plate__figure">
+          <div className="ops-kpi">
+            <span className="ops-kpi__label">Điện đã sạc hôm nay</span>
+            <span className="ops-kpi__value">
               {stats.energyKwh.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}
-              <span className="plate__unit"> kWh</span>
+              <span className="ops-kpi__unit"> kWh</span>
             </span>
           </div>
-          <div className="plate">
-            <span className="plate__label">Doanh thu hôm nay</span>
-            <span className="plate__figure">{formatVnd(stats.revenue)}</span>
+          <div className="ops-kpi">
+            <span className="ops-kpi__label">Doanh thu hôm nay</span>
+            <span className="ops-kpi__value">{formatVnd(stats.revenue)}</span>
           </div>
         </section>
       )}
 
       {loadError && (
-        <p className="form-error" role="alert">
+        <p className="ops-banner ops-banner--err" role="alert">
           {loadError}
         </p>
       )}
 
       {stations?.length === 0 && (
-        <p className="form-note">Bạn chưa được phân công quản lý trạm nào. Liên hệ admin để được phân công.</p>
+        <p className="ops-card ops-card--pad ops-empty">
+          Bạn chưa được phân công quản lý trạm nào. Liên hệ admin để được phân công.
+        </p>
       )}
 
       {alerts.length > 0 && (
-        <section className="board" aria-label="Cảnh báo" aria-live="polite">
-          <div className="board__head">
-            <h2 className="board__title">Cảnh báo</h2>
+        <section className="ops-card ops-alert-card" aria-label="Cảnh báo" aria-live="polite">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Cảnh báo</h2>
+            <span className="ops-chip ops-chip--warn">
+              <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
+              Trực tiếp
+            </span>
           </div>
-          <ul className="app-list">
+          <ul className="ops-bookings-list">
             {alerts.map((a) => (
-              <li key={`${a.at}-${a.type}-${a.portId}`}>
-                <span className="app-list__time">{formatTime(a.at)}</span> {a.message}
+              <li key={`${a.at}-${a.type}-${a.portId}`} className="ops-booking-item">
+                <div className="ops-booking-item__main">
+                  <span className="ops-time-pill">{formatTime(a.at)}</span>
+                  <span>{a.message}</span>
+                </div>
               </li>
             ))}
           </ul>
@@ -383,20 +425,103 @@ export default function StationDashboardPage() {
       )}
 
       {actionError && (
-        <p className="form-error" role="alert">
+        <p className="ops-banner ops-banner--err" role="alert">
           {actionError}
         </p>
       )}
       {actionDone && (
-        <p className="form-note" role="status">
+        <p className="ops-banner ops-banner--ok" role="status">
           {actionDone}
         </p>
       )}
 
       {station && (
-        <div className="app-split">
-          <form onSubmit={submitCheckIn} className="form-panel">
-            <h2 className="app-subtitle">Check-in</h2>
+        <div className="ops-station-stage">
+          <section className="ops-card" aria-label="Cổng sạc">
+            <div className="ops-card__head">
+              <h2 className="ops-card__title">Cổng sạc</h2>
+              <span className="ops-chip ops-chip--free">
+                <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
+                Cập nhật trực tiếp
+              </span>
+            </div>
+            <div className="ops-card__body">
+              <div className="ops-ports-grid">
+                {station.ports.map((port) => {
+                  const state = portState(port);
+                  const inMaintenance = port.serviceStatus === 'maintenance';
+                  const activeSession = sessions.find((s) => !s.endedAt && s.portId === port.id);
+                  return (
+                    <article key={port.id} className={`ops-port ops-port--${state.tone}`}>
+                      <div className="ops-port__top">
+                        <span className="ops-port__name">Cổng {port.portNumber}</span>
+                        <span className={`ops-chip ops-chip--${state.tone}`}>
+                          <span
+                            className={`ops-dot${state.tone === 'busy' ? ' ops-dot--pulse keep-motion' : ''}`}
+                            aria-hidden="true"
+                          />
+                          {state.text}
+                        </span>
+                      </div>
+                      {activeSession ? (
+                        <>
+                          <div className="ops-port__metric">
+                            {Number(activeSession.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}{' '}
+                            <span className="ops-kpi__unit">kWh</span>
+                          </div>
+                          <p className="ops-port__meta">
+                            Phiên #{activeSession.id} · từ {formatTime(activeSession.startedAt)}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="ops-port__meta">{portMetaText(port)}</p>
+                      )}
+                      <div className="ops-port__foot">
+                        <Button
+                          variant="secondary"
+                          className="btn--sm"
+                          disabled={portBusy === port.id}
+                          aria-busy={portBusy === port.id || undefined}
+                          onClick={() => toggleMaintenance(port)}
+                        >
+                          {inMaintenance ? 'Tắt bảo trì' : 'Bật bảo trì'}
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+            {affected && (
+              <div className="ops-card__foot">
+                <p className="ops-banner ops-banner--warn">
+                  Lượt đặt sắp tới trên Cổng {portOf(affected.portId)?.portNumber}: huỷ để hoàn cọc, hoặc đổi cổng khi
+                  check-in.
+                </p>
+                <ul className="ops-bookings-list">
+                  {affected.bookings.map((b) => (
+                    <li key={b.id} className="ops-booking-item">
+                      <div className="ops-booking-item__main">
+                        <span className="ops-time-pill">{formatDateTime(b.startTime)}</span>
+                        <span>
+                          lượt #{b.id} · {b.driverName ?? 'Tài xế'}
+                        </span>
+                      </div>
+                      <Button variant="secondary" className="btn--sm" onClick={() => cancelAffected(b)}>
+                        Huỷ, hoàn cọc
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+
+          <form onSubmit={submitCheckIn} className="ops-checkin">
+            <div className="ops-port__top">
+              <h2 className="ops-card__title">Check-in</h2>
+              {waiting.length > 0 && <span className="ops-chip ops-chip--free">{waiting.length} lượt chờ</span>}
+            </div>
             <div className="field">
               <label htmlFor="booking" className="field__label">
                 Lượt đặt chỗ
@@ -420,28 +545,30 @@ export default function StationDashboardPage() {
                 ))}
               </select>
             </div>
-            <Input
-              id="code"
-              label="Mã check-in"
-              inputMode="numeric"
-              autoComplete="off"
-              required
-              value={checkIn.code}
-              onChange={(e) => setCheckIn({ ...checkIn, code: e.target.value })}
-            />
+            <div className="ops-checkin__code">
+              <Input
+                id="code"
+                label="Mã check-in"
+                inputMode="numeric"
+                autoComplete="off"
+                required
+                value={checkIn.code}
+                onChange={(e) => setCheckIn({ ...checkIn, code: e.target.value })}
+              />
+            </div>
             {checkInError && (
-              <p className="form-error" role="alert">
+              <p className="ops-banner ops-banner--err" role="alert">
                 {checkInError}
               </p>
             )}
             {checkInDone && (
-              <p className="form-note" role="status">
+              <p className="ops-banner ops-banner--ok" role="status">
                 {checkInDone}
               </p>
             )}
             {pendingAttach ? (
               <>
-                <p className="form-note" role="alert">
+                <p className="ops-banner ops-banner--warn" role="alert">
                   {portLabel(pendingAttach.portId)} đang có phiên #{pendingAttach.id} chưa gắn tài xế (bắt đầu{' '}
                   {formatTime(pendingAttach.startedAt)}, {pendingAttach.energyKwh} kWh). Gắn phiên này cho lượt đặt chỗ?
                 </p>
@@ -460,168 +587,108 @@ export default function StationDashboardPage() {
                 {submitting ? 'Đang check-in…' : 'Check-in'}
               </Button>
             )}
-            {waiting.length === 0 && <p className="form-note">Hôm nay chưa có lượt nào đã cọc đang chờ check-in.</p>}
-          </form>
-
-          <section className="board" aria-label="Cổng sạc">
-            <div className="board__head">
-              <h2 className="board__title">Cổng sạc</h2>
-              <span className="board__live">Cập nhật trực tiếp</span>
-            </div>
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Cổng</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col" className="num">
-                    <span className="visually-hidden">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {station.ports.map((port) => {
-                  const state = portState(port);
-                  const inMaintenance = port.serviceStatus === 'maintenance';
-                  return (
-                    <tr key={port.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
-                      <td className="board__port">Cổng {port.portNumber}</td>
-                      <td className={`state state--${state.tone}`}>{state.text}</td>
-                      <td className="num">
-                        <Button
-                          variant="secondary"
-                          className="btn--sm"
-                          disabled={portBusy === port.id}
-                          aria-busy={portBusy === port.id || undefined}
-                          onClick={() => toggleMaintenance(port)}
-                        >
-                          {inMaintenance ? 'Tắt bảo trì' : 'Bật bảo trì'}
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {affected && (
-              <>
-                <p className="board__note">
-                  Lượt đặt sắp tới trên Cổng {portOf(affected.portId)?.portNumber}: huỷ để hoàn cọc, hoặc đổi cổng khi
-                  check-in.
-                </p>
-                <ul className="app-list">
-                  {affected.bookings.map((b) => (
-                    <li key={b.id} className="app-list__row">
-                      <span>
-                        <span className="app-list__time">{formatDateTime(b.startTime)}</span> · lượt #{b.id} ·{' '}
-                        {b.driverName ?? 'Tài xế'}
-                      </span>
-                      <Button variant="secondary" className="btn--sm" onClick={() => cancelAffected(b)}>
-                        Huỷ, hoàn cọc
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </>
+            {waiting.length === 0 && (
+              <p className="form-note">Hôm nay chưa có lượt nào đã cọc đang chờ check-in.</p>
             )}
-          </section>
+          </form>
         </div>
       )}
 
       {station && (
-        <section className="board" aria-label="Lịch đặt chỗ hôm nay">
-          <div className="board__head">
-            <h2 className="board__title">Lịch đặt chỗ hôm nay</h2>
+        <section className="ops-card" aria-label="Lịch đặt chỗ hôm nay">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Lịch đặt chỗ hôm nay</h2>
+            <span className="ops-chip ops-chip--neutral">{bookings.length} lượt</span>
           </div>
           {bookings.length === 0 ? (
-            <p className="board__note">Hôm nay chưa có lượt đặt chỗ nào.</p>
+            <p className="ops-empty">Hôm nay chưa có lượt đặt chỗ nào.</p>
           ) : (
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Giờ</th>
-                  <th scope="col">Tài xế</th>
-                  <th scope="col">Cổng</th>
-                  <th scope="col">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bookings.map((b) => (
-                  <tr key={b.id}>
-                    <td>
+            <ul className="ops-bookings-list">
+              {bookings.map((b) => (
+                <li key={b.id} className="ops-booking-item">
+                  <div className="ops-booking-item__main">
+                    <span className="ops-time-pill">
                       {formatTime(b.startTime)}–{formatTime(b.endTime)}
-                    </td>
-                    <td>{b.driverName}</td>
-                    <td>{portLabel(b.portId)}</td>
-                    <td>{bookingLabel[b.status] ?? b.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                    <strong>{b.driverName}</strong>
+                    <span className="ops-chip ops-chip--neutral">{portLabel(b.portId)}</span>
+                  </div>
+                  <span className={`ops-chip ops-chip--${bookingTone[b.status] ?? 'neutral'}`}>
+                    {bookingLabel[b.status] ?? b.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       )}
 
       {station && (
-        <section className="board" aria-label="Phiên sạc">
-          <div className="board__head">
-            <h2 className="board__title">Phiên sạc</h2>
-            <span className="board__live">Cập nhật trực tiếp</span>
+        <section className="ops-card" aria-label="Phiên sạc">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Phiên sạc</h2>
+            <span className="ops-chip ops-chip--free">
+              <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
+              Cập nhật trực tiếp
+            </span>
           </div>
           {sessions.length === 0 ? (
-            <p className="board__note">Trạm chưa có phiên sạc nào.</p>
+            <p className="ops-empty">Trạm chưa có phiên sạc nào.</p>
           ) : (
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Phiên</th>
-                  <th scope="col">Cổng</th>
-                  <th scope="col">Bắt đầu</th>
-                  <th scope="col" className="num">
-                    Điện năng
-                  </th>
-                  <th scope="col" className="num">
-                    Tiền
-                  </th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col" className="num">
-                    <span className="visually-hidden">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sessions.slice(0, SESSIONS_SHOWN).map((s) => (
-                  <tr key={s.id} className={s.unauthorized ? 'board__row--down' : undefined}>
-                    <td className="board__port">#{s.id}</td>
-                    <td>{portLabel(s.portId)}</td>
-                    <td>{formatTime(s.startedAt)}</td>
-                    <td className="num">{Number(s.energyKwh).toLocaleString('vi-VN')} kWh</td>
-                    <td className="num">{s.endedAt ? formatVnd(s.cost ?? 0) : '—'}</td>
-                    <td>
-                      {sessionState(s)}
-                      {s.needsReview && <p className="form-note">Cần kiểm tra số điện</p>}
-                    </td>
-                    <td className="num">
-                      {canForceClose(s) && (
-                        <Button
-                          variant="secondary"
-                          className="btn--sm"
-                          onClick={() => {
-                            startAction();
-                            setClosing({ session: s, energyKwh: String(s.energyKwh), note: '' });
-                          }}
-                        >
-                          Đóng tay
-                        </Button>
-                      )}
-                    </td>
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Phiên</th>
+                    <th scope="col">Cổng</th>
+                    <th scope="col">Bắt đầu</th>
+                    <th scope="col" className="num">
+                      Điện năng
+                    </th>
+                    <th scope="col" className="num">
+                      Tiền
+                    </th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col" className="num">
+                      <span className="visually-hidden">Thao tác</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {sessions.slice(0, SESSIONS_SHOWN).map((s) => (
+                    <tr key={s.id} className={s.unauthorized ? 'ops-row--down' : undefined}>
+                      <td>#{s.id}</td>
+                      <td>{portLabel(s.portId)}</td>
+                      <td>{formatTime(s.startedAt)}</td>
+                      <td className="num">{Number(s.energyKwh).toLocaleString('vi-VN')} kWh</td>
+                      <td className="num">{s.endedAt ? formatVnd(s.cost ?? 0) : '—'}</td>
+                      <td>
+                        <span className={`ops-chip ops-chip--${sessionTone(s)}`}>{sessionState(s)}</span>
+                        {s.needsReview && <p className="form-note">Cần kiểm tra số điện</p>}
+                      </td>
+                      <td className="num">
+                        {canForceClose(s) && (
+                          <Button
+                            variant="secondary"
+                            className="btn--sm"
+                            onClick={() => {
+                              startAction();
+                              setClosing({ session: s, energyKwh: String(s.energyKwh), note: '' });
+                            }}
+                          >
+                            Đóng tay
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {closing && (
-            <form onSubmit={submitForceClose} className="form-panel app-inline-form">
-              <h3 className="app-subtitle">Đóng tay phiên #{closing.session.id}</h3>
+            <form onSubmit={submitForceClose} className="ops-inline-form">
+              <h3 className="ops-card__title">Đóng tay phiên #{closing.session.id}</h3>
               <p className="form-note">
                 Nhập số điện đọc trên công tơ của cổng. Hệ thống chỉ nhận từ {closing.session.energyKwh} kWh (số đo
                 cuối) tới số đo cuối cộng {MAX_PORT_POWER_KW} kW × thời gian mất tín hiệu. Thao tác được ghi audit.
@@ -645,7 +712,7 @@ export default function StationDashboardPage() {
                 value={closing.note}
                 onChange={(e) => setClosing({ ...closing, note: e.target.value })}
               />
-              <div className="board__actions app-inline-form__actions">
+              <div className="ops-actions ops-actions--start">
                 <Button variant="secondary" onClick={() => setClosing(null)}>
                   Thôi
                 </Button>
@@ -659,82 +726,86 @@ export default function StationDashboardPage() {
       )}
 
       {station && (
-        <section className="board" aria-label="Sự cố">
-          <div className="board__head on-ink">
-            <h2 className="board__title">Sự cố</h2>
-            <div className="board__actions">
-              <Button
-                variant={incidentView === 'open' ? 'primary' : 'secondary'}
-                className="btn--sm"
+        <section className="ops-card" aria-label="Sự cố">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Sự cố</h2>
+            <div className="ops-tabs">
+              <button
+                type="button"
+                className="ops-tab"
                 aria-pressed={incidentView === 'open'}
                 onClick={() => setIncidentView('open')}
               >
                 Chưa đóng
-              </Button>
-              <Button
-                variant={incidentView === 'resolved' ? 'primary' : 'secondary'}
-                className="btn--sm"
+              </button>
+              <button
+                type="button"
+                className="ops-tab"
                 aria-pressed={incidentView === 'resolved'}
                 onClick={() => setIncidentView('resolved')}
               >
                 Đã đóng
-              </Button>
+              </button>
             </div>
           </div>
           {stationIncidents.length === 0 ? (
-            <p className="board__note">
+            <p className="ops-empty">
               {incidentView === 'open' ? 'Trạm không có sự cố nào chưa đóng.' : 'Chưa có sự cố nào đã đóng.'}
             </p>
           ) : (
-            <table className="board__table">
-              <thead>
-                <tr>
-                  <th scope="col">Sự cố</th>
-                  <th scope="col">Cổng</th>
-                  <th scope="col">Mở lúc</th>
-                  <th scope="col">Chi tiết</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col" className="num">
-                    <span className="visually-hidden">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {stationIncidents.map((i) => {
-                  const state = incidentState(i);
-                  return (
-                    <tr key={i.id} className={state.tone === 'down' ? 'board__row--down' : undefined}>
-                      <td className="board__port">{INCIDENT_LABEL[i.type] ?? i.type}</td>
-                      <td>Cổng {i.portNumber}</td>
-                      <td>{formatDateTime(i.openedAt)}</td>
-                      <td>
-                        {i.detail ?? '—'}
-                        {i.note && <p className="form-note">Ghi chú: {i.note}</p>}
-                      </td>
-                      <td className={`state state--${state.tone}`}>{state.text}</td>
-                      <td className="num">
-                        {!i.resolvedAt && (
-                          <Button
-                            variant="secondary"
-                            className="btn--sm"
-                            onClick={() => {
-                              startAction();
-                              setResolving({ id: i.id, note: '' });
-                            }}
-                          >
-                            Đóng sự cố
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Sự cố</th>
+                    <th scope="col">Cổng</th>
+                    <th scope="col">Mở lúc</th>
+                    <th scope="col">Chi tiết</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col" className="num">
+                      <span className="visually-hidden">Thao tác</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stationIncidents.map((i) => {
+                    const state = incidentState(i);
+                    return (
+                      <tr key={i.id} className={state.tone === 'down' ? 'ops-row--down' : undefined}>
+                        <td>{INCIDENT_LABEL[i.type] ?? i.type}</td>
+                        <td>Cổng {i.portNumber}</td>
+                        <td>{formatDateTime(i.openedAt)}</td>
+                        <td>
+                          {i.detail ?? '—'}
+                          {i.note && <p className="form-note">Ghi chú: {i.note}</p>}
+                        </td>
+                        <td>
+                          <span className={`ops-chip ops-chip--${state.tone}`}>{state.text}</span>
+                        </td>
+                        <td className="num">
+                          {!i.resolvedAt && (
+                            <Button
+                              variant="secondary"
+                              className="btn--sm"
+                              onClick={() => {
+                                startAction();
+                                setResolving({ id: i.id, note: '' });
+                              }}
+                            >
+                              Đóng sự cố
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
           {resolving && (
-            <form onSubmit={submitResolve} className="form-panel app-inline-form">
-              <h3 className="app-subtitle">Đóng sự cố #{resolving.id}</h3>
+            <form onSubmit={submitResolve} className="ops-inline-form">
+              <h3 className="ops-card__title">Đóng sự cố #{resolving.id}</h3>
               <Input
                 id="resolve-note"
                 label="Đã xử lý thế nào"
@@ -744,7 +815,7 @@ export default function StationDashboardPage() {
                 value={resolving.note}
                 onChange={(e) => setResolving({ ...resolving, note: e.target.value })}
               />
-              <div className="board__actions app-inline-form__actions">
+              <div className="ops-actions ops-actions--start">
                 <Button variant="secondary" onClick={() => setResolving(null)}>
                   Thôi
                 </Button>
@@ -757,5 +828,13 @@ export default function StationDashboardPage() {
         </section>
       )}
     </div>
+  );
+}
+
+export default function StationDashboardPage() {
+  return (
+    <PageErrorBoundary title="Quản lý trạm">
+      <StationDashboardPageContent />
+    </PageErrorBoundary>
   );
 }

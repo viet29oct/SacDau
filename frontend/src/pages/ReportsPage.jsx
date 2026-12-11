@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import Card from '../components/ui/Card';
+import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import '../styles/ops.css';
 
 const DEFAULT_DAYS = 30;
 
@@ -23,7 +24,7 @@ function BarCell({ value, max, label }) {
   );
 }
 
-export default function ReportsPage() {
+function ReportsPageContent() {
   const { user } = useAuth();
   const [range, setRange] = useState({ from: isoDay(daysAgo(DEFAULT_DAYS - 1)), to: isoDay(new Date()) });
   const [applied, setApplied] = useState(range);
@@ -74,15 +75,17 @@ export default function ReportsPage() {
   const isAdmin = user?.role === 'admin';
 
   return (
-    <div className="app-stack">
-      <Card className="app-head">
-        <h1 className="app-title">Báo cáo</h1>
-        <p className="app-lead">
-          {isAdmin
-            ? 'Doanh thu, tiền đã thu, còn nợ, cọc bị mất, thất thoát do phiên trái phép và giờ cao điểm của toàn hệ thống.'
-            : 'Doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
-        </p>
-        <form onSubmit={submit} className="app-filters">
+    <div className="ops-page">
+      <header className="ops-head ops-head__row">
+        <div>
+          <h1 className="ops-title">Báo cáo</h1>
+          <p className="ops-lead">
+            {isAdmin
+              ? 'Doanh thu, tiền đã thu, còn nợ, cọc bị mất, thất thoát do phiên trái phép và giờ cao điểm của toàn hệ thống.'
+              : 'Doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
+          </p>
+        </div>
+        <form onSubmit={submit} className="ops-date-bar">
           <Input
             id="from"
             label="Từ ngày"
@@ -103,171 +106,214 @@ export default function ReportsPage() {
             {loading ? 'Đang tải…' : 'Xem báo cáo'}
           </Button>
         </form>
-      </Card>
+      </header>
 
       {error && (
-        <p className="form-error" role="alert">
+        <p className="ops-banner ops-banner--err" role="alert">
           {error}
         </p>
       )}
 
-      {revenue && (
-        <section className="app-stats" aria-label="Tổng quan doanh thu">
-          <div className="plate">
-            <span className="plate__label">Doanh thu</span>
-            <span className="plate__figure">{formatVnd(revenue.totalRevenue)}</span>
-          </div>
-          <div className="plate">
-            <span className="plate__label">Đã thu qua VNPay</span>
-            <span className="plate__figure">{formatVnd(revenue.collectedRevenue)}</span>
-          </div>
-          <div className="plate">
-            <span className="plate__label">Còn nợ</span>
-            <span className="plate__figure">{formatVnd(revenue.outstandingRevenue)}</span>
-          </div>
-          <div className="plate">
-            <span className="plate__label">Phiên sạc</span>
-            <span className="plate__figure">{revenue.totalSessions}</span>
-          </div>
-        </section>
+      {loading && !revenue && (
+        <p className="ops-loading" role="status">
+          Đang tải báo cáo…
+        </p>
       )}
 
       {revenue && (
-        <section className="board" aria-label="Chi tiết tiền">
-          <div className="board__head">
-            <h2 className="board__title">Chi tiết tiền</h2>
-            <span className="board__live">
-              {applied.from} → {applied.to}
+        <>
+          <section className="ops-kpis ops-kpis--4" aria-label="Tổng quan doanh thu">
+            <div className="ops-kpi ops-kpi--forest">
+              <span className="ops-kpi__label">Doanh thu</span>
+              <span className="ops-kpi__value">{formatVnd(revenue.totalRevenue)}</span>
+            </div>
+            <div className="ops-kpi">
+              <span className="ops-kpi__label">Đã thu qua VNPay</span>
+              <span className="ops-kpi__value">{formatVnd(revenue.collectedRevenue)}</span>
+            </div>
+            <div className={`ops-kpi${revenue.refundsDue > 0 ? ' ops-kpi--warn' : ''}`}>
+              <span className="ops-kpi__label">Cần hoàn</span>
+              <span className="ops-kpi__value">{formatVnd(revenue.refundsDue)}</span>
+            </div>
+            <div className={`ops-kpi${revenue.unauthorized.amount > 0 ? ' ops-kpi--danger' : ''}`}>
+              <span className="ops-kpi__label">Thất thoát</span>
+              <span className="ops-kpi__value">{formatVnd(revenue.unauthorized.amount)}</span>
+              <span className="ops-kpi__sub">
+                {revenue.unauthorized.sessions} phiên ·{' '}
+                {Number(revenue.unauthorized.energyKwh).toLocaleString('vi-VN')} kWh
+              </span>
+            </div>
+          </section>
+
+          <div className="ops-summary-strip" aria-label="Thông số bổ sung">
+            <span className="ops-chip ops-chip--neutral">Phiên sạc: {revenue.totalSessions}</span>
+            <span className={`ops-chip ${revenue.outstandingRevenue > 0 ? 'ops-chip--warn' : 'ops-chip--neutral'}`}>
+              Còn nợ: {formatVnd(revenue.outstandingRevenue)}
+            </span>
+            <span className="ops-chip ops-chip--neutral">
+              {viDate(applied.from)} → {viDate(applied.to)}
             </span>
           </div>
-          <table className="board__table">
-            <tbody>
-              <tr>
-                <td>Phí chiếm chỗ (đã gồm trong doanh thu)</td>
-                <td className="num">{formatVnd(revenue.idleFees)}</td>
-              </tr>
-              <tr>
-                <td>Cọc bị mất (không đến, huỷ sát giờ)</td>
-                <td className="num">{formatVnd(revenue.forfeitedDeposits)}</td>
-              </tr>
-              <tr>
-                <td>Đang cần hoàn cho khách</td>
-                <td className="num">{formatVnd(revenue.refundsDue)}</td>
-              </tr>
-              <tr className={revenue.unauthorized.sessions > 0 ? 'board__row--down' : undefined}>
-                <td>
-                  Thất thoát do phiên trái phép
-                  <p className="form-note">
-                    {revenue.unauthorized.sessions} phiên ·{' '}
-                    {Number(revenue.unauthorized.energyKwh).toLocaleString('vi-VN')} kWh
-                  </p>
-                </td>
-                <td className="num">{formatVnd(revenue.unauthorized.amount)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+        </>
       )}
 
       {usage && (
-        <section className="board" aria-label="Lượt sạc theo giờ">
-          <div className="board__head">
-            <h2 className="board__title">Lượt sạc theo giờ trong ngày</h2>
-            <span className="board__live">
+        <section className="ops-card" aria-label="Lượt sạc theo giờ">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Lượt sạc theo giờ trong ngày</h2>
+            <span className={`ops-chip ${peak ? 'ops-chip--free' : 'ops-chip--neutral'}`}>
               {peak ? `Cao điểm: ${peak.hour}h (${peak.count} lượt)` : 'Chưa có lượt sạc'}
             </span>
           </div>
           {maxHour === 0 ? (
-            <p className="board__note">Chưa có phiên sạc nào trong khoảng này.</p>
+            <p className="ops-empty">Chưa có phiên sạc nào trong khoảng này.</p>
           ) : (
             <>
-              <ol className="hour-chart" aria-label="Số phiên sạc bắt đầu theo từng giờ">
-                {hours.map((h) => (
-                  <li
-                    key={h.hour}
-                    className="hour-chart__col"
-                    title={`${h.hour}h: ${h.count} lượt`}
-                    aria-label={`${h.hour} giờ: ${h.count} lượt`}
-                  >
-                    <span className="hour-chart__value">{h.count > 0 && h.count === maxHour ? h.count : ''}</span>
-                    <span
-                      className="hour-chart__bar"
-                      style={{ height: `${(h.count / maxHour) * 100}%` }}
-                      aria-hidden="true"
-                    />
-                    <span className="hour-chart__hour">{h.hour % 3 === 0 ? `${h.hour}h` : ''}</span>
-                  </li>
-                ))}
-              </ol>
-              <p className="board__note">Tính theo giờ bắt đầu phiên (giờ Việt Nam). Rê chuột lên cột để xem số lượt.</p>
+              <div className="ops-hour-wrap">
+                <ol className="hour-chart ops-hour-chart" aria-label="Số phiên sạc bắt đầu theo từng giờ">
+                  {hours.map((h) => (
+                    <li
+                      key={h.hour}
+                      className="hour-chart__col"
+                      title={`${h.hour}h: ${h.count} lượt`}
+                      aria-label={`${h.hour} giờ: ${h.count} lượt`}
+                    >
+                      <span className="hour-chart__value">{h.count > 0 && h.count === maxHour ? h.count : ''}</span>
+                      <span
+                        className="hour-chart__bar"
+                        style={{ height: `${(h.count / maxHour) * 100}%` }}
+                        aria-hidden="true"
+                      />
+                      <span className="hour-chart__hour">{h.hour % 3 === 0 ? `${h.hour}h` : ''}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <p className="ops-card__foot form-note">
+                Tính theo giờ bắt đầu phiên (giờ Việt Nam). Rê chuột lên cột để xem số lượt.
+              </p>
             </>
           )}
         </section>
       )}
 
+      {revenue && (
+        <section className="ops-card" aria-label="Chi tiết tiền">
+          <div className="ops-card__head">
+            <h2 className="ops-card__title">Chi tiết tiền</h2>
+            <span className="ops-chip ops-chip--neutral">
+              {viDate(applied.from)} → {viDate(applied.to)}
+            </span>
+          </div>
+          <div className="ops-table-wrap">
+            <table className="ops-table">
+              <tbody>
+                <tr>
+                  <td>Phí chiếm chỗ (đã gồm trong doanh thu)</td>
+                  <td className="num">{formatVnd(revenue.idleFees)}</td>
+                </tr>
+                <tr>
+                  <td>Cọc bị mất (không đến, huỷ sát giờ)</td>
+                  <td className="num">{formatVnd(revenue.forfeitedDeposits)}</td>
+                </tr>
+                <tr>
+                  <td>Đang cần hoàn cho khách</td>
+                  <td className="num">{formatVnd(revenue.refundsDue)}</td>
+                </tr>
+                <tr className={revenue.unauthorized.sessions > 0 ? 'ops-row--down' : undefined}>
+                  <td>
+                    Thất thoát do phiên trái phép
+                    <p className="form-note">
+                      {revenue.unauthorized.sessions} phiên ·{' '}
+                      {Number(revenue.unauthorized.energyKwh).toLocaleString('vi-VN')} kWh
+                    </p>
+                  </td>
+                  <td className="num">{formatVnd(revenue.unauthorized.amount)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {revenue && usage && (
-        <div className="app-split app-split--even">
-          <section className="board" aria-label="Doanh thu theo trạm">
-            <div className="board__head">
-              <h2 className="board__title">Doanh thu theo trạm</h2>
+        <div className="ops-split-even">
+          <section className="ops-card" aria-label="Doanh thu theo trạm">
+            <div className="ops-card__head">
+              <h2 className="ops-card__title">Doanh thu theo trạm</h2>
             </div>
             {stationRevenue.length === 0 ? (
-              <p className="board__note">Chưa có doanh thu.</p>
+              <p className="ops-empty">Chưa có doanh thu.</p>
             ) : (
-              <table className="board__table">
-                <thead>
-                  <tr>
-                    <th scope="col">Trạm</th>
-                    <th scope="col">Doanh thu</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stationRevenue.map((s) => (
-                    <tr key={s.stationId}>
-                      <td className="board__port">{nameOf(s.stationId)}</td>
-                      <td className="bar-td">
-                        <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
-                      </td>
+              <div className="ops-table-wrap">
+                <table className="ops-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Trạm</th>
+                      <th scope="col">Doanh thu</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {stationRevenue.map((s) => (
+                      <tr key={s.stationId}>
+                        <td>{nameOf(s.stationId)}</td>
+                        <td className="bar-td">
+                          <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 
-          <section className="board" aria-label="Tỷ lệ sử dụng theo trạm">
-            <div className="board__head">
-              <h2 className="board__title">Tỷ lệ sử dụng theo trạm</h2>
+          <section className="ops-card" aria-label="Tỷ lệ sử dụng theo trạm">
+            <div className="ops-card__head">
+              <h2 className="ops-card__title">Tỷ lệ sử dụng theo trạm</h2>
             </div>
             {stationUsage.length === 0 ? (
-              <p className="board__note">Chưa có lượt sạc.</p>
+              <p className="ops-empty">Chưa có lượt sạc.</p>
             ) : (
-              <table className="board__table">
-                <thead>
-                  <tr>
-                    <th scope="col">Trạm</th>
-                    <th scope="col">Lượt sạc (tỷ lệ)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stationUsage.map((s) => (
-                    <tr key={s.stationId}>
-                      <td className="board__port">{nameOf(s.stationId)}</td>
-                      <td className="bar-td">
-                        <BarCell
-                          value={s.count}
-                          max={stationUsage[0].count}
-                          label={`${s.count} (${Math.round((s.count / totalUsage) * 100)}%)`}
-                        />
-                      </td>
+              <div className="ops-table-wrap">
+                <table className="ops-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Trạm</th>
+                      <th scope="col">Lượt sạc (tỷ lệ)</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {stationUsage.map((s) => (
+                      <tr key={s.stationId}>
+                        <td>{nameOf(s.stationId)}</td>
+                        <td className="bar-td">
+                          <BarCell
+                            value={s.count}
+                            max={stationUsage[0].count}
+                            label={`${s.count} (${Math.round((s.count / totalUsage) * 100)}%)`}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
         </div>
       )}
     </div>
+  );
+}
+
+// "2026-11-12" → "12/11/2026"
+const viDate = (d) => d.split('-').reverse().join('/');
+
+export default function ReportsPage() {
+  return (
+    <PageErrorBoundary title="Báo cáo">
+      <ReportsPageContent />
+    </PageErrorBoundary>
   );
 }

@@ -14,7 +14,8 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 - Đặt chỗ theo khung giờ (15 phút – 4 giờ, trong 6h–22h), **trả cọc VNPay ngay** (5 phút không trả → tự huỷ); tới trạm chưa đặt thì "đặt ngay"
 - Huỷ đặt chỗ (trước ≥ 2 giờ được hoàn cọc)
 - Nhận mã check-in 6 số, đưa cho quản lý trạm khi tới
-- Theo dõi phiên sạc real-time, nhận cảnh báo xe đầy pin / bắt đầu tính phí chiếm chỗ
+- Xem khung giờ đã có người giữ ở từng cổng trước khi đặt (không thấy ai đặt)
+- Theo dõi phiên sạc real-time, nhận cảnh báo xe đầy pin / bắt đầu tính phí chiếm chỗ (khi đang mở trang)
 - Lịch sử phiên + chi phí; trả phần còn lại qua VNPay (còn nợ thì không đặt chỗ mới được)
 - Trợ lý hỏi đáp trên trang Trạm sạc và Đặt chỗ: trả lời theo luật viết sẵn (giá lấy từ `GET /config`), chỉ trong phạm vi trạm sạc, không gọi dịch vụ AI bên ngoài
 
@@ -60,4 +61,7 @@ Ghi lại để không ai đề xuất lại giữa đường. Muốn thêm lạ
 - Điều khiển thiết bị từ server (khoá/mở cổng, dừng sạc từ xa) — mạch chỉ gửi 1 chiều
 - Hoàn tiền tự động qua API VNPay — admin hoàn tay rồi xác nhận
 - Routing thật tới trạm (OSRM/pgRouting) — dùng đường chim bay
+- Quên/đặt lại mật khẩu (phải gửi email: thêm thư viện, cấu hình SMTP)
+- Web push, email thông báo (xe đầy pin, phí chiếm chỗ): cảnh báo chỉ đi qua WebSocket khi trang đang mở
+- Lọc trạm theo công suất: DB không lưu công suất định mức của cổng, mọi cổng đều tối đa 22 kW
 - Đánh giá trạm, chatbot gọi AI (trợ lý hiện có chỉ dùng luật viết sẵn), ví điện tử, app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường

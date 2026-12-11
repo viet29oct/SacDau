@@ -39,13 +39,22 @@ export default function Navbar() {
 
         <div id="app-menu" className="app-nav__menu" data-open={menuOpen}>
           <nav className="app-nav__links" aria-label="Chính">
-            <NavLink to="/stations" className="app-nav__link" onClick={closeMenu}>
-              Bản đồ trạm
-            </NavLink>
-            {/* /bookings là "Đặt chỗ của tôi" của tài xế; quản lý trạm xem lượt đặt ở trang trạm */}
-            {user?.role === 'driver' && (
-              <NavLink to="/bookings" className="app-nav__link" onClick={closeMenu}>
-                Đặt chỗ
+            {/* Tài xế chỉ cần 3 mục; /bookings là lịch sử đặt chỗ của họ */}
+            {user?.role === 'driver' ? (
+              <>
+                <NavLink to="/driver-dashboard" className="app-nav__link" onClick={closeMenu}>
+                  Trang chủ
+                </NavLink>
+                <NavLink to="/stations" className="app-nav__link" onClick={closeMenu}>
+                  Tìm trạm
+                </NavLink>
+                <NavLink to="/bookings" className="app-nav__link" onClick={closeMenu}>
+                  Lịch sử
+                </NavLink>
+              </>
+            ) : (
+              <NavLink to="/stations" className="app-nav__link" onClick={closeMenu}>
+                Bản đồ trạm
               </NavLink>
             )}
             {(user?.role === 'owner' || user?.role === 'admin') && (

@@ -196,6 +196,36 @@ router.get(
   }),
 );
 
+// GET /stations/:id/busy-slots?date=YYYY-MM-DD — ai đăng nhập cũng xem được, để tài xế thấy giờ nào
+// đã kín trước khi đặt. Chỉ trả cổng + khung giờ, không có người đặt. Trạng thái lấy đúng như
+// exclusion constraint bookings_no_overlap_port: booking chờ cọc cũng đang giữ chỗ.
+router.get(
+  '/stations/:id/busy-slots',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const stationId = Number(req.params.id);
+    if (!Number.isInteger(stationId) || stationId <= 0) throw stationNotFoundError();
+    const station = await findStationRowById(stationId);
+    if (!station || !station.is_active) throw stationNotFoundError();
+
+    const { from, to } = vnDayRange(req.query.date);
+    const { rows } = await query(
+      `SELECT b.port_id, b.start_time, b.end_time
+       FROM bookings b
+       JOIN ports p ON p.id = b.port_id
+       WHERE p.station_id = $1
+         AND b.status IN ('pending', 'confirmed', 'checked_in')
+         AND b.start_time < $3 AND b.end_time > $2
+       ORDER BY b.port_id, b.start_time`,
+      [stationId, from, to],
+    );
+    ok(
+      res,
+      rows.map((row) => ({ portId: row.port_id, startTime: row.start_time, endTime: row.end_time })),
+    );
+  }),
+);
+
 // PATCH /bookings/:id/cancel — tài xế của booking, owner của trạm, hoặc admin.
 // Hoàn cọc: tài xế huỷ trước giờ bắt đầu >= 2h, hoặc owner/admin huỷ (lỗi phía công ty).
 router.patch(

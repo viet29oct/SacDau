@@ -170,6 +170,12 @@ Hoàn tiền:   (không) | due ─admin xác nhận─► refunded
 - Phần mềm **không ngăn được** người khác cắm súng — chỉ phát hiện và báo; ngăn là việc của quản lý trạm.
 - Hệ thống **không tự phát hiện lỗi phía trạm để hoàn cọc**. Cổng hỏng mà quản lý không chủ động huỷ booking thì tài xế vẫn bị tính no-show/phí tối thiểu; khiếu nại xử lý ngoài hệ thống.
 - Không dừng sạc từ xa; không hoàn tiền tự động qua API VNPay (admin hoàn tay rồi xác nhận).
+- Mỗi lượt sạc có booking trả VNPay **2 lần**: cọc khi đặt và phần còn lại sau phiên (mục 9). Cọc đã phủ đủ tổng tiền thì chỉ trả 1 lần.
+- Check-in cần quản lý nhập mã (mục 5), nên trạm phải có người trực suốt giờ phục vụ 6h–22h.
+- Cảnh báo xe đầy pin / bắt đầu tính phí chiếm chỗ chỉ đi qua WebSocket: tài xế chỉ nhận được khi đang mở trang. Không có web push hay email, nên rời app thì có thể bị tính phí chiếm chỗ mà không biết; giao diện có dòng nhắc quay lại rút súng.
+- Không có quên/đặt lại mật khẩu (cần gửi email).
+- Trạm chỉ có toạ độ, chưa có địa chỉ chữ.
+- Bản đồ lấy tile thẳng từ `tile.openstreetmap.org`, chỉ đủ cho lưu lượng demo. Chạy thật phải đổi sang nhà cung cấp có key (CARTO, MapTiler…), có thể mất phí.
 
 ---
 

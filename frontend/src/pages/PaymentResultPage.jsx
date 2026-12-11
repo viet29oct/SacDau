@@ -1,75 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import SiteBar from '../components/SiteBar';
+import { recallPayment } from '../utils/lastPayment';
+import '../styles/payment.css';
 
 // Backend chuyển về đây sau /payments/vnpay-return (docs/contracts.md mục 4).
 // Query string do người dùng sửa được, nên trạng thái thật luôn hỏi lại backend.
-// Tiền cọc được xác nhận khi VNPay gọi IPN; IPN có thể tới sau vài giây nên trang hỏi lại vài lần.
+// Tiền được xác nhận khi VNPay gọi IPN; IPN có thể tới sau vài giây nên trang hỏi lại vài lần.
 const POLL_MS = 4000;
 const POLL_MAX = 15;
 const LOOKUP_LIMIT = 5;
 
-const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
+const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
+const pad = (n) => String(n).padStart(2, '0');
+const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const day = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 
-const paymentLabel = (p) => {
-  if (p.refundStatus === 'due') return 'Cần hoàn tiền';
-  if (p.refundStatus === 'refunded') return 'Đã hoàn tiền';
-  if (p.status === 'success') return 'Đã xác nhận';
-  if (p.status === 'failed') return 'Không thành công';
-  return 'Đang chờ VNPay xác nhận';
-};
-
-const bookingLabel = {
-  pending: 'Chờ cọc',
-  confirmed: 'Đã cọc',
-  checked_in: 'Đã check-in',
-  completed: 'Đã hoàn thành',
-  cancelled: 'Đã huỷ',
-  no_show: 'Không đến',
-};
-
-const headings = {
-  success: {
-    title: 'VNPay báo đã thanh toán.',
-    lead: 'Hệ thống xác nhận khi VNPay gửi thông báo tới máy chủ, thường chỉ vài giây.',
-  },
-  failed: {
-    title: 'Thanh toán không thành công.',
-    lead: 'VNPay báo giao dịch này không thành công.',
-  },
-  confirmed: {
-    title: 'Đã nhận tiền cọc.',
-    lead: 'Hệ thống đã xác nhận khoản cọc này với VNPay.',
-  },
-  rejected: {
-    title: 'Thanh toán không thành công.',
-    lead: 'Hệ thống ghi nhận khoản cọc này không thành công.',
-  },
-  timeout: {
-    title: 'Hết thời gian giữ chỗ.',
-    lead: 'Hệ thống chưa nhận được xác nhận của VNPay trong 5 phút giữ chỗ. Nếu tiền đã bị trừ, khoản cọc sẽ được hoàn lại.',
-  },
-  refundDue: {
-    title: 'Tiền cọc sẽ được hoàn lại.',
-    lead: 'Khoản cọc này đang trong danh sách cần hoàn của hệ thống.',
-  },
-  refunded: {
-    title: 'Đã hoàn tiền cọc.',
-    lead: 'Khoản cọc này đã được hoàn lại cho bạn.',
-  },
-  invalid: {
-    title: 'Không xác minh được kết quả.',
-    lead: 'Dữ liệu VNPay gửi về không khớp chữ ký, hệ thống không ghi nhận giao dịch này.',
-  },
-  none: {
-    title: 'Chưa có kết quả thanh toán.',
-    lead: 'Trang này hiện kết quả sau khi bạn thanh toán qua VNPay.',
-  },
-};
-
-async function findDeposit(txnRef) {
+// Tìm khoản tiền khớp txnRef: thử khoản tiền phiên vừa mở trước, rồi tới các khoản cọc gần nhất
+async function findPayment(txnRef) {
+  const hint = recallPayment();
+  if (hint?.paymentId) {
+    const payment = await api.get(`/payments/${hint.paymentId}`).catch(() => null);
+    if (payment?.vnpayTxnRef === txnRef) {
+      const sessions = await api.get('/sessions/me').catch(() => []);
+      return { payment, session: sessions.find((s) => s.id === payment.chargingSessionId) ?? null };
+    }
+  }
   const bookings = await api.get('/bookings/me');
   const candidates = bookings
     .filter((b) => b.depositPaymentId)
@@ -77,9 +35,68 @@ async function findDeposit(txnRef) {
     .slice(0, LOOKUP_LIMIT);
   for (const booking of candidates) {
     const payment = await api.get(`/payments/${booking.depositPaymentId}`);
-    if (payment.vnpayTxnRef === txnRef) return { booking, payment };
+    if (payment.vnpayTxnRef !== txnRef) continue;
+    // Lượt đặt đọc ở trên có thể cũ hơn khoản tiền (IPN tới giữa hai lần gọi): đọc lại để có mã check-in
+    if (payment.status === 'success' && !booking.checkInCode) {
+      const fresh = (await api.get('/bookings/me')).find((x) => x.id === booking.id);
+      return { payment, booking: fresh ?? booking };
+    }
+    return { payment, booking };
   }
   return null;
+}
+
+// Gộp kết quả backend (ưu tiên) và query string thành một trong các tình trạng hiển thị
+function resolveView({ kind, check, user, authLoading }) {
+  if (kind === 'invalid') return 'invalid';
+  if (kind === 'none') return 'none';
+  if (authLoading) return 'checking';
+  if (!user) return 'login';
+  if (check.phase === 'idle' || check.phase === 'loading') return 'checking';
+  if (check.phase === 'error') return 'error';
+  if (check.phase === 'notfound') return kind === 'failed' ? 'failed' : 'notfound';
+  const { payment, booking } = check;
+  if (payment.refundStatus === 'refunded') return 'refunded';
+  if (payment.refundStatus === 'due') return 'refundDue';
+  if (payment.status === 'success') return booking ? 'depositOk' : 'sessionOk';
+  if (booking?.cancelReason === 'payment_timeout') return 'timeout';
+  if (payment.status === 'failed') return 'failed';
+  return check.gaveUp ? 'slow' : 'waiting';
+}
+
+// tone: ok | wait | bad | info
+const COPY = {
+  checking: { tone: 'wait', title: 'Đang kiểm tra với VNPay…', lead: 'Thường chỉ mất vài giây.' },
+  waiting: { tone: 'wait', title: 'Đang chờ VNPay xác nhận…', lead: 'VNPay đã báo về, hệ thống đang đợi thông báo chính thức. Bạn không cần làm gì thêm.' },
+  slow: { tone: 'wait', title: 'VNPay xác nhận chậm hơn thường lệ.', lead: 'Nếu tiền đã bị trừ, hệ thống vẫn ghi nhận khi VNPay báo về. Lượt chờ cọc tự huỷ sau 5 phút giữ chỗ và tiền tới muộn sẽ được hoàn.' },
+  depositOk: { tone: 'ok', title: 'Đã giữ chỗ cho bạn.', lead: 'Tiền cọc đã được xác nhận. Đưa mã check-in dưới đây cho quản lý trạm khi tới nơi.' },
+  sessionOk: { tone: 'ok', title: 'Đã thanh toán xong.', lead: 'Cảm ơn bạn. Bạn có thể đặt lượt sạc tiếp theo.' },
+  failed: { tone: 'bad', title: 'Thanh toán chưa thành công.', lead: 'Tiền chưa bị trừ, hoặc nếu đã trừ thì VNPay sẽ hoàn lại theo quy định của ngân hàng.' },
+  timeout: { tone: 'bad', title: 'Hết 5 phút giữ chỗ.', lead: 'Chỗ đã được nhả cho người khác. Nếu tiền đã bị trừ, khoản cọc sẽ được hoàn lại.' },
+  refundDue: { tone: 'info', title: 'Khoản này sẽ được hoàn lại.', lead: 'Hệ thống đã ghi nhận tiền, nhưng lượt đặt không còn hiệu lực nên khoản cọc nằm trong danh sách cần hoàn.' },
+  refunded: { tone: 'info', title: 'Đã hoàn tiền cho bạn.', lead: 'Khoản này đã được hoàn lại.' },
+  invalid: { tone: 'bad', title: 'Không xác minh được kết quả.', lead: 'Dữ liệu VNPay gửi về không khớp chữ ký nên hệ thống không ghi nhận giao dịch này.' },
+  notfound: { tone: 'info', title: 'Đã nhận kết quả từ VNPay.', lead: 'Trang này không tra được khoản tiền tương ứng. Trạng thái mới nhất luôn có ở Lịch sử.' },
+  error: { tone: 'bad', title: 'Chưa tải được trạng thái thanh toán.', lead: '' },
+  login: { tone: 'info', title: 'Đăng nhập để xem kết quả.', lead: 'Kết quả thanh toán chỉ hiện cho chủ tài khoản đã trả.' },
+  none: { tone: 'info', title: 'Chưa có kết quả thanh toán.', lead: 'Trang này hiện kết quả sau khi bạn thanh toán qua VNPay.' },
+};
+
+function StatusMark({ tone }) {
+  return (
+    <span className={`pr-mark pr-mark--${tone} keep-motion`} aria-hidden="true">
+      {tone === 'ok' && (
+        <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M14 25l7 7 14-15" /></svg>
+      )}
+      {tone === 'bad' && (
+        <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M16 16l16 16M32 16L16 32" /></svg>
+      )}
+      {tone === 'info' && (
+        <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M24 22v11M24 15.5v.5" /></svg>
+      )}
+      {tone === 'wait' && <i className="pr-mark__spin keep-motion" />}
+    </span>
+  );
 }
 
 export default function PaymentResultPage() {
@@ -98,6 +115,8 @@ export default function PaymentResultPage() {
           : 'none';
 
   const [check, setCheck] = useState({ phase: 'idle' });
+  const [stations, setStations] = useState([]);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (!user || !txnRef || kind === 'invalid' || kind === 'none') return undefined;
@@ -108,14 +127,14 @@ export default function PaymentResultPage() {
     async function run() {
       attempts += 1;
       try {
-        const found = await findDeposit(txnRef);
+        const found = await findPayment(txnRef);
         if (stopped) return;
         if (!found) {
           setCheck({ phase: 'notfound' });
           return;
         }
-        const waiting = found.payment.status === 'pending' && found.booking.status === 'pending';
-        setCheck({ phase: 'found', ...found, waiting, gaveUp: waiting && attempts >= POLL_MAX });
+        const waiting = found.payment.status === 'pending' && (!found.booking || found.booking.status === 'pending');
+        setCheck({ phase: 'found', ...found, gaveUp: waiting && attempts >= POLL_MAX });
         if (waiting && attempts < POLL_MAX) timer = setTimeout(run, POLL_MS);
       } catch (err) {
         if (!stopped) setCheck({ phase: 'error', message: err.message ?? 'Không tải được trạng thái thanh toán.' });
@@ -124,108 +143,103 @@ export default function PaymentResultPage() {
 
     setCheck({ phase: 'loading' });
     run();
+    api.get('/stations').then((s) => !stopped && setStations(s)).catch(() => {});
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [user, txnRef, kind]);
+  }, [user, txnRef, kind, retry]);
 
-  // Khi backend đã có kết quả thì theo backend, không theo query string.
-  const verified = check.phase === 'found' ? check.payment : null;
-  const head = !verified
-    ? headings[kind]
-    : verified.refundStatus === 'refunded'
-      ? headings.refunded
-      : verified.refundStatus === 'due'
-        ? headings.refundDue
-        : verified.status === 'success'
-        ? headings.confirmed
-        : check.booking.cancelReason === 'payment_timeout'
-          ? headings.timeout
-          : verified.status === 'failed'
-            ? headings.rejected
-            : headings[kind];
+  const view = resolveView({ kind, check, user, authLoading });
+  const copy = COPY[view];
+  const found = check.phase === 'found' ? check : null;
+
+  // Trạm · cổng của khoản này
+  const where = useMemo(() => {
+    const portId = found?.booking?.portId ?? found?.session?.portId;
+    if (!portId) return null;
+    for (const s of stations) {
+      const p = s.ports?.find((x) => x.id === portId);
+      if (p) return `${s.name} · Cổng ${p.portNumber}`;
+    }
+    return null;
+  }, [found, stations]);
+
+  const b = found?.booking;
+  const s = found?.session;
+  const code = view === 'depositOk' && b?.checkInCode ? String(b.checkInCode) : '';
+
+  // Nút bước kế: luôn đúng một nút chính
+  let primary;
+  let secondary = null;
+  if (view === 'login') primary = <Link to="/login" state={{ from: location }} className="btn btn--primary pr-cta">Đăng nhập</Link>;
+  else if (view === 'depositOk') {
+    primary = <Link to="/driver-dashboard" className="btn btn--primary pr-cta">Về trang chủ xem lượt đặt</Link>;
+    secondary = <Link to="/bookings" className="pr-link">Xem lịch sử</Link>;
+  } else if (view === 'sessionOk') {
+    primary = <Link to="/stations" className="btn btn--primary pr-cta">Đặt lượt sạc mới</Link>;
+    secondary = <Link to="/driver-dashboard" className="pr-link">Về trang chủ</Link>;
+  } else if (view === 'failed' || view === 'timeout') {
+    // Cọc còn trong 5 phút giữ chỗ thì trả lại được ở trang chủ; hết hạn thì đặt lại
+    const holdLeft = b?.status === 'pending' && b.holdExpiresAt && new Date(b.holdExpiresAt) > new Date();
+    primary = holdLeft || s
+      ? <Link to="/driver-dashboard" className="btn btn--primary pr-cta">Thử trả lại</Link>
+      : <Link to="/stations" className="btn btn--primary pr-cta">Đặt lại chỗ khác</Link>;
+    secondary = <Link to="/driver-dashboard" className="pr-link">Về trang chủ</Link>;
+  } else if (view === 'slow' || view === 'error') {
+    primary = <button type="button" className="btn btn--primary pr-cta" onClick={() => setRetry((n) => n + 1)}>Kiểm tra lại</button>;
+    secondary = <Link to="/bookings" className="pr-link">Xem lịch sử</Link>;
+  } else if (view === 'checking' || view === 'waiting') {
+    primary = null;
+    secondary = <Link to="/driver-dashboard" className="pr-link">Về trang chủ, kết quả sẽ cập nhật sau</Link>;
+  } else {
+    primary = <Link to={user ? '/driver-dashboard' : '/'} className="btn btn--primary pr-cta">Về trang chủ</Link>;
+    if (user) secondary = <Link to="/bookings" className="pr-link">Xem lịch sử</Link>;
+  }
 
   return (
     <>
       <SiteBar />
-      <main id="main" className="notice">
-        <div className="container notice__inner">
-          {check.phase === 'found' && <p className="notice__plate">{formatVnd(check.payment.amount)}</p>}
-          <div className="notice__head" aria-live="polite">
-            <h1>{head.title}</h1>
-            <p className="lead">{head.lead}</p>
-          </div>
+      <main id="main" className="pr">
+        <section className={`pr-card pr-card--${copy.tone} keep-motion`} aria-live="polite" aria-busy={copy.tone === 'wait' || undefined}>
+          <StatusMark tone={copy.tone} />
+          <h1 className="pr-title">{copy.title}</h1>
+          <p className="pr-lead">{view === 'error' ? check.message : copy.lead}</p>
 
-          {(authLoading || check.phase === 'loading') && (
-            <p className="loading" role="status">
-              Đang tải…
+          {found && (
+            <div className="pr-amount">
+              <span>{vnd(found.payment.amount)}</span>
+              <small>{b ? 'Tiền cọc' : 'Tiền phiên sạc'}</small>
+            </div>
+          )}
+
+          {code && (
+            <p className="pr-code" aria-label={`Mã check-in ${code.split('').join(' ')}`}>
+              {code.split('').map((c, i) => <span key={i} className="keep-motion" style={{ '--i': i }}>{c}</span>)}
             </p>
           )}
 
-          {check.phase === 'found' && (
-            <dl className="rules">
-              <div>
-                <dt>Khoản</dt>
-                <dd>Tiền cọc đặt chỗ #{check.booking.id}</dd>
-              </div>
-              <div>
-                <dt>Mã giao dịch</dt>
-                <dd>{txnRef}</dd>
-              </div>
-              <div>
-                <dt>Tiền cọc</dt>
-                <dd>{paymentLabel(check.payment)}</dd>
-              </div>
-              <div>
-                <dt>Lượt đặt chỗ</dt>
-                <dd>{bookingLabel[check.booking.status] ?? check.booking.status}</dd>
-              </div>
-              {check.booking.checkInCode && (
+          {found && (
+            <dl className="pr-rows">
+              {where && <div><dt>Trạm</dt><dd>{where}</dd></div>}
+              {b && (
                 <div>
-                  <dt>Mã check-in</dt>
-                  <dd>{check.booking.checkInCode}</dd>
+                  <dt>Khung giờ</dt>
+                  <dd>{day(new Date(b.startTime))}, {clock(new Date(b.startTime))}–{clock(new Date(b.endTime))}</dd>
                 </div>
               )}
+              {s && <div><dt>Điện đã sạc</dt><dd>{Number(s.energyKwh).toLocaleString('vi-VN')} kWh</dd></div>}
+              <div><dt>Mã giao dịch</dt><dd className="pr-mono">{txnRef}</dd></div>
             </dl>
           )}
 
-          {check.phase === 'found' && check.gaveUp && (
-            <p className="form-note">
-              VNPay chưa gửi xác nhận. Lượt đặt chỗ chờ cọc tự huỷ khi hết 5 phút giữ chỗ; tiền tới muộn được ghi nhận
-              để hoàn lại.
-            </p>
+          {(primary || secondary) && (
+            <div className="pr-actions">
+              {primary}
+              {secondary}
+            </div>
           )}
-
-          {check.phase === 'notfound' && (
-            <p className="form-note">Không tìm thấy khoản cọc khớp mã giao dịch này trong tài khoản đang đăng nhập.</p>
-          )}
-
-          {check.phase === 'error' && (
-            <p className="form-error" role="alert">
-              {check.message}
-            </p>
-          )}
-
-          {!authLoading && !user && (kind === 'success' || kind === 'failed') && (
-            <p className="form-note">Đăng nhập để xem trạng thái tiền cọc của giao dịch này.</p>
-          )}
-
-          <div className="notice__actions">
-            {user ? (
-              <Link to="/bookings" className="btn btn--primary">
-                Xem lịch đặt chỗ
-              </Link>
-            ) : (
-              <Link to="/login" state={{ from: location }} className="btn btn--primary">
-                Đăng nhập
-              </Link>
-            )}
-            <Link to="/" className="btn">
-              Về trang chủ
-            </Link>
-          </div>
-        </div>
+        </section>
       </main>
     </>
   );
