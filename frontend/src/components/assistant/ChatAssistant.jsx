@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../ui/Button';
+import BatteryBuddy from './BatteryBuddy';
 import {
   CLARIFY,
   MAX_LENGTH,
@@ -21,7 +22,7 @@ const STATIONS_SHOWN = 5;
 
 const GREETING = {
   from: 'bot',
-  text: 'Chào bạn, mình là trợ lý SacDau. Mình trả lời về trạm sạc, đặt chỗ, cọc, check-in và giá sạc trên trang này.',
+  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm sạc, đặt chỗ, cọc, check-in và giá sạc trên trang này.',
   chips: STARTERS,
 };
 
@@ -30,6 +31,14 @@ const BOOKING_LABEL = {
   confirmed: 'đã cọc',
   checked_in: 'đã check-in',
 };
+
+// Mascot pin đổi tư thế theo tình huống: chào, đang tra cứu, tìm được, lỗi/từ chối, ngoài giờ phục vụ
+const MOODS = ['hello', 'thinking', 'found', 'oops', 'sleepy'];
+const mascotSrc = (mood) => `/images/mascot/${mood}.webp`;
+const FOUND_INTENTS = new Set(['freePorts', 'myBookings']);
+// Trả lời luôn chờ ít nhất chừng này để người dùng kịp thấy mascot "đang nghĩ" rồi mới đổi tư thế
+const MIN_THINK_MS = 1100;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const fmt = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -157,7 +166,10 @@ export default function ChatAssistant() {
   }, [messages, open, thinking]);
 
   useEffect(() => {
-    if (open) inputRef.current?.focus();
+    if (!open) return;
+    inputRef.current?.focus();
+    // Tải sẵn các tư thế để lúc đổi không bị chớp
+    for (const m of MOODS) new Image().src = mascotSrc(m);
   }, [open]);
 
   // Chuyển trang lúc đang tra cứu thì câu trả lời mất theo trang cũ: trả lời lại câu còn treo
@@ -196,35 +208,62 @@ export default function ChatAssistant() {
 
   async function reply(text) {
     const result = classify(text);
+    setThinking(true);
+    const started = Date.now();
+    const settle = () => wait(Math.max(0, MIN_THINK_MS - (Date.now() - started)));
     if (result.type === 'refuse') {
+      await settle();
+      setThinking(false);
       push({ from: 'bot', text: OUT_OF_SCOPE, tone: 'refuse', chips: STARTERS.slice(0, 3) });
       return;
     }
     if (result.type === 'clarify') {
       // Đoán được chủ đề thì gợi ý đúng câu để bấm, không tự trả lời thay
       const guess = result.intent?.example;
+      await settle();
+      setThinking(false);
       push(
         guess
-          ? { from: 'bot', text: `Mình chỉ hỗ trợ về trạm sạc SacDau. Có phải bạn muốn hỏi "${guess}"?`, chips: [guess] }
+          ? { from: 'bot', text: `Mình chỉ hỗ trợ về trạm sạc SạcĐâu. Có phải bạn muốn hỏi "${guess}"?`, chips: [guess] }
           : { from: 'bot', text: CLARIFY, chips: STARTERS },
       );
       return;
     }
 
-    setThinking(true);
     const parts = [];
+    let failed = false;
     for (const intent of result.intents) {
       try {
         parts.push(await answerIntent(intent, result.text));
       } catch (err) {
+        failed = true;
         parts.push(`Mình chưa lấy được dữ liệu (${err.message}). Bạn thử lại sau ít phút.`);
       }
     }
+    await settle();
     setThinking(false);
-    push({ from: 'bot', text: parts.join('\n\n'), chips: relatedFor(result.intents) });
+    const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
+    push({
+      from: 'bot',
+      text: parts.join('\n\n'),
+      chips: relatedFor(result.intents),
+      ...(failed ? { tone: 'error' } : {}),
+      ...(found ? { mood: 'found' } : {}),
+    });
   }
 
   const last = messages[messages.length - 1];
+  const hour = new Date().getHours();
+  const offHours = hour < 6 || hour >= 22;
+  const mood = thinking
+    ? 'thinking'
+    : last?.tone === 'refuse' || last?.tone === 'error'
+      ? 'oops'
+      : last?.mood === 'found'
+        ? 'found'
+        : offHours
+          ? 'sleepy'
+          : 'hello';
 
   return (
     <div className="assistant">
@@ -232,13 +271,14 @@ export default function ChatAssistant() {
         <section
           className="assistant__panel"
           role="dialog"
-          aria-label="Trợ lý SacDau"
+          aria-label="Trợ lý SạcĐâu"
           onKeyDown={(e) => e.key === 'Escape' && close()}
         >
           <header className="assistant__head">
-            <div>
-              <h2 className="assistant__title">Trợ lý SacDau</h2>
-              <p className="assistant__scope">Chỉ trả lời về trạm sạc trên trang này</p>
+            <img className="assistant__avatar keep-motion" src={mascotSrc(mood)} width="56" height="56" alt="" />
+            <div className="assistant__who">
+              <h2 className="assistant__title">Trợ lý SạcĐâu</h2>
+              <p className="assistant__scope">{offHours ? 'Ngoài giờ 6h–22h, mình vẫn trả lời được' : 'Hỏi về trạm, đặt chỗ, cọc, giá sạc'}</p>
             </div>
             <div className="assistant__tools">
               <button type="button" className="assistant__tool" onClick={clear} disabled={thinking}>
@@ -259,7 +299,9 @@ export default function ChatAssistant() {
             ))}
             {thinking && (
               <li className="assistant__msg assistant__msg--bot assistant__msg--wait" role="status">
-                Đang tra cứu…
+                <img className="assistant__wait-art" src={mascotSrc('thinking')} width="28" height="28" alt="" />
+                <span>Đang tra cứu</span>
+                <span className="assistant__dots keep-motion" aria-hidden="true"><i className="keep-motion" /><i className="keep-motion" /><i className="keep-motion" /></span>
               </li>
             )}
           </ol>
@@ -308,6 +350,7 @@ export default function ChatAssistant() {
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       >
+        {!open && <BatteryBuddy className="assistant__icon" />}
         {open ? 'Đóng trợ lý' : 'Hỏi trợ lý'}
       </Button>
     </div>
