@@ -269,7 +269,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 | PATCH | `/users/:id` *(chính chủ hoặc admin)* | `{ name?, email? }` | `User` |
 | PATCH | `/users/:id/status` *(admin)* | `{ isActive }` | `User` |
 
-`captchaToken`: token Cloudflare Turnstile lấy từ widget trên trang, dùng được một lần (gửi lỗi thì lấy token mới). Backend chỉ đòi khi có `TURNSTILE_SECRET_KEY`; để trống thì field này bị bỏ qua.
+`captchaToken`: token Cloudflare Turnstile lấy từ widget trên trang, dùng được một lần (gửi lỗi thì lấy token mới). Backend chỉ đòi khi có `TURNSTILE_SECRET_KEY`; để trống thì field này bị bỏ qua. Riêng `NODE_ENV=production` mà để trống thì server không khởi động.
 
 Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend đọc lại `is_active` và `role` từ DB.
 

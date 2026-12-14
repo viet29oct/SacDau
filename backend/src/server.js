@@ -6,6 +6,9 @@ const { logger } = require('./logger');
 const { attachWebSocketServer } = require('./services/websocket');
 const mqttService = require('./services/mqtt');
 const scheduler = require('./services/scheduler');
+const { assertCaptchaConfig } = require('./middleware/captcha');
+
+assertCaptchaConfig();
 
 const PORT = process.env.PORT ?? 3000;
 

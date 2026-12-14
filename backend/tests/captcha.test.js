@@ -2,6 +2,7 @@ const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
 const { resetDb } = require('./helpers');
+const { assertCaptchaConfig } = require('../src/middleware/captcha');
 
 // Không gọi Cloudflare thật: thay fetch bằng mock trả kết quả siteverify
 const mockSiteverify = (body) =>
@@ -74,5 +75,18 @@ describe('Captcha Turnstile ở /auth/login và /auth/register', () => {
     expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
     expect(init.body.get('secret')).toBe('test_turnstile_secret');
     expect(init.body.get('response')).toBe('tok-2');
+  });
+});
+
+describe('assertCaptchaConfig lúc khởi động', () => {
+  it('production thiếu TURNSTILE_SECRET_KEY -> dừng server', () => {
+    expect(() => assertCaptchaConfig({ NODE_ENV: 'production' })).toThrow(/TURNSTILE_SECRET_KEY/);
+    expect(() => assertCaptchaConfig({ NODE_ENV: 'production', TURNSTILE_SECRET_KEY: '' })).toThrow();
+  });
+
+  it('production có secret, hoặc không phải production -> chạy bình thường', () => {
+    expect(() => assertCaptchaConfig({ NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 's' })).not.toThrow();
+    expect(() => assertCaptchaConfig({ NODE_ENV: 'development' })).not.toThrow();
+    expect(() => assertCaptchaConfig({})).not.toThrow();
   });
 });

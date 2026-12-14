@@ -39,4 +39,12 @@ const verifyCaptcha = asyncHandler(async (req, _res, next) => {
   next();
 });
 
-module.exports = { verifyCaptcha };
+// Gọi lúc khởi động server. Production mà quên secret thì captcha tắt im lặng,
+// nên dừng hẳn còn hơn chạy mà không ai biết.
+function assertCaptchaConfig(env = process.env) {
+  if (env.NODE_ENV === 'production' && !env.TURNSTILE_SECRET_KEY) {
+    throw new Error('Thiếu biến môi trường TURNSTILE_SECRET_KEY (bắt buộc khi NODE_ENV=production)');
+  }
+}
+
+module.exports = { verifyCaptcha, assertCaptchaConfig };
