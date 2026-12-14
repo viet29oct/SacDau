@@ -135,7 +135,9 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 | `PAYMENT_IN_PROGRESS` | 409 | Tạo thanh toán khi đã có giao dịch `pending` chưa hết hạn |
 | `PAYMENT_ALREADY_PROCESSED` | 409 | Phiên đã thanh toán đủ; hoặc thao tác hoàn tiền lên giao dịch không ở trạng thái cần hoàn |
 | `INVALID_SIGNATURE` | 400 | Chữ ký VNPay không khớp |
+| `CAPTCHA_FAILED` | 400 | `/auth/login`, `/auth/register`: thiếu `captchaToken`, hoặc Cloudflare Turnstile báo token sai/hết hạn/đã dùng |
 | `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`, check-in) hoặc mã check-in đang bị khoá do sai nhiều lần |
+| `CAPTCHA_UNAVAILABLE` | 503 | `/auth/login`, `/auth/register`: không gọi được Cloudflare Turnstile để kiểm token (chặn, không cho qua) |
 | `DB_UNAVAILABLE` | 500 | Riêng cho `/health`: không kết nối được DB (không trả chi tiết lỗi) |
 | `INTERNAL_ERROR` | 500 | Lỗi server không xác định |
 
@@ -258,14 +260,16 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 
 | Method | Path | Body | `data` trả về |
 |---|---|---|---|
-| POST | `/auth/register` | `{ name, email, password }` — luôn tạo `driver` (field `role` nếu gửi chỉ chấp nhận `"driver"`) | `{ user, accessToken, refreshToken }` |
-| POST | `/auth/login` | `{ email, password }` | `{ user, accessToken, refreshToken }` |
+| POST | `/auth/register` | `{ name, email, password, captchaToken }` — luôn tạo `driver` (field `role` nếu gửi chỉ chấp nhận `"driver"`) | `{ user, accessToken, refreshToken }` |
+| POST | `/auth/login` | `{ email, password, captchaToken }` | `{ user, accessToken, refreshToken }` |
 | POST | `/auth/refresh` | `{ refreshToken }` | `{ accessToken }` |
 | GET | `/users/me` | — | `User` |
 | GET | `/users` *(admin)* | — | `User[]` |
 | POST | `/users` *(admin)* | `{ name, email, password, role }` — `role` ∈ `driver`/`owner` | `User` |
 | PATCH | `/users/:id` *(chính chủ hoặc admin)* | `{ name?, email? }` | `User` |
 | PATCH | `/users/:id/status` *(admin)* | `{ isActive }` | `User` |
+
+`captchaToken`: token Cloudflare Turnstile lấy từ widget trên trang, dùng được một lần (gửi lỗi thì lấy token mới). Backend chỉ đòi khi có `TURNSTILE_SECRET_KEY`; để trống thì field này bị bỏ qua. Riêng `NODE_ENV=production` mà để trống thì server không khởi động.
 
 Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend đọc lại `is_active` và `role` từ DB.
 

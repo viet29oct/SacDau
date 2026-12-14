@@ -6,6 +6,7 @@ const { emailTakenError, findUserByEmail, findUserById, isUniqueViolation, toUse
 const { logAudit } = require('../services/audit');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { loginRateLimiter, registerRateLimiter } = require('../middleware/rateLimiter');
+const { verifyCaptcha } = require('../middleware/captcha');
 const { loginSchema, refreshSchema, registerSchema } = require('../validation/schemas');
 const { validateBody } = require('../validation/validate');
 
@@ -25,6 +26,7 @@ const issueTokens = (user) => ({
 router.post(
   '/auth/register',
   registerRateLimiter,
+  verifyCaptcha,
   validateBody(registerSchema),
   asyncHandler(async (req, res) => {
     const { name, email, password } = req.body;
@@ -49,6 +51,7 @@ router.post(
 router.post(
   '/auth/login',
   loginRateLimiter,
+  verifyCaptcha,
   validateBody(loginSchema),
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;

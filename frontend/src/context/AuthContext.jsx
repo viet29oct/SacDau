@@ -25,15 +25,15 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email, password) => {
-    const data = await api.post('/auth/login', { email, password });
+  const login = useCallback(async (email, password, captchaToken) => {
+    const data = await api.post('/auth/login', { email, password, captchaToken });
     setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     setUser(data.user);
     return data.user;
   }, []);
 
-  const register = useCallback(async ({ name, email, password, role }) => {
-    const data = await api.post('/auth/register', { name, email, password, role });
+  const register = useCallback(async ({ name, email, password, role, captchaToken }) => {
+    const data = await api.post('/auth/register', { name, email, password, role, captchaToken });
     setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     setUser(data.user);
     return data.user;
