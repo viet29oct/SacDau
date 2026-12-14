@@ -15,7 +15,7 @@ Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp c�
 | 3 | Nguyễn Bảo Phi | Người 2 | Bản đồ web (đã xong), video dự phòng phần SacDau | #58 |
 | 4 | Nguyễn Văn Phong | — | Dân số làm trọng số | #54, #55 |
 | 5 | Nguyễn Huy Tiệp | — | Đóng gói plugin, hướng dẫn cài đặt, gộp báo cáo | #56, #57 |
-| 6 | Nguyễn - Serov Trọng Việt | Người 1, trưởng nhóm | Nối style và trọng số vào plugin, nạp trạm vào DB, plugin đọc PostGIS, phần giải thuật | #22, #37, #38, #39 |
+| 6 | Nguyễn - Serov Trọng Việt | Người 1, trưởng nhóm | Nối style và trọng số vào plugin, nạp trạm vào DB, plugin đọc PostGIS, phần giải thuật | #22, #28, #37, #38, #39 |
 
 ## Lịch tới ngày thi
 
@@ -49,7 +49,6 @@ Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp c�
 ### 3. Phi — phần mở rộng SacDau
 
 - Bản đồ web (vị trí người dùng, chỉ đường, lớp vùng trống chỉ admin thấy) đã xong ở #27, #29.
-- Kiểm lại #28 (`frontend/public/vung_trong.geojson` có phải xuất từ plugin không), đúng thì đóng.
 - Quay video khoảng 2 phút cho đoạn demo SacDau, dùng khi máy hoặc mạng lỗi lúc thi.
 - Báo cáo: phần mở rộng với SacDau.
 
@@ -71,6 +70,7 @@ Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp c�
 - Nối style của Dương và trường trọng số của Phong vào plugin, chốt plugin trước 22/12.
 - Nạp 46 trạm vào DB SacDau qua `POST /stations`, lấy `code` từ `data/stations_osm.geojson`.
 - Chạy plugin với lớp trạm sạc đọc thẳng từ PostGIS của SacDau.
+- Kiểm `frontend/public/vung_trong.geojson` có phải xuất từ plugin không, chưa đúng thì xuất lại (#28).
 - Hỗ trợ code cho Dương, Phong, Tiệp.
 - Báo cáo: phần giải thuật.
 

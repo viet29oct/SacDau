@@ -12,7 +12,7 @@ Cập nhật: 2026-11-23.
 | Backend API + luồng nghiệp vụ | Người 1 (Việt) | ✅ Xong, `npm test` 134/134. Phase 5b đã vào `main` (PR #9, 2026-11-19) |
 | IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Chạy thật với server qua Wokwi VS Code — cần Người 2 xem lại |
 | Frontend | chưa chốt | 🟡 Có khung, landing, đăng nhập/đăng ký; các trang chức năng còn là placeholder |
-| GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟡 Chọn chủ đề 35, có khung plugin chạy được trên dữ liệu của môn; chưa có bản đồ web |
+| GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟡 Thi 28/12. Khung plugin chạy được trên dữ liệu của môn, bản đồ web xong; còn style, trọng số, đóng gói, báo cáo, slide (chia lại 14/12) |
 | Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ⬜ Chưa bắt đầu (chỉ có `npm audit`) |
 
 ## Cần cả nhóm chốt
@@ -71,38 +71,42 @@ Còn lại:
 
 ## GIS — Người 3 (Huấn) + nhóm 6 môn HTTTKG
 
-Môn HTTTKG (D18CNPM1) chấm **một plugin QGIS** theo một trong 40 chủ đề của giáo viên, chạy trên **bộ dữ liệu Bắc Ninh của môn**. Plugin, hướng dẫn và báo cáo chiếm 40% điểm thi, slide và trình bày chiếm 60%. Nhóm 6 có 6 người, gồm 3 người SacDau và 3 bạn chỉ làm trong `gis/`. Nhóm chọn **chủ đề 35**: Processing Plugin xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện. Trạm sạc SacDau là phần mở rộng. Ai làm việc nào: [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md), tên ghi cuối mỗi việc bên dưới. Dữ liệu, cách cài và chạy plugin: [`gis/README.md`](../gis/README.md).
+Môn HTTTKG (D18CNPM1) chấm **một plugin QGIS** theo một trong 40 chủ đề của giáo viên, chạy trên **bộ dữ liệu Bắc Ninh của môn**. Plugin, hướng dẫn và báo cáo chiếm 40% điểm thi, slide và trình bày chiếm 60%. Nhóm 6 có 6 người, gồm 3 người SacDau và 3 bạn chỉ làm trong `gis/`. Nhóm chọn **chủ đề 35**: Processing Plugin xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện. Trạm sạc SacDau là phần mở rộng. Ai làm việc nào: [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md), tên và số issue ghi cuối mỗi việc bên dưới, lịch hạn tới ngày thi và đoạn demo của từng người cũng ở file đó. Dữ liệu, cách cài và chạy plugin: [`gis/README.md`](../gis/README.md).
 
-Hiện trạng:
+Thi ngày **28/12/2026**. Hiện trạng (14/12):
 - Khung plugin `gis/sacdau_service_area/` chạy được, đã thử trên dữ liệu của môn: 12 đơn vị điện lực, bán kính 3 km, phục vụ 221/665 làng; 46 trạm sạc phục vụ 420/665 làng.
 - 46 trạm sạc OSM nằm ở `gis/data/stations_osm.geojson`.
 - API `GET /stations?near=` (PostGIS) đã có.
+- Bản đồ web trên trang Tìm trạm đã có, kèm lớp vùng trống (`frontend/public/vung_trong.geojson`) chỉ admin thấy.
+- Plugin chưa đổi từ 23/11. Dương, Phong, Tiệp chưa bắt đầu; hạn chạy được plugin trên máy mình là 16/12.
 
 **G0 — Chủ đề và dữ liệu**
 - [x] Chọn chủ đề 35 (dự phòng: 21, tách điểm theo khoảng cách tới QL1/QL18)
 - [x] Ghi `35` vào ô chủ đề của nhóm 6 trên bảng đăng ký của lớp (ô K3) — Việt
-- [ ] Hỏi giáo viên: dùng SacDau làm phần mở rộng/ứng dụng có được không — Huấn
+- [x] Hỏi giáo viên: dùng SacDau làm phần mở rộng/ứng dụng có được không — Huấn (#43 đã đóng nhưng chưa ghi câu trả lời, Huấn comment bổ sung)
 - [x] Vùng nghiên cứu: Bắc Ninh cũ (`KhuVucNghienCuu.shp` của môn). Bỏ việc tự tải ranh giới/đường từ OSM
 - [x] Trạm sạc: 46 điểm `amenity=charging_station` từ OSM trong vùng nghiên cứu, mã `BN001`…`BN046` (truy vấn 2026-11-23)
-- [ ] Nạp 46 trạm vào DB SacDau qua `POST /stations` (admin), lấy `code` từ file, số cổng gán mặc định vì OSM không có — Việt
+- [ ] Nạp 46 trạm vào DB SacDau qua `POST /stations` (admin), lấy `code` từ file, số cổng gán mặc định vì OSM không có — Việt (#22)
 
 **G1 — Plugin chủ đề 35** (`gis/sacdau_service_area/`)
 - [x] Khung plugin: provider Processing `SacDau`, nút trên toolbar/menu, thuật toán `sacdau:service_area`
 - [x] Tham số theo đề: lớp đơn vị và chọn 1/nhiều đơn vị (*Selected features only* hoặc biểu thức lọc), lớp khách hàng, bán kính, nơi lưu kết quả
 - [x] Kết quả: vùng phục vụ kèm số khách hàng, khách hàng được/chưa được phục vụ, vùng trống (km²) trong khu vực nghiên cứu
-- [ ] Style `.qml` cho 4 lớp kết quả, tự áp khi nạp vào project (dựa theo style trong `SanPhamMau/Style` của môn) — Dương
-- [ ] Bảng tổng hợp theo đơn vị (đơn vị, số KH, tỉ lệ) xuất CSV để đưa vào báo cáo — Phi
-- [ ] (Nên có) Gán dân số xã (`DanSoPXa2025`) cho từng làng để dùng làm trọng số, ra "số dân được phục vụ" thay vì chỉ số làng — Phong
-- [ ] Nén `.zip` và cài thử trên một máy chưa có repo (QGIS 3.44 LTR) — Tiệp
+- [ ] Style `.qml` cho 4 lớp kết quả, tự áp khi nạp vào project (dựa theo style trong `SanPhamMau/Style` của môn) — Dương làm file style (#52), Việt nối vào plugin (#38), hạn 20/12
+- [ ] Bảng tổng hợp theo đơn vị (đơn vị, số KH, tỉ lệ) xuất CSV để đưa vào báo cáo — Huấn (#40)
+- [ ] (Nên có) Gán dân số xã (`DanSoPXa2025`) cho từng làng để dùng làm trọng số, ra "số dân được phục vụ" thay vì chỉ số làng — Phong (#54), Việt nối vào plugin (#38), hạn 20/12. Quá hạn thì bỏ, demo chỉ dùng số làng
+- [ ] Nén `.zip` và cài thử trên một máy chưa có repo (QGIS 3.44 LTR) — Tiệp (#56); Việt chốt plugin 22/12, Tiệp đóng gói lại bản cuối
 
 **G2 — Mở rộng với SacDau**
-- [ ] Chạy plugin với lớp trạm sạc đọc thẳng từ PostGIS của SacDau (*Layer → Add PostGIS*), ngoài file GeoJSON — Việt
-- [ ] Xuất vùng trống ra `gis/data/` (GeoJSON, EPSG:4326) cho bản đồ web — Huấn
-- [ ] Bản đồ web trong `frontend/src/pages/StationsPage.jsx`: cài `leaflet` + `react-leaflet` (version cứng), marker trạm từ `GET /stations` tô màu theo trạng thái cổng (WebSocket `port:update`), lọc theo khoảng cách (`?near=`), overlay vùng trống, ghi nguồn © OpenStreetMap — Huấn
+- [ ] Chạy plugin với lớp trạm sạc đọc thẳng từ PostGIS của SacDau (*Layer → Add PostGIS*), ngoài file GeoJSON — Việt (#37)
+- [ ] Xuất vùng trống ra `gis/data/` (GeoJSON, EPSG:4326) cho bản đồ web — Việt (#28). Bản đồ web đã dùng `frontend/public/vung_trong.geojson`, cần kiểm file đó có phải xuất từ plugin không
+- [x] Bản đồ web trong `frontend/src/pages/StationsPage.jsx`: cài `leaflet` + `react-leaflet` (version cứng), marker trạm từ `GET /stations` tô màu theo trạng thái cổng (WebSocket `port:update`), lọc theo khoảng cách (`?near=`), overlay vùng trống, ghi nguồn © OpenStreetMap — Phi (#27, #29), lớp vùng trống chỉ admin thấy
 
 **G3 — Nộp bài và thi**
-- [ ] Một file gồm hướng dẫn cài đặt/sử dụng và báo cáo: phân tích yêu cầu, giao diện, dữ liệu, giải thuật, hệ toạ độ (dữ liệu môn ở EPSG:32648, trạm sạc ở 4326, đo trên hệ phẳng), phân công 6 người — mỗi người viết phần của mình, Tiệp gộp file
-- [ ] Slide và kịch bản demo khoảng 10 phút. (1) Chạy đúng đề trên đơn vị điện lực. (2) Mở rộng với trạm sạc: vùng phủ, vùng trống, làng chưa có trạm. (3) Nếu G2 xong: tạo trạm mới trên SacDau ngay trong vùng trống, chạy lại plugin. Phần SacDau chỉ chiếm 1–2 slide, không trình bày đặt chỗ/VNPay/IoT — Dương gộp slide, Phi viết kịch bản demo
+- [ ] Một file gồm hướng dẫn cài đặt/sử dụng và báo cáo: phân tích yêu cầu, giao diện, dữ liệu, giải thuật, hệ toạ độ (dữ liệu môn ở EPSG:32648, trạm sạc ở 4326, đo trên hệ phẳng), phân công 6 người — mỗi người viết phần của mình, gửi Tiệp trước 23/12; Tiệp gộp xong 24/12 (#57). Ai viết phần nào: `gis/PHAN_CONG.md`
+- [ ] Slide và kịch bản demo khoảng 10 phút. (1) Chạy đúng đề trên đơn vị điện lực. (2) Mở rộng với trạm sạc: vùng phủ, vùng trống, làng chưa có trạm. (3) Nếu G2 xong: tạo trạm mới trên SacDau ngay trong vùng trống, chạy lại plugin. Phần SacDau chỉ chiếm 1–2 slide, không trình bày đặt chỗ/VNPay/IoT — Dương gộp slide trước 24/12 (#53), Huấn viết kịch bản và đo giờ (#41)
+- [ ] Chạy thử trọn demo 2 lần trên máy dùng để thi (25–26/12), mỗi người một đoạn theo `gis/PHAN_CONG.md` mục "Demo khi thi" — Huấn
+- [ ] Video khoảng 2 phút cho đoạn SacDau, chiếu thay khi máy hoặc mạng lỗi lúc thi — Phi (#58)
 
 ## Kiểm thử bảo mật — Người 1 (Việt, môn Web an toàn)
 
