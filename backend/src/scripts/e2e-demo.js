@@ -4,6 +4,7 @@
 // Điều kiện: docker compose up -d (Postgres + Mosquitto đã có mosquitto/passwd), backend đang chạy
 // (npm run dev) ở http://localhost:3000, file mosquitto/stations.local có dòng ST01=<mật khẩu MQTT trạm>,
 // DB dev chưa có trạm mã ST01, và đang trong giờ phục vụ (6h-22h giờ VN) vì có bước "đặt ngay".
+// TURNSTILE_SECRET_KEY trong backend/.env phải để trống hoặc là secret test của Cloudflare.
 //
 // Dùng: npm run e2e:demo            (chạy xong tự dọn dữ liệu đã tạo)
 //       npm run e2e:demo -- --keep  (giữ lại dữ liệu để xem trong DB/giao diện)
@@ -30,7 +31,14 @@ const stationPassword = () => {
   return match[1];
 };
 
+// Token giả của Cloudflare Turnstile: chỉ qua được khi backend dùng secret test
+// (1x0000000000000000000000000000000AA). Để trống TURNSTILE_SECRET_KEY thì backend bỏ qua captcha.
+const DUMMY_CAPTCHA_TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
+
 const call = async (method, urlPath, body, token) => {
+  if (body && urlPath.startsWith('/auth/') && urlPath !== '/auth/refresh') {
+    body = { ...body, captchaToken: DUMMY_CAPTCHA_TOKEN };
+  }
   const res = await fetch(API + urlPath, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },

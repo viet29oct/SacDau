@@ -5,6 +5,7 @@ import { dashboardPathForRole } from '../utils/roleDashboard';
 import Input from '../components/ui/Input';
 import PasswordInput from '../components/auth/PasswordInput';
 import ChargingBattery from '../components/auth/ChargingBattery';
+import TurnstileWidget, { TURNSTILE_SITE_KEY } from '../components/auth/TurnstileWidget';
 import '../styles/ops.css';
 
 export default function LoginPage() {
@@ -15,6 +16,9 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const captchaRef = useRef(null);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const waitingCaptcha = Boolean(TURNSTILE_SITE_KEY) && !captchaToken;
   // Đăng nhập xong: thẻ mờ đi, pin đầy 100%, pháo giấy, ~1,6s sau mới chuyển trang
   const [done, setDone] = useState(false);
   const leaveTimer = useRef(null);
@@ -42,13 +46,15 @@ export default function LoginPage() {
     setError('');
     setSubmitting(true);
     try {
-      const user = await login(form.email, form.password);
+      const user = await login(form.email, form.password, captchaToken);
       const from = location.state?.from;
       const target = from ? `${from.pathname}${from.search ?? ''}` : dashboardPathForRole(user.role);
       setDone(true);
       leaveTimer.current = setTimeout(() => navigate(target, { replace: true }), 1600);
     } catch (err) {
       setError(err.message ?? 'Đăng nhập thất bại');
+      // Token đã bị backend dùng, lần gửi sau cần token mới
+      captchaRef.current?.reset();
     } finally {
       setSubmitting(false);
     }
@@ -93,6 +99,7 @@ export default function LoginPage() {
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
+          <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onLoadError={setError} />
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -101,7 +108,7 @@ export default function LoginPage() {
           <button
             type="submit"
             className="ops-auth__submit"
-            disabled={submitting || done}
+            disabled={submitting || done || waitingCaptcha}
             aria-busy={submitting || undefined}
           >
             {done ? 'Đã sạc đầy · đang vào…' : submitting ? 'Đang đăng nhập…' : 'Đăng nhập'}

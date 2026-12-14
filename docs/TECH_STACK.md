@@ -82,6 +82,7 @@ Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `c
 | SQL Injection | Tham số hoá `$1, $2`, không nối chuỗi | ✅ |
 | Header, CORS | `helmet`, `cors` whitelist `FRONTEND_URL` | ✅ |
 | Brute force | `express-rate-limit` cho `/auth/login`; khoá check-in sau 5 lần sai mã | ✅ |
+| Bot đăng nhập/đăng ký | Cloudflare Turnstile (script tải từ `challenges.cloudflare.com`, backend kiểm qua `siteverify` bằng `fetch` có sẵn, không thêm gói npm) | ✅ |
 | Dò email | Thời gian phản hồi ổn định ở `/auth/login` khi email không tồn tại | ✅ |
 | MQTT | Broker bắt buộc đăng nhập, ACL theo trạm | ✅ |
 | HTTPS local | mkcert | 🕓 |

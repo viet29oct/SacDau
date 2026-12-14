@@ -5,6 +5,7 @@ import { dashboardPathForRole } from '../utils/roleDashboard';
 import Input from '../components/ui/Input';
 import PasswordInput from '../components/auth/PasswordInput';
 import ChargingBattery from '../components/auth/ChargingBattery';
+import TurnstileWidget, { TURNSTILE_SITE_KEY } from '../components/auth/TurnstileWidget';
 import '../styles/ops.css';
 
 export default function RegisterPage() {
@@ -17,6 +18,9 @@ export default function RegisterPage() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const captchaRef = useRef(null);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const waitingCaptcha = Boolean(TURNSTILE_SITE_KEY) && !captchaToken;
   // Đăng ký xong: thẻ mờ đi, pin liền một khối xanh, pháo giấy, ~1,6s sau mới chuyển trang (giống trang đăng nhập)
   const [done, setDone] = useState(false);
   const leaveTimer = useRef(null);
@@ -49,11 +53,13 @@ export default function RegisterPage() {
     }
     setSubmitting(true);
     try {
-      const user = await register(form);
+      const user = await register({ ...form, captchaToken });
       setDone(true);
       leaveTimer.current = setTimeout(() => navigate(dashboardPathForRole(user.role), { replace: true }), 1600);
     } catch (err) {
       setError(err.message ?? 'Đăng ký thất bại');
+      // Token đã bị backend dùng, lần gửi sau cần token mới
+      captchaRef.current?.reset();
     } finally {
       setSubmitting(false);
     }
@@ -118,6 +124,7 @@ export default function RegisterPage() {
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
           />
+          <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onLoadError={setError} />
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -126,7 +133,7 @@ export default function RegisterPage() {
           <button
             type="submit"
             className="ops-auth__submit"
-            disabled={submitting || done}
+            disabled={submitting || done || waitingCaptcha}
             aria-busy={submitting || undefined}
           >
             {done ? 'Đã sạc đầy · đang vào…' : submitting ? 'Đang đăng ký…' : 'Đăng ký'}

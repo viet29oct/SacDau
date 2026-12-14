@@ -46,7 +46,7 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 |---|---|
 | IoT | ESP32/Wokwi → MQTT (user/password + ACL theo trạm) → backend; mô phỏng fault, phát hiện offline bằng heartbeat |
 | Ngôn ngữ kịch bản | REST API (Express), WebSocket real-time, state machine booking/phiên sạc, job định kỳ (hết hạn cọc, no-show, watchdog) |
-| Web an toàn | JWT/RBAC/validate/rate-limit; case study SQL Injection (1 endpoint thử nghiệm cố ý lỗi, chứng minh bằng `sqlmap`, vá bằng tham số hoá); verify HMAC + so số tiền ở VNPay IPN; chống dò email qua thời gian phản hồi; chống IDOR theo `owner`; chống dò mã check-in; chống race condition bằng exclusion constraint; thu hồi quyền tức thì khi khoá tài khoản; WebSocket có xác thực |
+| Web an toàn | JWT/RBAC/validate/rate-limit; case study SQL Injection (1 endpoint thử nghiệm cố ý lỗi, chứng minh bằng `sqlmap`, vá bằng tham số hoá); verify HMAC + so số tiền ở VNPay IPN; chống dò email qua thời gian phản hồi; chống IDOR theo `owner`; chống dò mã check-in; chống race condition bằng exclusion constraint; thu hồi quyền tức thì khi khoá tài khoản; WebSocket có xác thực; captcha Cloudflare Turnstile ở đăng nhập/đăng ký |
 | GIS | Buffer vùng phục vụ + tìm khoảng trống phủ sóng; nearest neighbor; đếm điểm trong vùng phục vụ |
 
 Khi viết báo cáo, mỗi người lập 1 bảng "kỹ thuật đã làm → mục yêu cầu trong đề cương môn", trỏ đúng vào code/kết quả.
