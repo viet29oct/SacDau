@@ -15,7 +15,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 | Ngày giờ | chuỗi ISO 8601, luôn có timezone UTC (`Z`). Giờ phục vụ (6h–22h) tính theo giờ Việt Nam (UTC+7) |
 | Số | kiểu `number` thật trong JSON, không gửi dạng string |
 | Tiền | số nguyên VNĐ |
-| Auth header | `Authorization: Bearer <accessToken>` |
+| Xác thực | Trình duyệt: cookie HttpOnly do backend đặt (`sd_access`, `sd_refresh`), frontend gọi API với `credentials: 'include'`. Script/test/client không phải trình duyệt: `Authorization: Bearer <accessToken>`. Chi tiết ở mục 4 "Tài khoản" |
 | Response envelope | xem mục 2 — **mọi** endpoint REST phải trả đúng khung này (trừ 3 route VNPay ở mục 4) |
 
 ---
@@ -83,7 +83,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 |---|---|---|
 | `port:update` | `{ stationId, portId, status, powerKw, online, recordedAt }` | Mỗi khi backend nhận bản tin MQTT của cổng, hoặc watchdog đánh cổng offline. `stationId` là mã trạm, `portId` là `ports.id` |
 
-**Kênh có xác thực:** sau khi kết nối, client gửi `{ "type": "auth", "token": "<accessToken>" }`. Server trả `{ "event": "auth:ok", "payload": { "userId", "role" } }` hoặc đóng kết nối nếu token sai.
+**Kênh có xác thực:** trình duyệt mở `/ws` sẽ tự gửi cookie `sd_access`; backend xác thực ngay lúc handshake (chỉ khi `Origin` nằm trong `FRONTEND_URL`). Client không phải trình duyệt gửi `{ "type": "auth", "token": "<accessToken>" }` sau khi kết nối. Thành công thì server trả `{ "event": "auth:ok", "payload": { "userId", "role" } }`; token sai/hết hạn thì đóng kết nối mã `4401` (trình duyệt gọi `/auth/refresh` rồi kết nối lại).
 
 | Event | Payload | Ai nhận |
 |---|---|---|
@@ -260,9 +260,10 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 
 | Method | Path | Body | `data` trả về |
 |---|---|---|---|
-| POST | `/auth/register` | `{ name, email, password, captchaToken }` — luôn tạo `driver` (field `role` nếu gửi chỉ chấp nhận `"driver"`) | `{ user, accessToken, refreshToken }` |
-| POST | `/auth/login` | `{ email, password, captchaToken }` | `{ user, accessToken, refreshToken }` |
-| POST | `/auth/refresh` | `{ refreshToken }` | `{ accessToken }` |
+| POST | `/auth/register` | `{ name, email, password, captchaToken }` — luôn tạo `driver` (field `role` nếu gửi chỉ chấp nhận `"driver"`) | `{ user }` + đặt cookie |
+| POST | `/auth/login` | `{ email, password, captchaToken }` | `{ user }` + đặt cookie |
+| POST | `/auth/refresh` | — (đọc cookie `sd_refresh`) | `{ user }` + đặt lại cookie `sd_access`. Lỗi thì xoá cả 2 cookie |
+| POST | `/auth/logout` | — | `null`, xoá cả 2 cookie |
 | GET | `/users/me` | — | `User` |
 | GET | `/users` *(admin)* | — | `User[]` |
 | POST | `/users` *(admin)* | `{ name, email, password, role }` — `role` ∈ `driver`/`owner` | `User` |
@@ -272,6 +273,19 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 `captchaToken`: token Cloudflare Turnstile lấy từ widget trên trang, dùng được một lần (gửi lỗi thì lấy token mới). Backend chỉ đòi khi có `TURNSTILE_SECRET_KEY`; để trống thì field này bị bỏ qua. Riêng `NODE_ENV=production` mà để trống thì server không khởi động.
 
 Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend đọc lại `is_active` và `role` từ DB.
+
+Token không bao giờ nằm trong body response, JS của trang không đọc được:
+
+| Cookie | Chứa | Thuộc tính |
+|---|---|---|
+| `sd_access` | access token | `HttpOnly; SameSite=Strict; Path=/`, cookie phiên (token bên trong vẫn hết hạn sau 15 phút, khi đó server trả 401/4401 để frontend refresh) |
+| `sd_refresh` | refresh token | `HttpOnly; SameSite=Strict; Path=/auth`, chỉ gửi tới `/auth/*` |
+
+`Secure` bật khi `NODE_ENV=production` hoặc request đi qua HTTPS (sau nginx/cloudflared). Frontend và API phải cùng site (vd `example.vn` và `api.example.vn`, hoặc `localhost` khác cổng), không thì trình duyệt không gửi cookie `SameSite=Strict`.
+
+Chống CSRF: request `POST`/`PATCH`/`PUT`/`DELETE` có mang cookie xác thực mà header `Origin` không nằm trong `FRONTEND_URL` thì bị `403 FORBIDDEN`. Có cả header `Authorization` lẫn cookie thì backend dùng header.
+
+Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi bằng header `Authorization: Bearer`.
 
 ### Trạm & cổng — `/stations`, `/ports`
 

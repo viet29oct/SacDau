@@ -1,8 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { getTokens } from './client';
+import { onSessionRefresh, refreshSession } from './client';
 
 // Một kết nối WebSocket dùng chung cho cả app (docs/contracts.md mục 1b).
-// port:update ai cũng nhận; session:update và alert chỉ tới sau khi gửi auth bằng accessToken.
+// port:update ai cũng nhận; session:update và alert chỉ tới khi handshake mang cookie đăng nhập hợp lệ.
 const RECONNECT_MS = 3000;
 
 const wsUrl = () => `${import.meta.env.VITE_API_URL.replace(/^http/, 'ws')}/ws`;
@@ -10,9 +10,8 @@ const wsUrl = () => `${import.meta.env.VITE_API_URL.replace(/^http/, 'ws')}/ws`;
 const listeners = new Map();
 let socket = null;
 let reconnectTimer = null;
-let sentToken = null;
-// Token server đã từ chối (hết hạn). Không gửi lại token này, chờ client.js refresh ra token mới.
-let rejectedToken = null;
+// Đã refresh một lần sau 4401 mà vẫn bị từ chối thì thôi, không kết nối lại vòng vòng
+let authRetried = false;
 
 // 'connecting' | 'open' | 'closed'. Chỉ có kết nối khi đang có component nghe event,
 // nên trang chỉ dùng useSocketStatus() mà không subscribe gì sẽ luôn thấy 'closed'.
@@ -25,25 +24,13 @@ function setStatus(next) {
   for (const notify of statusListeners) notify();
 }
 
-function sendAuth() {
-  const { accessToken } = getTokens();
-  if (!accessToken || accessToken === sentToken || accessToken === rejectedToken) return;
-  if (socket?.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify({ type: 'auth', token: accessToken }));
-  sentToken = accessToken;
-}
-
 function connect() {
   if (socket || listeners.size === 0) return;
   const ws = new WebSocket(wsUrl());
   socket = ws;
-  sentToken = null;
   setStatus('connecting');
 
-  ws.onopen = () => {
-    setStatus('open');
-    sendAuth();
-  };
+  ws.onopen = () => setStatus('open');
   ws.onmessage = (e) => {
     let message;
     try {
@@ -51,24 +38,47 @@ function connect() {
     } catch {
       return;
     }
+    if (message.event === 'auth:ok') authRetried = false;
     for (const handler of listeners.get(message.event) ?? []) handler(message.payload);
   };
   ws.onclose = (e) => {
     // Kết nối cũ đóng muộn sau closeSocket() thì bỏ qua, không đè kết nối mới.
     if (socket !== ws) return;
-    if (e.code === 4401) rejectedToken = sentToken;
     socket = null;
     setStatus('closed');
-    if (listeners.size > 0) reconnectTimer = setTimeout(connect, RECONNECT_MS);
+    if (listeners.size === 0) return;
+    if (e.code !== 4401) {
+      reconnectTimer = setTimeout(connect, RECONNECT_MS);
+      return;
+    }
+    // 4401: cookie access hết hạn. Refresh được thì onSessionRefresh kết nối lại ngay; refresh hỏng thì
+    // server đã xoá cookie, lần kết nối sau là kênh công khai.
+    if (authRetried) return;
+    authRetried = true;
+    refreshSession()
+      .catch(() => {})
+      .finally(() => {
+        reconnectTimer = setTimeout(connect, RECONNECT_MS);
+      });
   };
 }
+
+// Gọi sau khi đăng nhập hoặc refresh: cookie đổi, phải handshake lại thì server mới biết là ai
+export function reconnectSocket() {
+  clearTimeout(reconnectTimer);
+  const old = socket;
+  socket = null;
+  old?.close();
+  connect();
+}
+
+onSessionRefresh(reconnectSocket);
 
 export function subscribe(event, handler) {
   if (!listeners.has(event)) listeners.set(event, new Set());
   listeners.get(event).add(handler);
   clearTimeout(reconnectTimer);
   connect();
-  sendAuth();
 
   return () => {
     const set = listeners.get(event);

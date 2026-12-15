@@ -3,13 +3,18 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const app = require('../src/app');
 const pool = require('../src/db');
-const { createAdmin, createUser, registerUser, resetDb } = require('./helpers');
+const { frontendOrigins } = require('../src/config/frontendOrigins');
+const { createAdmin, createUser, readSetCookies, registerUser, resetDb } = require('./helpers');
+
+const ORIGIN = frontendOrigins()[0];
+const refreshWith = (refreshToken) =>
+  request(app).post('/auth/refresh').set('Origin', ORIGIN).set('Cookie', `sd_refresh=${refreshToken}`);
 
 beforeEach(resetDb);
 afterAll(() => pool.end());
 
 describe('POST /auth/register', () => {
-  it('tạo user, trả token, không lộ password', async () => {
+  it('tạo user, đặt token vào cookie, không lộ password', async () => {
     const res = await request(app)
       .post('/auth/register')
       .send({ name: 'Tài xế A', email: 'A@Example.com ', password: 'matkhau123', role: 'driver' });
@@ -17,8 +22,10 @@ describe('POST /auth/register', () => {
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data.user).toEqual({ id: 1, name: 'Tài xế A', email: 'a@example.com', role: 'driver', isActive: true });
-    expect(res.body.data.accessToken).toEqual(expect.any(String));
-    expect(res.body.data.refreshToken).toEqual(expect.any(String));
+    expect(res.body.data).toEqual({ user: expect.any(Object) });
+    const cookies = readSetCookies(res);
+    expect(cookies.sd_access).toEqual(expect.any(String));
+    expect(cookies.sd_refresh).toEqual(expect.any(String));
     expect(JSON.stringify(res.body)).not.toMatch(/password/i);
 
     const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = 1');
@@ -92,11 +99,20 @@ describe('POST /auth/register', () => {
 describe('POST /auth/login', () => {
   beforeEach(() => registerUser());
 
-  it('đúng mật khẩu -> trả user + token', async () => {
+  it('đúng mật khẩu -> trả user, token chỉ nằm trong cookie HttpOnly SameSite=Strict', async () => {
     const res = await request(app).post('/auth/login').send({ email: 'a@example.com', password: 'matkhau123' });
     expect(res.status).toBe(200);
-    expect(res.body.data.user.email).toBe('a@example.com');
-    expect(res.body.data.accessToken).toEqual(expect.any(String));
+    expect(res.body.data).toEqual({ user: expect.objectContaining({ email: 'a@example.com' }) });
+    const [access] = res.headers['set-cookie'].filter((c) => c.startsWith('sd_access='));
+    const [refresh] = res.headers['set-cookie'].filter((c) => c.startsWith('sd_refresh='));
+    expect(access).toMatch(/; Path=\/;/);
+    expect(access).toMatch(/HttpOnly/);
+    expect(access).toMatch(/SameSite=Strict/);
+    expect(access).not.toMatch(/Expires=/);
+    expect(refresh).toMatch(/; Path=\/auth;/);
+    expect(refresh).toMatch(/Expires=/);
+    expect(refresh).toMatch(/HttpOnly/);
+    expect(refresh).toMatch(/SameSite=Strict/);
   });
 
   it('sai mật khẩu và sai email trả cùng 1 lỗi 401', async () => {
@@ -158,24 +174,32 @@ describe('Route cần token', () => {
 });
 
 describe('POST /auth/refresh', () => {
-  it('refresh token hợp lệ -> access token mới dùng được', async () => {
+  it('refresh token hợp lệ -> cookie access mới dùng được, body không có token', async () => {
     const { refreshToken } = await registerUser();
-    const res = await request(app).post('/auth/refresh').send({ refreshToken });
+    const res = await refreshWith(refreshToken);
     expect(res.status).toBe(200);
-    const me = await request(app).get('/users/me').set('Authorization', `Bearer ${res.body.data.accessToken}`);
+    expect(res.body.data).toEqual({ user: expect.objectContaining({ email: 'a@example.com' }) });
+    const { sd_access: accessToken } = readSetCookies(res);
+    const me = await request(app).get('/users/me').set('Cookie', `sd_access=${accessToken}`);
     expect(me.status).toBe(200);
   });
 
-  it('dùng access token để refresh -> 401', async () => {
-    const { accessToken } = await registerUser();
-    const res = await request(app).post('/auth/refresh').send({ refreshToken: accessToken });
+  it('không có cookie refresh -> 401', async () => {
+    const res = await request(app).post('/auth/refresh').send({ refreshToken: 'gui-trong-body-khong-con-duoc-nhan' });
     expect(res.status).toBe(401);
+  });
+
+  it('dùng access token để refresh -> 401 và xoá cookie', async () => {
+    const { accessToken } = await registerUser();
+    const res = await refreshWith(accessToken);
+    expect(res.status).toBe(401);
+    expect(readSetCookies(res)).toEqual({ sd_access: '', sd_refresh: '' });
   });
 
   it('user đã bị xoá -> 401', async () => {
     const { refreshToken } = await registerUser();
     await resetDb();
-    const res = await request(app).post('/auth/refresh').send({ refreshToken });
+    const res = await refreshWith(refreshToken);
     expect(res.status).toBe(401);
   });
 });
@@ -195,7 +219,7 @@ describe('Tài khoản bị khoá / đổi quyền có hiệu lực ngay', () =>
     await pool.query('UPDATE users SET is_active = false WHERE id = $1', [user.id]);
     const me = await request(app).get('/users/me').set('Authorization', `Bearer ${accessToken}`);
     expect(me.status).toBe(401);
-    const refreshed = await request(app).post('/auth/refresh').send({ refreshToken });
+    const refreshed = await refreshWith(refreshToken);
     expect(refreshed.status).toBe(401);
   });
 
@@ -204,5 +228,90 @@ describe('Tài khoản bị khoá / đổi quyền có hiệu lực ngay', () =>
     await pool.query("UPDATE users SET role = 'driver' WHERE id = $1", [admin.user.id]);
     const res = await request(app).get('/users').set('Authorization', `Bearer ${admin.accessToken}`);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('Xác thực bằng cookie HttpOnly', () => {
+  it('cookie sd_access thay được header Bearer', async () => {
+    const { accessToken } = await registerUser();
+    const res = await request(app).get('/users/me').set('Cookie', `sd_access=${accessToken}`);
+    expect(res.status).toBe(200);
+  });
+
+  it('có cả header lẫn cookie thì dùng header', async () => {
+    const { accessToken } = await registerUser();
+    const res = await request(app)
+      .get('/users/me')
+      .set('Cookie', `sd_access=${accessToken}`)
+      .set('Authorization', 'Bearer abc.def.ghi');
+    expect(res.status).toBe(401);
+  });
+
+  it('logout xoá cả 2 cookie, không cần access token còn hạn', async () => {
+    const res = await request(app).post('/auth/logout').set('Origin', ORIGIN).set('Cookie', 'sd_access=het-han');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toBeNull();
+    const cleared = res.headers['set-cookie'];
+    expect(cleared.find((c) => c.startsWith('sd_access=;'))).toMatch(/Path=\/;/);
+    expect(cleared.find((c) => c.startsWith('sd_refresh=;'))).toMatch(/Path=\/auth;/);
+  });
+
+  it('CORS cho phép gửi cookie từ frontend', async () => {
+    const res = await request(app).options('/users/me').set('Origin', ORIGIN).set('Access-Control-Request-Method', 'GET');
+    expect(res.headers['access-control-allow-origin']).toBe(ORIGIN);
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+  });
+});
+
+describe('Chống CSRF: request ghi có cookie phải đến từ frontend', () => {
+  it('Origin lạ -> 403, không làm gì', async () => {
+    const { user, accessToken } = await registerUser();
+    const res = await request(app)
+      .patch(`/users/${user.id}`)
+      .set('Origin', 'https://trang-la.example')
+      .set('Cookie', `sd_access=${accessToken}`)
+      .send({ name: 'Bị đổi tên' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('FORBIDDEN');
+    const { rows } = await pool.query('SELECT name FROM users WHERE id = $1', [user.id]);
+    expect(rows[0].name).toBe('Tài xế A');
+  });
+
+  it('thiếu Origin -> 403', async () => {
+    const { user, accessToken } = await registerUser();
+    const res = await request(app).patch(`/users/${user.id}`).set('Cookie', `sd_access=${accessToken}`).send({ name: 'X' });
+    expect(res.status).toBe(403);
+  });
+
+  it('Origin đúng -> qua', async () => {
+    const { user, accessToken } = await registerUser();
+    const res = await request(app)
+      .patch(`/users/${user.id}`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', `sd_access=${accessToken}`)
+      .send({ name: 'Tên mới' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.name).toBe('Tên mới');
+  });
+
+  it('refresh từ Origin lạ -> 403 (cookie refresh cũng được bảo vệ)', async () => {
+    const { refreshToken } = await registerUser();
+    const res = await request(app)
+      .post('/auth/refresh')
+      .set('Origin', 'https://trang-la.example')
+      .set('Cookie', `sd_refresh=${refreshToken}`);
+    expect(res.status).toBe(403);
+  });
+
+  it('GET có cookie từ Origin lạ vẫn qua (không đổi dữ liệu, CORS chặn đọc response)', async () => {
+    const { accessToken } = await registerUser();
+    const res = await request(app).get('/users/me').set('Origin', 'https://trang-la.example').set('Cookie', `sd_access=${accessToken}`);
+    expect(res.status).toBe(200);
+  });
+
+  it('header Bearer không mang cookie thì không bị kiểm Origin (script, test)', async () => {
+    const { user, accessToken } = await registerUser();
+    const res = await request(app).patch(`/users/${user.id}`).set('Authorization', `Bearer ${accessToken}`).send({ name: 'Script' });
+    expect(res.status).toBe(200);
   });
 });

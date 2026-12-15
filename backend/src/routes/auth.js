@@ -1,13 +1,14 @@
 const { Router } = require('express');
 const bcrypt = require('bcryptjs');
 const { query } = require('../db');
-const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/token');
+const { verifyRefreshToken } = require('../services/token');
+const { REFRESH_COOKIE, clearAuthCookies, readCookie, setAccessCookie, setAuthCookies } = require('../services/authCookies');
 const { emailTakenError, findUserByEmail, findUserById, isUniqueViolation, toUser } = require('../services/users');
 const { logAudit } = require('../services/audit');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { loginRateLimiter, registerRateLimiter } = require('../middleware/rateLimiter');
 const { verifyCaptcha } = require('../middleware/captcha');
-const { loginSchema, refreshSchema, registerSchema } = require('../validation/schemas');
+const { loginSchema, registerSchema } = require('../validation/schemas');
 const { validateBody } = require('../validation/validate');
 
 const router = Router();
@@ -17,11 +18,11 @@ const BCRYPT_ROUNDS = 10;
 // tránh dò email qua thời gian phản hồi
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing', BCRYPT_ROUNDS);
 
-const issueTokens = (user) => ({
-  user: toUser(user),
-  accessToken: signAccessToken(user.id, user.role),
-  refreshToken: signRefreshToken(user.id, user.role),
-});
+// Token chỉ đi trong cookie HttpOnly, body chỉ có user (docs/contracts.md mục 4)
+const signIn = (req, res, user, status = 200) => {
+  setAuthCookies(req, res, user);
+  ok(res, { user: toUser(user) }, status);
+};
 
 router.post(
   '/auth/register',
@@ -40,7 +41,7 @@ router.post(
         [name, email, passwordHash],
       );
       await logAudit(rows[0].id, 'auth.register', { email, role: 'driver' });
-      ok(res, issueTokens(rows[0]), 201);
+      signIn(req, res, rows[0], 201);
     } catch (err) {
       if (isUniqueViolation(err)) throw emailTakenError();
       throw err;
@@ -70,23 +71,36 @@ router.post(
       throw new AppError(403, 'ACCOUNT_DISABLED', 'Tài khoản đã bị khoá, liên hệ quản trị viên');
     }
     await logAudit(user.id, 'auth.login', { email: normalizedEmail, success: true });
-    ok(res, issueTokens(user));
+    signIn(req, res, user);
   }),
 );
 
 router.post(
   '/auth/refresh',
-  validateBody(refreshSchema),
   asyncHandler(async (req, res) => {
-    const { refreshToken } = req.body;
-    const payload = verifyRefreshToken(refreshToken);
-    // Lấy role mới nhất từ DB (role có thể đã đổi, user có thể đã bị xoá)
-    const user = await findUserById(Number(payload.sub));
-    if (!user || !user.is_active) {
-      throw new AppError(401, 'UNAUTHORIZED', 'Tài khoản không còn tồn tại hoặc đã bị khoá');
+    try {
+      const refreshToken = readCookie(req, REFRESH_COOKIE);
+      if (!refreshToken) throw new AppError(401, 'UNAUTHORIZED', 'Chưa đăng nhập');
+      const payload = verifyRefreshToken(refreshToken);
+      // Lấy role mới nhất từ DB (role có thể đã đổi, user có thể đã bị xoá)
+      const user = await findUserById(Number(payload.sub));
+      if (!user || !user.is_active) {
+        throw new AppError(401, 'UNAUTHORIZED', 'Tài khoản không còn tồn tại hoặc đã bị khoá');
+      }
+      setAccessCookie(req, res, user);
+      ok(res, { user: toUser(user) });
+    } catch (err) {
+      // Refresh hỏng thì xoá luôn cookie, lần sau trình duyệt không gửi lại token chết
+      clearAuthCookies(req, res);
+      throw err;
     }
-    ok(res, { accessToken: signAccessToken(user.id, user.role) });
   }),
 );
+
+// Không cần access token còn hạn: hết hạn rồi vẫn phải xoá được cookie
+router.post('/auth/logout', (req, res) => {
+  clearAuthCookies(req, res);
+  ok(res, null);
+});
 
 module.exports = router;
