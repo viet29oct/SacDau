@@ -275,7 +275,7 @@ export default function ChatAssistant() {
           onKeyDown={(e) => e.key === 'Escape' && close()}
         >
           <header className="assistant__head">
-            <img className="assistant__avatar keep-motion" src={mascotSrc(mood)} width="56" height="56" alt="" />
+            <img className="assistant__avatar" src={mascotSrc(mood)} width="64" height="64" alt="" />
             <div className="assistant__who">
               <h2 className="assistant__title">Trợ lý SạcĐâu</h2>
               <p className="assistant__scope">{offHours ? 'Ngoài giờ 6h–22h, mình vẫn trả lời được' : 'Hỏi về trạm, đặt chỗ, cọc, giá sạc'}</p>
