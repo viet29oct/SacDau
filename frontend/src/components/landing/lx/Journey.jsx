@@ -42,6 +42,8 @@ export default function Journey() {
           <p>Từ lúc tìm trạm tới lúc trả tiền, bạn chỉ cần một tài khoản SạcĐâu.</p>
         </div>
 
+        <div className="lx-bento-wrap">
+        <img className="lx-mascot lx-mascot--steps" src="/images/mascot/landing/steps.webp" width="300" height="495" alt="" loading="lazy" decoding="async" />
         <div className="lx-bento">
           <article className="lx-card lx-card--a lx-reveal" style={{ '--k': 0 }}>
             <Step n={1} label="Tìm trạm" />
@@ -102,6 +104,7 @@ export default function Journey() {
             <h3>Trả phần còn lại qua VNPay</h3>
             <p className="lx-card__text">Tiền điện tính theo kWh, trừ đi tiền cọc đã trả.</p>
           </article>
+        </div>
         </div>
       </div>
     </section>

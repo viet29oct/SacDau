@@ -481,3 +481,6 @@
 
 /* Dòng nhắc phí đỗ quá giờ khi đang sạc (cảnh báo chỉ tới khi trang mở) */
 .dv-hero__heads-up { margin: 10px 0 0; padding: 10px 14px; border-radius: 14px; background: #FFF6E5; color: #7A4A00; font-size: 0.875rem; line-height: 1.5; }
+
+/* Trợ lý trên trang chủ tài xế: màn hẹp đẩy lên trên thanh demo để không chồng nhau */
+@media (max-width: 64rem) { .dv:has(.dv-demo) .assistant { bottom: calc(var(--space-sm) + 58px); } }
