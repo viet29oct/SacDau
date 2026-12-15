@@ -8,31 +8,30 @@ export class ApiError extends Error {
   }
 }
 
-export function getTokens() {
-  return {
-    accessToken: localStorage.getItem('accessToken'),
-    refreshToken: localStorage.getItem('refreshToken'),
-  };
-}
-
-export function setTokens({ accessToken, refreshToken }) {
-  if (accessToken) localStorage.setItem('accessToken', accessToken);
-  if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
-}
-
-export function clearTokens() {
+// Token nằm trong cookie HttpOnly do backend đặt, JS không đọc được (docs/contracts.md mục 4).
+// Bản cũ lưu token ở localStorage: xoá đi trên máy đã từng đăng nhập.
+try {
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
+} catch {
+  // storage bị chặn thì cũng không còn gì để xoá
+}
+
+// socket.js nghe để kết nối lại WebSocket, handshake mới mang cookie mới
+const sessionListeners = new Set();
+
+export function onSessionRefresh(listener) {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
 }
 
 async function rawRequest(path, options) {
-  const { accessToken } = getTokens();
   const headers = { 'Content-Type': 'application/json', ...options.headers };
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
   let res;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...options, headers });
+    // API ở domain khác (api.*): phải include thì trình duyệt mới gửi và nhận cookie
+    res = await fetch(`${API_URL}${path}`, { ...options, headers, credentials: 'include' });
   } catch {
     // fetch chỉ ném lỗi khi không tới được server (server tắt, mất mạng, bị chặn CORS)
     throw new ApiError('NETWORK_ERROR', 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại sau ít phút.');
@@ -45,22 +44,21 @@ async function rawRequest(path, options) {
   return { ok: res.ok, body };
 }
 
-async function refreshAccessToken() {
-  const { refreshToken } = getTokens();
-  if (!refreshToken) throw new ApiError('UNAUTHORIZED', 'Chưa đăng nhập');
+// Nhiều request cùng gặp 401 (vd trang gọi 3 API một lúc) thì chỉ refresh một lần
+let refreshing = null;
 
-  const { ok, body } = await rawRequest('/auth/refresh', {
-    method: 'POST',
-    body: JSON.stringify({ refreshToken }),
-  });
-
-  if (!ok || !body.success) {
-    clearTokens();
-    throw new ApiError(body?.error?.code ?? 'UNAUTHORIZED', body?.error?.message ?? 'Refresh token hết hạn');
-  }
-
-  setTokens({ accessToken: body.data.accessToken });
-  return body.data.accessToken;
+export function refreshSession() {
+  refreshing ??= rawRequest('/auth/refresh', { method: 'POST' })
+    .then(({ ok, body }) => {
+      if (!ok || !body.success) {
+        throw new ApiError(body?.error?.code ?? 'UNAUTHORIZED', body?.error?.message ?? 'Phiên đăng nhập đã hết hạn');
+      }
+      for (const listener of sessionListeners) listener();
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
 }
 
 export async function apiRequest(path, options = {}, { retry = true } = {}) {
@@ -68,12 +66,12 @@ export async function apiRequest(path, options = {}, { retry = true } = {}) {
 
   if (ok && body.success) return body.data;
 
-  if (body?.error?.code === 'UNAUTHORIZED' && retry && getTokens().refreshToken) {
-    await refreshAccessToken();
+  // /auth/* trả 401 nghĩa là sai mật khẩu hoặc refresh hỏng, refresh nữa cũng vô ích
+  if (body?.error?.code === 'UNAUTHORIZED' && retry && !path.startsWith('/auth/')) {
+    await refreshSession();
     return apiRequest(path, options, { retry: false });
   }
 
-  if (body?.error?.code === 'UNAUTHORIZED') clearTokens();
   throw new ApiError(body?.error?.code ?? 'INTERNAL_ERROR', body?.error?.message ?? 'Có lỗi xảy ra', body?.error?.details);
 }
 

@@ -1,18 +1,21 @@
 const { query } = require('../db');
 const { verifyAccessToken } = require('../services/token');
+const { ACCESS_COOKIE, readCookie } = require('../services/authCookies');
 const { AppError } = require('../utils/http');
 
 // Xác thực token rồi đọc lại is_active + role từ DB mỗi request: admin khoá tài khoản hoặc đổi
 // quyền thì có hiệu lực ngay, không phải chờ access token (15 phút) hết hạn.
+// Trình duyệt gửi token bằng cookie, script/test gửi header Bearer. Có cả hai thì dùng header.
 const authMiddleware = (req, _res, next) => {
   const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) {
+  const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : readCookie(req, ACCESS_COOKIE);
+  if (!token) {
     next(new AppError(401, 'UNAUTHORIZED', 'Thiếu access token'));
     return;
   }
   let payload;
   try {
-    payload = verifyAccessToken(header.slice('Bearer '.length).trim());
+    payload = verifyAccessToken(token);
   } catch (err) {
     next(err);
     return;

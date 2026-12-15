@@ -45,8 +45,19 @@ const registerUser = async ({ role = 'driver', ...overrides } = {}) => {
   const body = { name: 'Tài xế A', email: 'a@example.com', password: 'matkhau123', ...overrides };
   if (role !== 'driver') return createUser({ ...body, role });
   const res = await request(app).post('/auth/register').send(body);
-  return res.body.data;
+  const cookies = readSetCookies(res);
+  return { user: res.body.data.user, accessToken: cookies.sd_access, refreshToken: cookies.sd_refresh };
 };
+
+// Token chỉ trả qua Set-Cookie -> { tên: giá trị }
+const readSetCookies = (res) =>
+  Object.fromEntries(
+    (res.headers['set-cookie'] ?? []).map((line) => {
+      const [pair] = line.split(';');
+      const eq = pair.indexOf('=');
+      return [pair.slice(0, eq), decodeURIComponent(pair.slice(eq + 1))];
+    }),
+  );
 
 const createAdmin = () =>
   createUser({ name: 'Admin', email: 'admin@example.com', password: 'adminpass123', role: 'admin' });
@@ -173,6 +184,7 @@ module.exports = {
   resetDb,
   createUser,
   registerUser,
+  readSetCookies,
   createAdmin,
   createOwner,
   createStationWithPort,

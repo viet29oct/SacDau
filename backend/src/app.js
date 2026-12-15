@@ -17,6 +17,7 @@ const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { logger } = require('./logger');
 const { frontendOrigins } = require('./config/frontendOrigins');
 const { trustProxySetting } = require('./config/trustProxy');
+const { requireTrustedOrigin } = require('./middleware/originCheck');
 
 const app = express();
 
@@ -26,8 +27,10 @@ const trustProxy = trustProxySetting();
 if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
 
 app.use(helmet());
-app.use(cors({ origin: frontendOrigins() }));
+// credentials: trình duyệt chỉ gửi cookie đăng nhập sang api.* khi server cho phép
+app.use(cors({ origin: frontendOrigins(), credentials: true }));
 app.use(express.json());
+app.use(requireTrustedOrigin);
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
 
 app.use(healthRouter);

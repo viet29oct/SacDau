@@ -2,10 +2,12 @@ const { WebSocketServer } = require('ws');
 const { query } = require('../db');
 const { logger } = require('../logger');
 const { verifyAccessToken } = require('./token');
+const { ACCESS_COOKIE, readCookie } = require('./authCookies');
+const { isTrustedOrigin } = require('../middleware/originCheck');
 
 // Kênh công khai: chỉ port:update (trạng thái thiết bị, không có dữ liệu người dùng).
-// Kênh có xác thực: client gửi {type:'auth', token} -> nhận session:update/alert của riêng mình
-// (tài xế của phiên, quản lý trạm, admin). Xem docs/contracts.md mục 1b.
+// Kênh có xác thực -> nhận session:update/alert của riêng mình (tài xế của phiên, quản lý trạm, admin).
+// Trình duyệt xác thực bằng cookie lúc handshake, script/test gửi {type:'auth', token}. Xem docs/contracts.md mục 1b.
 let wss;
 
 const send = (socket, event, payload) => {
@@ -27,8 +29,12 @@ const authenticate = async (socket, token) => {
 
 const attachWebSocketServer = (httpServer) => {
   wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 4096 });
-  wss.on('connection', (socket) => {
+  wss.on('connection', (socket, req) => {
     socket.user = null;
+    // Kiểm Origin để trang lạ không mở được socket bằng cookie của người dùng (cross-site WebSocket hijacking).
+    // Origin lạ vẫn kết nối được kênh công khai, chỉ không được xác thực.
+    const cookieToken = readCookie(req, ACCESS_COOKIE);
+    if (cookieToken && isTrustedOrigin(req.headers.origin)) authenticate(socket, cookieToken);
     socket.on('message', (raw) => {
       let message;
       try {

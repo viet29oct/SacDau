@@ -4,6 +4,7 @@ const app = require('../src/app');
 const pool = require('../src/db');
 const { attachWebSocketServer } = require('../src/services/websocket');
 const engine = require('../src/services/sessionEngine');
+const { frontendOrigins } = require('../src/config/frontendOrigins');
 const { createAdmin, createStationWithPort, insertBooking, registerUser, resetDb } = require('./helpers');
 
 // Chạy server HTTP + WebSocket thật trên cổng ngẫu nhiên: kiểm tra session:update chỉ tới đúng người
@@ -118,4 +119,37 @@ it('token sai -> server đóng kết nối (4401)', async () => {
   const closed = new Promise((resolve) => socket.once('close', (code) => resolve(code)));
   socket.send(JSON.stringify({ type: 'auth', token: 'token-rac' }));
   expect(await closed).toBe(4401);
+});
+
+describe('trình duyệt xác thực bằng cookie lúc handshake', () => {
+  // Mở socket kèm header như trình duyệt gửi, không gửi message auth
+  const openWithCookie = (cookie, origin) => {
+    const socket = new WebSocket(url, { headers: { Cookie: cookie, Origin: origin } });
+    sockets.push(socket);
+    const messages = [];
+    socket.on('message', (raw) => messages.push(JSON.parse(raw.toString())));
+    return { socket, messages };
+  };
+
+  it('cookie hợp lệ từ frontend -> auth:ok, không cần gửi token', async () => {
+    const driver = await registerUser();
+    const client = openWithCookie(`sd_access=${driver.accessToken}`, frontendOrigins()[0]);
+    await waitFor(() => events(client, 'auth:ok').length);
+    expect(events(client, 'auth:ok')[0].payload).toEqual({ userId: driver.user.id, role: 'driver' });
+  });
+
+  it('cookie hợp lệ nhưng Origin lạ -> chỉ là kết nối công khai (chống cross-site WebSocket hijacking)', async () => {
+    const driver = await registerUser();
+    const client = openWithCookie(`sd_access=${driver.accessToken}`, 'https://trang-la.example');
+    await new Promise((resolve) => client.socket.once('open', resolve));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(events(client, 'auth:ok')).toHaveLength(0);
+    expect(client.socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('cookie hết hạn -> đóng 4401 để trình duyệt refresh rồi kết nối lại', async () => {
+    const client = openWithCookie('sd_access=token-rac', frontendOrigins()[0]);
+    const code = await new Promise((resolve) => client.socket.once('close', resolve));
+    expect(code).toBe(4401);
+  });
 });

@@ -44,7 +44,14 @@ const call = async (method, urlPath, body, token) => {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+};
+
+// /auth/* chỉ trả token trong cookie HttpOnly: đọc lại từ Set-Cookie rồi gửi bằng header Bearer như trước
+const signIn = async (urlPath, body) => {
+  const res = await call('POST', urlPath, body);
+  const cookie = res.headers.getSetCookie().find((c) => c.startsWith('sd_access='));
+  return { ...res.body.data, accessToken: cookie?.split(';')[0].slice('sd_access='.length) };
 };
 
 // Ký giống services/vnpay.js để giả lập IPN (không cần trả tiền thật trên sandbox)
@@ -106,11 +113,11 @@ const main = async () => {
   if (existing[0]) throw new Error('DB dev đã có trạm mã ST01 — xoá/đổi mã trạm đó trước khi chạy demo');
 
   execFileSync('node', [path.join(__dirname, 'create-admin.js'), 'E2E Admin', `e2e-admin${EMAIL_DOMAIN}`, 'matkhau123']);
-  const admin = (await call('POST', '/auth/login', { email: `e2e-admin${EMAIL_DOMAIN}`, password: 'matkhau123' })).body.data;
+  const admin = await signIn('/auth/login', { email: `e2e-admin${EMAIL_DOMAIN}`, password: 'matkhau123' });
 
   log('1. Tự đăng ký role owner (phải 400)', (await call('POST', '/auth/register', { name: 'X', email: `e2e-x${EMAIL_DOMAIN}`, password: 'matkhau123', role: 'owner' })).status);
   log('2. Admin tạo owner (phải 201)', (await call('POST', '/users', { name: 'Quản lý E2E', email: `e2e-owner${EMAIL_DOMAIN}`, password: 'matkhau123', role: 'owner' }, admin.accessToken)).status);
-  const owner = (await call('POST', '/auth/login', { email: `e2e-owner${EMAIL_DOMAIN}`, password: 'matkhau123' })).body.data;
+  const owner = await signIn('/auth/login', { email: `e2e-owner${EMAIL_DOMAIN}`, password: 'matkhau123' });
 
   const created = await call('POST', '/stations', { name: 'Trạm E2E', code: 'ST01', lat: 21.0368, lng: 105.7829, portsCount: 2 }, admin.accessToken);
   if (created.status !== 201) throw new Error(`Tạo trạm thất bại: ${JSON.stringify(created.body)}`);
@@ -122,7 +129,7 @@ const main = async () => {
     await sleep(1000);
     log('3. Cổng online sau heartbeat MQTT', (await call('GET', `/stations/${station.id}`)).body.data.ports.map((p) => p.online));
 
-    const driver = (await call('POST', '/auth/register', { name: 'Tài xế E2E', email: `e2e-driver${EMAIL_DOMAIN}`, password: 'matkhau123' })).body.data;
+    const driver = await signIn('/auth/register', { name: 'Tài xế E2E', email: `e2e-driver${EMAIL_DOMAIN}`, password: 'matkhau123' });
     const start = new Date(Date.now() + 60 * 1000);
     const booked = await call('POST', '/bookings', { portId: station.ports[0].id, startTime: start.toISOString(), endTime: new Date(start.getTime() + 30 * 60 * 1000).toISOString() }, driver.accessToken);
     if (booked.status !== 201) throw new Error(`Đặt chỗ thất bại: ${JSON.stringify(booked.body)}`);

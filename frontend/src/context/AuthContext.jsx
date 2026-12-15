@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, clearTokens, getTokens, setTokens } from '../api/client';
-import { closeSocket } from '../api/socket';
+import { api } from '../api/client';
+import { closeSocket, reconnectSocket } from '../api/socket';
 import { STORAGE_KEY as ASSISTANT_STORAGE_KEY } from '../components/assistant/assistantBrain';
 
 const AuthContext = createContext(null);
@@ -9,39 +9,33 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  // Cookie HttpOnly nên JS không biết có đang đăng nhập không: cứ hỏi server, 401 (sau khi thử refresh) là chưa
   useEffect(() => {
-    const { accessToken } = getTokens();
-    if (!accessToken) {
-      setLoading(false);
-      return;
-    }
     api
       .get('/users/me')
       .then(setUser)
-      .catch(() => {
-        clearTokens();
-        setUser(null);
-      })
+      .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (email, password, captchaToken) => {
     const data = await api.post('/auth/login', { email, password, captchaToken });
-    setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+    reconnectSocket();
     setUser(data.user);
     return data.user;
   }, []);
 
   const register = useCallback(async ({ name, email, password, role, captchaToken }) => {
     const data = await api.post('/auth/register', { name, email, password, role, captchaToken });
-    setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+    reconnectSocket();
     setUser(data.user);
     return data.user;
   }, []);
 
   const logout = useCallback(() => {
     closeSocket();
-    clearTokens();
+    // Chỉ server xoá được cookie HttpOnly. Không chờ để nút đăng xuất phản hồi ngay
+    api.post('/auth/logout').catch(() => {});
     try {
       sessionStorage.removeItem(ASSISTANT_STORAGE_KEY);
     } catch {

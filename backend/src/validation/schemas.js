@@ -46,10 +46,6 @@ const loginSchema = z.object({
   password: z.string({ error: () => 'Cần email và password' }),
 });
 
-const refreshSchema = z.object({
-  refreshToken: z.string({ error: () => 'Cần refreshToken' }),
-});
-
 const updateUserSchema = z
   .object({
     name: nameField.optional(),
@@ -154,7 +150,6 @@ module.exports = {
   createUserSchema,
   userStatusSchema,
   loginSchema,
-  refreshSchema,
   updateUserSchema,
   createStationSchema,
   updateStationSchema,
