@@ -24,6 +24,9 @@ function Get-KeepAlive {
     Where-Object { $_.CommandLine -match 'sleep infinity' }
 }
 function Get-Code([string]$url) { (curl.exe -s -o NUL -m 15 -w '%{http_code}' $url) }
+# curl tra ve nhieu dong (vd trang loi 502 HTML cua nginx khi backend tat) thi PowerShell cho ra mang,
+# -match tren mang tra ve mang chu khong phai bool -> Say loi va muc do bi bo qua. Gop thanh 1 chuoi.
+function Get-Body([string]$url) { (curl.exe -s -m 15 $url) -join "`n" }
 
 if (-not $CheckOnly) {
   Write-Host "== Bat stack demo" -ForegroundColor Cyan
@@ -72,7 +75,7 @@ if ($dockerOk) {
 }
 
 # Backend
-$health = curl.exe -s -m 10 http://localhost:3000/health
+$health = Get-Body 'http://localhost:3000/health'
 Say ($health -match '"db":"connected"') "Backend localhost:3000/health"
 
 # Ubuntu WSL
@@ -84,7 +87,7 @@ Say ($svc -eq 'active,active') "nginx, cloudflared trong Ubuntu ($svc)"
 Say ((Get-Code "https://$Domain") -eq '200') "https://$Domain -> 200"
 Say ((Get-Code "http://$Domain") -eq '301') "http://$Domain -> 301 sang https"
 Say ((Get-Code "https://www.$Domain") -eq '301') "https://www.$Domain -> 301"
-$apiHealth = curl.exe -s -m 15 "https://api.$Domain/health"
+$apiHealth = Get-Body "https://api.$Domain/health"
 Say ($apiHealth -match '"success":true') "https://api.$Domain/health"
 
 Write-Host ''
