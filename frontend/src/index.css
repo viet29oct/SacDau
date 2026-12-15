@@ -556,3 +556,26 @@ h1 { line-height: 1.12; }
 /* UI_fix 11/12: header căn giữa theo cửa sổ, không theo vùng trừ thanh cuộn, để logo/menu đứng yên khi chuyển
    giữa trang dài (có thanh cuộn) và trang bản đồ (không có). 100% ở đây là bề rộng .app-nav, 100vw gồm cả thanh cuộn. */
 .app-nav__bar { position: relative; left: calc((100vw - 100%) / 2); }
+
+/* Trợ lý: mascot pin (11/12). Icon SVG thay chấm xanh ở nút; đầu khung chat có mascot đổi tư thế theo tình huống. */
+.assistant .assistant__toggle::before { content: none; }
+.assistant__icon { flex: none; margin-left: -2px; }
+.assistant__head { align-items: center; gap: 12px; padding: 12px 14px 12px 12px; }
+.assistant__who { flex: 1; min-width: 0; }
+.assistant__avatar {
+  flex: none; width: 56px; height: 56px; margin: -4px 0 -6px; object-fit: contain;
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.25));
+  animation: assistant-pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+@keyframes assistant-pop { from { transform: scale(0.7) translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+.assistant__msg--wait { display: inline-flex; align-items: center; gap: 8px; }
+.assistant__wait-art { flex: none; width: 28px; height: 28px; margin: -4px 0; }
+.assistant__dots { display: inline-flex; gap: 3px; }
+.assistant__dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--color-accent); animation: assistant-dot 1s ease-in-out infinite; }
+.assistant__dots i:nth-child(2) { animation-delay: 0.15s; }
+.assistant__dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes assistant-dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+.assistant__msg--error { border-style: dashed; color: var(--color-ink-2); }
+.assistant__avatar { width: 64px; height: 64px; margin: -8px -2px -10px -4px; }
+/* Đổi tư thế mascot không cần hiệu ứng phóng to (theo Phi) */
+.assistant__avatar { animation: none; }

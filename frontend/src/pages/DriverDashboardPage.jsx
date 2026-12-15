@@ -5,6 +5,7 @@ import { rememberPayment } from '../utils/lastPayment';
 import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import DemoBar from '../components/dev/DemoBar';
+import ChatAssistant from '../components/assistant/ChatAssistant';
 import { SleepFigureArt, SleepMoon } from '../components/driver/SleepArt';
 import '../styles/driver.css';
 
@@ -669,6 +670,7 @@ export default function DriverDashboardPage() {
         {/* Chừa chỗ cho phần hiển thị toàn bộ lịch sử (làm sau) */}
         <div className="dv-hist-slot" aria-hidden="true" />
       </div>
+      <ChatAssistant />
       <DemoBar onChange={() => { setConfirmCancel(false); load().catch(() => {}); }} />
     </div>
   );

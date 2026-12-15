@@ -60,7 +60,7 @@ export function normalize(text) {
 }
 
 export const OUT_OF_SCOPE =
-  'Xin lỗi, câu này không thuộc phạm vi của SacDau nên mình không trả lời được. Mình chỉ hỗ trợ về trạm sạc trên trang này: trạm và cổng còn trống, đặt chỗ, trả cọc, huỷ, check-in, giá sạc và phí chiếm chỗ.';
+  'Xin lỗi, câu này không thuộc phạm vi của SạcĐâu nên mình không trả lời được. Mình chỉ hỗ trợ về trạm sạc trên trang này: trạm và cổng còn trống, đặt chỗ, trả cọc, huỷ, check-in, giá sạc và phí chiếm chỗ.';
 
 export const HELP =
   'Mình có thể giúp bạn:\n• Xem trạm nào còn cổng trống\n• Xem đặt chỗ và mã check-in của bạn\n• Cách đặt chỗ, trả cọc, huỷ, check-in\n• Giá sạc, phí chiếm chỗ, giờ hoạt động';
@@ -188,7 +188,7 @@ const INTENTS = [
     strong: ['xin chao', 'chao ban', 'ban la ai', 'lam duoc gi', 'tro ly'],
     weak: [],
     social: ['chao', 'hello', 'hi', 'alo', 'giup', 'giup voi', 'tro giup', 'huong dan', 'help'],
-    answer: () => `Chào bạn, mình là trợ lý SacDau.\n${HELP}`,
+    answer: () => `Chào bạn, mình là trợ lý SạcĐâu.\n${HELP}`,
   },
   {
     id: 'thanks',

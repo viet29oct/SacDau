@@ -15,6 +15,9 @@ export default function Footer() {
         <span className="lx-foot__cells" aria-hidden="true">
           {[0, 1, 2, 3, 4].map((i) => <i key={i} style={{ '--i': i }} />)}
         </span>
+        <span className="lx-foot__peek" aria-hidden="true">
+          <img className="lx-mascot lx-mascot--foot" src="/images/mascot/landing/footer.webp" width="560" height="583" alt="" loading="lazy" decoding="async" />
+        </span>
         <div className="lx-foot__cta">
           <h2>Biết trạm còn trống trước khi lăn bánh.</h2>
           <div className="lx-foot__actions">
