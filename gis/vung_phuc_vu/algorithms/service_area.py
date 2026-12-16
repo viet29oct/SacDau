@@ -2,11 +2,13 @@
 
 Mọi phép đo (buffer, diện tích) làm trên hệ toạ độ phẳng WORK_CRS, mặc định
 EPSG:32648 (WGS 84 / UTM 48N), trùng hệ của bộ dữ liệu Bắc Ninh. Lớp đầu vào ở
-hệ khác (vd trạm sạc SacDau lưu EPSG:4326) được reproject trước khi đo.
+hệ khác (vd trạm sạc OSM lưu EPSG:4326) được reproject trước khi đo.
 
 Các bước đều gọi thuật toán native của QGIS (is_child_algorithm=True) thay vì
 duyệt từng đối tượng bằng Python, để chạy được trên lớp lớn.
 """
+
+from pathlib import Path
 
 import processing
 from qgis.core import (
@@ -14,6 +16,7 @@ from qgis.core import (
     QgsProcessing,
     QgsProcessingAlgorithm,
     QgsProcessingException,
+    QgsProcessingLayerPostProcessorInterface,
     QgsProcessingMultiStepFeedback,
     QgsProcessingOutputNumber,
     QgsProcessingParameterCrs,
@@ -30,6 +33,38 @@ TEMP = QgsProcessing.TEMPORARY_OUTPUT
 # Mã PREDICATE của native:extractbylocation
 INTERSECTS = 0
 DISJOINT = 2
+
+STYLE_DIR = Path(__file__).parent.parent / 'styles'
+
+
+class ApplyStyle(QgsProcessingLayerPostProcessorInterface):
+    # QGIS chỉ giữ con trỏ C++ tới post-processor. Không giữ tham chiếu Python thì nó bị
+    # thu hồi trước khi lớp được nạp. Mỗi lần chạy thêm 4 object nhỏ, chấp nhận được.
+    _alive = []
+
+    def __init__(self, qml):
+        super().__init__()
+        self.qml = qml
+        ApplyStyle._alive.append(self)
+
+    def postProcessLayer(self, layer, context, feedback):
+        _, ok = layer.loadNamedStyle(str(self.qml))
+        if not ok:
+            feedback.reportError(f'Không nạp được style {self.qml.name}')
+        layer.triggerRepaint()
+
+
+def style_on_load(context, layer_id, name, style, sort_key, group):
+    # Lớp lưu ra file mà bỏ tick "Open output file" thì không được nạp, không có gì để tô
+    if not context.willLoadLayerOnCompletion(layer_id):
+        return
+    details = context.layerToLoadOnCompletionDetails(layer_id)
+    # Lớp do thuật toán con tạo nên mặc định mang tên "Calculated", "Extracted (location)".
+    # Lớp lưu ra file vẫn lấy tên file người dùng chọn.
+    details.name = name
+    details.setPostProcessor(ApplyStyle(STYLE_DIR / f'{style}.qml'))
+    details.groupName = group
+    details.layerSortKey = sort_key  # lớn hơn nằm trên: điểm KH đè lên vùng
 
 
 class ServiceAreaAlgorithm(QgsProcessingAlgorithm):
@@ -220,6 +255,16 @@ class ServiceAreaAlgorithm(QgsProcessingAlgorithm):
             results[self.GAP_AREA_KM2] = round(sum(f['dt_km2'] or 0 for f in gap_layer.getFeatures()), 3)
         elif parameters.get(self.OUTPUT_GAPS):
             feedback.pushInfo('Không chọn khu vực nghiên cứu nên bỏ qua vùng trống.')
+
+        # Tên nhóm khác nhau theo lần chạy để kết quả 2 lần chạy không trộn vào một nhóm
+        group = f'Vùng phục vụ {radius:g} m - {unit_count} đơn vị'
+        for key, style, sort_key in ((self.OUTPUT_SERVED, 'kh_duoc_phuc_vu', 4),
+                                     (self.OUTPUT_UNSERVED, 'kh_chua_phuc_vu', 3),
+                                     (self.OUTPUT_AREAS, 'vung_phuc_vu', 2),
+                                     (self.OUTPUT_GAPS, 'vung_trong', 1)):
+            if results.get(key):
+                style_on_load(context, results[key], self.parameterDefinition(key).description(),
+                              style, sort_key, group)
 
         feedback.pushInfo(
             f'{unit_count} đơn vị, bán kính {radius:g} m: {served_count}/{total} khách hàng '

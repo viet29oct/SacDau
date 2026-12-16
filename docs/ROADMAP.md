@@ -74,7 +74,7 @@ Còn lại:
 Môn HTTTKG (D18CNPM1) chấm **một plugin QGIS** theo một trong 40 chủ đề của giáo viên, chạy trên **bộ dữ liệu Bắc Ninh của môn**. Plugin, hướng dẫn và báo cáo chiếm 40% điểm thi, slide và trình bày chiếm 60%. Nhóm 6 có 6 người, gồm 3 người SacDau và 3 bạn chỉ làm trong `gis/`. Nhóm chọn **chủ đề 35**: Processing Plugin xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện. Trạm sạc SacDau là phần mở rộng. Ai làm việc nào: [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md), tên và số issue ghi cuối mỗi việc bên dưới, lịch hạn tới ngày thi và đoạn demo của từng người cũng ở file đó. Dữ liệu, cách cài và chạy plugin: [`gis/README.md`](../gis/README.md).
 
 Thi ngày **28/12/2026**. Hiện trạng (14/12):
-- Khung plugin `gis/sacdau_service_area/` chạy được, đã thử trên dữ liệu của môn: 12 đơn vị điện lực, bán kính 3 km, phục vụ 221/665 làng; 46 trạm sạc phục vụ 420/665 làng.
+- Khung plugin `gis/vung_phuc_vu/` chạy được, đã thử trên dữ liệu của môn: 12 đơn vị điện lực, bán kính 3 km, phục vụ 221/665 làng; 46 trạm sạc phục vụ 420/665 làng.
 - 46 trạm sạc OSM nằm ở `gis/data/stations_osm.geojson`.
 - API `GET /stations?near=` (PostGIS) đã có.
 - Bản đồ web trên trang Tìm trạm đã có, kèm lớp vùng trống (`frontend/public/vung_trong.geojson`) chỉ admin thấy.
@@ -88,8 +88,8 @@ Thi ngày **28/12/2026**. Hiện trạng (14/12):
 - [x] Trạm sạc: 46 điểm `amenity=charging_station` từ OSM trong vùng nghiên cứu, mã `BN001`…`BN046` (truy vấn 2026-11-23)
 - [ ] Nạp 46 trạm vào DB SacDau qua `POST /stations` (admin), lấy `code` từ file, số cổng gán mặc định vì OSM không có — Việt (#22)
 
-**G1 — Plugin chủ đề 35** (`gis/sacdau_service_area/`)
-- [x] Khung plugin: provider Processing `SacDau`, nút trên toolbar/menu, thuật toán `sacdau:service_area`
+**G1 — Plugin chủ đề 35** (`gis/vung_phuc_vu/`)
+- [x] Khung plugin: provider Processing `Vùng phục vụ`, nút trên toolbar/menu, thuật toán `vungphucvu:service_area`
 - [x] Tham số theo đề: lớp đơn vị và chọn 1/nhiều đơn vị (*Selected features only* hoặc biểu thức lọc), lớp khách hàng, bán kính, nơi lưu kết quả
 - [x] Kết quả: vùng phục vụ kèm số khách hàng, khách hàng được/chưa được phục vụ, vùng trống (km²) trong khu vực nghiên cứu
 - [ ] Style `.qml` cho 4 lớp kết quả, tự áp khi nạp vào project (dựa theo style trong `SanPhamMau/Style` của môn) — Dương làm file style (#52), Việt nối vào plugin (#38), hạn 20/12

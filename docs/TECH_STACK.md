@@ -104,7 +104,7 @@ Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `c
 | Thành phần | Công nghệ |
 |---|---|
 | Phần mềm | QGIS 3.44 LTR, kết nối trực tiếp PostGIS |
-| Lập trình | PyQGIS: Processing Plugin `gis/sacdau_service_area/` (chủ đề 35 môn HTTTKG) |
+| Lập trình | PyQGIS: Processing Plugin `gis/vung_phuc_vu/` (chủ đề 35 môn HTTTKG) |
 | Dữ liệu nền | Bộ dữ liệu Bắc Ninh của môn (EPSG:32648, để ở `gis/data/raw/BacNinh/`, không commit). Trạm sạc lấy từ OpenStreetMap: `gis/data/stations_osm.geojson` |
 | Định dạng trao đổi | GeoJSON, Shapefile |
 | Hệ toạ độ | Lưu WGS84 (EPSG:4326); đo khoảng cách/buffer bằng UTM 48N (EPSG:32648) — phải nêu trong báo cáo |

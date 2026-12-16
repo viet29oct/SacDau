@@ -11,13 +11,13 @@ class ServiceAreaProvider(QgsProcessingProvider):
         self.addAlgorithm(ServiceAreaAlgorithm())
 
     def id(self):
-        return 'sacdau'
+        return 'vungphucvu'
 
     def name(self):
-        return 'SacDau'
+        return 'Vùng phục vụ'
 
     def longName(self):
-        return 'SacDau - phân tích vùng phục vụ'
+        return 'Vùng phục vụ ngành điện'
 
     def icon(self):
         return QIcon(str(Path(__file__).parent / 'icon.svg'))
