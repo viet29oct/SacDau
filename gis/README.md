@@ -95,7 +95,7 @@ Bấm nút trên toolbar, menu *Plugins → Vùng phục vụ*, hoặc mở *Pro
 | Lớp đơn vị phục vụ | Điểm hoặc vùng. Tick *Selected features only* để chỉ dùng các đơn vị đang chọn trên bản đồ |
 | Lọc đơn vị | Biểu thức, vd `"Tỉnh cũ" = 'Bắc Ninh'` hoặc `"ten" LIKE '%Từ Sơn%'`. Biểu thức sai cú pháp sẽ báo lỗi |
 | Lớp khách hàng | Lớp điểm |
-| Trường trọng số | Tuỳ chọn, trường số (vd dân số). Kết quả có thêm trường `tong_ts` |
+| Trường trọng số | Tuỳ chọn, trường số (vd dân số). Lớp vùng phục vụ có thêm trường `tong_ts` (tổng trọng số trong vùng), log in thêm tổng trọng số và phần được phục vụ, mỗi khách hàng tính một lần |
 | Bán kính phục vụ (m) | Mặc định 3000 |
 | Hệ toạ độ phẳng | Mặc định EPSG:32648. Không nhận hệ địa lý (độ) |
 | Khu vực nghiên cứu | Tuỳ chọn. Có thì tính thêm vùng trống |
@@ -105,7 +105,7 @@ Kết quả gồm 4 lớp và 4 con số:
 - **Vùng phục vụ:** thuộc tính của đơn vị, kèm `so_kh` (số khách hàng trong vùng), `ban_kinh_m` và `dt_km2`.
 - **Khách hàng được phục vụ** và **khách hàng chưa được phục vụ.** Mỗi khách hàng chỉ tính một lần dù nằm trong nhiều vùng chồng nhau.
 - **Vùng trống:** khu vực nghiên cứu trừ đi hợp các vùng phục vụ, kèm `dt_km2`.
-- **Tổng số liệu** ghi ở cửa sổ log: tổng khách hàng, số được phục vụ, tỉ lệ %, diện tích vùng trống.
+- **Tổng số liệu** ghi ở cửa sổ log: tổng khách hàng, số được phục vụ, tỉ lệ %, diện tích vùng trống. Có chọn trường trọng số thì thêm một dòng, vd `Theo "dan_so": 619 420/1 561 515 được phục vụ (39.67%).`
 
 Các lớp nạp vào bản đồ được gom vào nhóm `Vùng phục vụ <bán kính> m - <số đơn vị> đơn vị`, nên mỗi lần chạy ra một nhóm riêng. Plugin tự áp style trong `vung_phuc_vu/styles/`: vùng phục vụ xanh trong suốt có nhãn số khách hàng, khách hàng được phục vụ chấm xanh, chưa được phục vụ chấm đỏ, vùng trống gạch chéo cam. Điểm khách hàng nằm trên, vùng nằm dưới. Muốn đổi style thì sửa file `.qml` trong thư mục đó, giữ nguyên tên file, không cần sửa code. Lớp lưu ra file mà bỏ tick *Open output file after running* thì không được nạp nên không có style.
 
