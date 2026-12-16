@@ -7,7 +7,7 @@ from qgis.PyQt.QtWidgets import QAction
 from .provider import ServiceAreaProvider
 
 ICON_PATH = str(Path(__file__).parent / 'icon.svg')
-MENU = '&SacDau'
+MENU = '&Vùng phục vụ'
 
 
 class ServiceAreaPlugin:
@@ -40,4 +40,4 @@ class ServiceAreaPlugin:
 
     def run(self):
         import processing
-        processing.execAlgorithmDialog('sacdau:service_area')
+        processing.execAlgorithmDialog('vungphucvu:service_area')

@@ -5,11 +5,14 @@ Bài tập nhóm môn HTTTKG lớp D18CNPM1, nhóm 6: **chủ đề 35**, xây d
 ```
 gis/
 ├── PHAN_CONG.md              # phân công nhóm 6
-├── sacdau_service_area/      # plugin QGIS — thư mục này là bài nộp
+├── HUONG_DAN_SU_DUNG.md      # cài và chạy plugin từng bước
+├── HOC_PLUGIN.md             # chia phần học plugin cho 6 người
+├── vung_phuc_vu/             # plugin QGIS — thư mục này là bài nộp
 │   ├── metadata.txt
-│   ├── plugin.py             # nút trên toolbar + menu SacDau
-│   ├── provider.py           # provider Processing "SacDau"
-│   └── algorithms/service_area.py   # thuật toán
+│   ├── plugin.py             # nút trên toolbar + menu "Vùng phục vụ"
+│   ├── provider.py           # provider Processing "Vùng phục vụ"
+│   ├── algorithms/service_area.py   # thuật toán
+│   └── styles/               # style .qml cho 4 lớp kết quả
 ├── data/
 │   ├── stations_osm.geojson  # 46 trạm sạc OSM trong Bắc Ninh cũ
 │   └── raw/                  # dữ liệu nặng, không commit (gitignore)
@@ -62,22 +65,22 @@ OSM **không có** số cổng (`capacity`) hay loại xe cho các trạm này, 
 
 ```powershell
 New-Item -ItemType Junction `
-  -Path "$env:APPDATA\QGIS\QGIS3\profiles\default\python\plugins\sacdau_service_area" `
-  -Target "<đường dẫn repo>\gis\sacdau_service_area"
+  -Path "$env:APPDATA\QGIS\QGIS3\profiles\default\python\plugins\vung_phuc_vu" `
+  -Target "<đường dẫn repo>\gis\vung_phuc_vu"
 ```
 
-Mở QGIS → *Plugins → Manage and Install Plugins → Installed* → tick **SacDau - Vùng phục vụ**. Nên cài thêm plugin *Plugin Reloader* để nạp lại sau mỗi lần sửa code.
+Mở QGIS → *Plugins → Manage and Install Plugins → Installed* → tick **Vùng phục vụ ngành điện**. Nên cài thêm plugin *Plugin Reloader* để nạp lại sau mỗi lần sửa code.
 
 **Khi nộp bài**, nén thư mục plugin rồi cài bằng *Plugins → Manage and Install Plugins → Install from ZIP*:
 
 ```powershell
-Get-ChildItem gis\sacdau_service_area -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
-Compress-Archive -Path gis\sacdau_service_area -DestinationPath sacdau_service_area.zip -Force
+Get-ChildItem gis\vung_phuc_vu -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+Compress-Archive -Path gis\vung_phuc_vu -DestinationPath vung_phuc_vu.zip -Force
 ```
 
 ## Dùng plugin
 
-Bấm nút trên toolbar, menu *Plugins → SacDau*, hoặc mở *Processing Toolbox → SacDau → Phân tích → Vùng phục vụ và khách hàng*.
+Bấm nút trên toolbar, menu *Plugins → Vùng phục vụ*, hoặc mở *Processing Toolbox → Vùng phục vụ → Phân tích → Vùng phục vụ và khách hàng*.
 
 | Tham số | Ghi chú |
 |---|---|
@@ -95,6 +98,8 @@ Kết quả gồm 4 lớp và 4 con số:
 - **Khách hàng được phục vụ** và **khách hàng chưa được phục vụ.** Mỗi khách hàng chỉ tính một lần dù nằm trong nhiều vùng chồng nhau.
 - **Vùng trống:** khu vực nghiên cứu trừ đi hợp các vùng phục vụ, kèm `dt_km2`.
 - **Tổng số liệu** ghi ở cửa sổ log: tổng khách hàng, số được phục vụ, tỉ lệ %, diện tích vùng trống.
+
+Các lớp nạp vào bản đồ được gom vào nhóm `Vùng phục vụ <bán kính> m - <số đơn vị> đơn vị`, nên mỗi lần chạy ra một nhóm riêng. Plugin tự áp style trong `vung_phuc_vu/styles/`: vùng phục vụ xanh trong suốt có nhãn số khách hàng, khách hàng được phục vụ chấm xanh, chưa được phục vụ chấm đỏ, vùng trống gạch chéo cam. Điểm khách hàng nằm trên, vùng nằm dưới. Muốn đổi style thì sửa file `.qml` trong thư mục đó, giữ nguyên tên file, không cần sửa code. Lớp lưu ra file mà bỏ tick *Open output file after running* thì không được nạp nên không có style.
 
 Giải thuật: lọc đơn vị → reproject về hệ phẳng → `native:buffer` → `native:countpointsinpolygon` → `native:extractbylocation` (giao / không giao) → `native:dissolve` + `native:difference` cho vùng trống. Toàn bộ chạy bằng thuật toán native nên mất vài giây.
 
