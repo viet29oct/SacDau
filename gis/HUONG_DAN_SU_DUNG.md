@@ -44,7 +44,7 @@ Có 3 cách, cách nào cũng mở ra cùng một hộp thoại:
 | Lớp đơn vị phục vụ | `DonViQuanLyDienLucBacNinh` | Tick *Selected features only* để chỉ dùng các đơn vị đang chọn trên bản đồ |
 | Lọc đơn vị | Để trống, hoặc nhập biểu thức | Bấm nút `ε` bên cạnh để mở trình soạn biểu thức |
 | Lớp khách hàng (điểm) | `DiaDanhDanCu` | Chỉ nhận lớp điểm |
-| Trường trọng số | Để trống | Chọn một trường số (vd dân số) thì kết quả có thêm cột `tong_ts` |
+| Trường trọng số | Để trống | Chọn một trường số (vd dân số) thì lớp vùng phục vụ có thêm cột `tong_ts` và log in thêm tổng dân, dân được phục vụ |
 | Bán kính phục vụ (m) | `3000` | |
 | Hệ toạ độ phẳng | Giữ `EPSG:32648` | Chọn EPSG:4326 sẽ báo lỗi, vì hệ này tính bằng độ |
 | Khu vực nghiên cứu | `KhuVucNghienCuu` | Để trống thì không tính vùng trống |
@@ -89,7 +89,7 @@ Mỗi lần chạy, plugin thêm vào *Layers* một nhóm, vd `Vùng phục v�
 | Vùng phục vụ | Vòng tròn xanh, nhãn "29 KH" dưới đơn vị | Thuộc tính đơn vị, cộng `so_kh` (số KH trong vùng), `ban_kinh_m`, `dt_km2` |
 | Vùng trống | Gạch chéo cam | `dt_km2` |
 
-Bốn con số tổng nằm trong tab *Log* của hộp thoại: tổng khách hàng, số được phục vụ, tỉ lệ %, diện tích vùng trống.
+Bốn con số tổng nằm trong tab *Log* của hộp thoại: tổng khách hàng, số được phục vụ, tỉ lệ %, diện tích vùng trống. Có chọn *Trường trọng số* thì thêm dòng `Theo "dan_so": …/… được phục vụ (…%)`: cộng trọng số trên lớp khách hàng được phục vụ, mỗi làng tính một lần.
 
 Cộng cột `so_kh` của 12 đơn vị ra **279**, lớn hơn 221. Lý do: một làng nằm trong 2 vùng chồng nhau được đếm ở cả 2 vùng, nhưng trong tổng số "được phục vụ" nó chỉ được tính một lần.
 

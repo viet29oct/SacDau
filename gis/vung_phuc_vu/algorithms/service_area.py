@@ -85,6 +85,9 @@ class ServiceAreaAlgorithm(QgsProcessingAlgorithm):
     SERVED_CUSTOMERS = 'SERVED_CUSTOMERS'
     SERVED_PERCENT = 'SERVED_PERCENT'
     GAP_AREA_KM2 = 'GAP_AREA_KM2'
+    TOTAL_WEIGHT = 'TOTAL_WEIGHT'
+    SERVED_WEIGHT = 'SERVED_WEIGHT'
+    SERVED_WEIGHT_PERCENT = 'SERVED_WEIGHT_PERCENT'
 
     def name(self):
         return 'service_area'
@@ -151,6 +154,10 @@ class ServiceAreaAlgorithm(QgsProcessingAlgorithm):
         self.addOutput(QgsProcessingOutputNumber(self.SERVED_CUSTOMERS, 'Số khách hàng được phục vụ'))
         self.addOutput(QgsProcessingOutputNumber(self.SERVED_PERCENT, 'Tỉ lệ được phục vụ (%)'))
         self.addOutput(QgsProcessingOutputNumber(self.GAP_AREA_KM2, 'Diện tích vùng trống (km²)'))
+        self.addOutput(QgsProcessingOutputNumber(self.TOTAL_WEIGHT, 'Tổng trọng số'))
+        self.addOutput(QgsProcessingOutputNumber(self.SERVED_WEIGHT, 'Trọng số được phục vụ'))
+        self.addOutput(QgsProcessingOutputNumber(
+            self.SERVED_WEIGHT_PERCENT, 'Tỉ lệ trọng số được phục vụ (%)'))
 
     def processAlgorithm(self, parameters, context, model_feedback):
         radius = self.parameterAsDouble(parameters, self.RADIUS, context)
@@ -234,7 +241,21 @@ class ServiceAreaAlgorithm(QgsProcessingAlgorithm):
             self.SERVED_CUSTOMERS: served_count,
             self.SERVED_PERCENT: round(served_count * 100 / total, 2) if total else 0,
             self.GAP_AREA_KM2: None,
+            self.TOTAL_WEIGHT: None,
+            self.SERVED_WEIGHT: None,
+            self.SERVED_WEIGHT_PERCENT: None,
         }
+        if weight_field:
+            # Cộng trên lớp KH được phục vụ nên làng nằm trong nhiều vùng chỉ tính một lần,
+            # khác với tổng cột tong_ts của các vùng
+            def weight_sum(layer_id):
+                lyr = QgsProcessingUtils.mapLayerFromString(layer_id, context)
+                return sum(f[weight_field] or 0 for f in lyr.getFeatures())
+            total_w = weight_sum(customers)
+            served_w = weight_sum(served)
+            results[self.TOTAL_WEIGHT] = round(total_w, 2)
+            results[self.SERVED_WEIGHT] = round(served_w, 2)
+            results[self.SERVED_WEIGHT_PERCENT] = round(served_w * 100 / total_w, 2) if total_w else 0
         if parameters.get(self.OUTPUT_UNSERVED):
             results[self.OUTPUT_UNSERVED] = run('native:extractbylocation', {
                 'INPUT': customers, 'PREDICATE': [DISJOINT], 'INTERSECT': buffers,
@@ -269,6 +290,13 @@ class ServiceAreaAlgorithm(QgsProcessingAlgorithm):
         feedback.pushInfo(
             f'{unit_count} đơn vị, bán kính {radius:g} m: {served_count}/{total} khách hàng '
             f'được phục vụ ({results[self.SERVED_PERCENT]}%).')
+        if weight_field:
+            # dấu cách ngăn nghìn: log đã dùng dấu chấm cho phần thập phân của tỉ lệ
+            served_w = f'{results[self.SERVED_WEIGHT]:,.0f}'.replace(',', ' ')
+            total_w = f'{results[self.TOTAL_WEIGHT]:,.0f}'.replace(',', ' ')
+            feedback.pushInfo(
+                f'Theo "{weight_field}": {served_w}/{total_w} được phục vụ '
+                f'({results[self.SERVED_WEIGHT_PERCENT]}%).')
         if results[self.GAP_AREA_KM2] is not None:
             feedback.pushInfo(f'Diện tích vùng trống: {results[self.GAP_AREA_KM2]} km².')
         return results
