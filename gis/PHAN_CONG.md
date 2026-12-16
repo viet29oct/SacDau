@@ -2,7 +2,7 @@
 
 Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện, phần mở rộng dùng trạm sạc SacDau. Đề, dữ liệu, cách cài plugin: [`README.md`](README.md). Mỗi việc là một GitHub Issue nhãn `mon:gis`, tiến độ theo dõi ở đó; [`docs/ROADMAP.md`](../docs/ROADMAP.md) mục GIS chỉ còn tổng quan, Việt/Phi cập nhật. File này chỉ ghi ai làm gì. Ai duyệt, ai quyết: [`docs/QUY_TAC_LAM_VIEC_NHOM.md`](../docs/QUY_TAC_LAM_VIEC_NHOM.md) mục 9.
 
-Điểm: plugin + hướng dẫn + báo cáo 40%, slide + trình bày 60%. Mỗi người tự trình bày phần mình làm, nên ai cũng phải có một phần chạy được để demo.
+Điểm: plugin + hướng dẫn + báo cáo 40%, slide + trình bày 60%. Mỗi người tự trình bày phần mình làm, nên ai cũng phải có một phần chạy được để demo. Ai học phần nào của plugin để trả lời giảng viên: [`HOC_PLUGIN.md`](HOC_PLUGIN.md). Cách chạy plugin: [`HUONG_DAN_SU_DUNG.md`](HUONG_DAN_SU_DUNG.md).
 
 **Thi ngày 28/12/2026.** Phân công chia lại ngày 14/12.
 
@@ -33,7 +33,7 @@ Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp c�
 
 ### 1. Dương — style và slide
 
-- Style `.qml` cho 4 lớp kết quả (vùng phục vụ, KH được phục vụ, KH chưa được phục vụ, vùng trống), dựa theo style trong `SanPhamMau/Style` của môn. File để trong `sacdau_service_area/styles/`, Việt nối vào code.
+- Style `.qml` cho 4 lớp kết quả (vùng phục vụ, KH được phục vụ, KH chưa được phục vụ, vùng trống), dựa theo style trong `SanPhamMau/Style` của môn. File để trong `vung_phuc_vu/styles/`, Việt nối vào code.
 - Print layout trong QGIS, xuất ảnh bản đồ cho 2 lần chạy (đơn vị điện lực và trạm sạc) cho báo cáo và slide.
 - Gộp slide cả nhóm, giữ một mẫu thống nhất.
 - Báo cáo: phần trình bày bản đồ.
