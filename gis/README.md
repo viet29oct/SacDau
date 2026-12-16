@@ -15,8 +15,16 @@ gis/
 │   └── styles/               # style .qml cho 4 lớp kết quả
 ├── data/
 │   ├── stations_osm.geojson  # 46 trạm sạc OSM trong Bắc Ninh cũ
+│   ├── vung_trong.geojson    # vùng trống của 46 trạm, bán kính 3 km, cho bản đồ web
 │   └── raw/                  # dữ liệu nặng, không commit (gitignore)
 └── scripts/
+    └── xuat_vung_trong.py    # sinh lại vung_trong.geojson từ plugin
+```
+
+`vung_trong.geojson` (EPSG:4326, 5 mảnh, tổng 322,857 km²) được chép sang `frontend/public/` cho lớp vùng trống trên trang Tìm trạm. Khi đổi danh sách trạm hay bán kính, chạy lại script ở thư mục gốc repo:
+
+```powershell
+& "C:\Program Files\QGIS 3.44.15\bin\python-qgis-ltr.bat" gis/scripts/xuat_vung_trong.py "<thư mục Data Goc của bộ dữ liệu môn>"
 ```
 
 ## Dữ liệu
