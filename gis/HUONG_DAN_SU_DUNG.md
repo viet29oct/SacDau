@@ -10,7 +10,7 @@ Cần có: QGIS **3.44 LTR** (bản tối thiểu là 3.32) và bộ dữ liệu
 
 1. Lấy file `vung_phuc_vu.zip` từ Việt, hoặc tự nén theo lệnh ở `README.md` mục "Cài plugin".
 2. QGIS → *Plugins → Manage and Install Plugins… → Install from ZIP* → chọn file → *Install Plugin*.
-3. QGIS hỏi về plugin thử nghiệm thì bấm *Yes*.
+3. QGIS cảnh báo cài plugin từ file ZIP thì bấm *Yes*.
 4. Sang tab *Installed*, kiểm **Vùng phục vụ ngành điện** đã được tick.
 
 **Cách 2: junction tới repo** (cho người sửa code). Sửa code xong chỉ cần nạp lại plugin. Lệnh ở `README.md` mục "Cài plugin".
