@@ -119,7 +119,7 @@ const main = async () => {
   log('2. Admin tạo owner (phải 201)', (await call('POST', '/users', { name: 'Quản lý E2E', email: `e2e-owner${EMAIL_DOMAIN}`, password: 'matkhau123', role: 'owner' }, admin.accessToken)).status);
   const owner = await signIn('/auth/login', { email: `e2e-owner${EMAIL_DOMAIN}`, password: 'matkhau123' });
 
-  const created = await call('POST', '/stations', { name: 'Trạm E2E', code: 'ST01', lat: 21.0368, lng: 105.7829, portsCount: 2 }, admin.accessToken);
+  const created = await call('POST', '/stations', { name: 'Trạm E2E', code: 'ST01', lat: 21.046362, lng: 105.785214, portsCount: 2 }, admin.accessToken);
   if (created.status !== 201) throw new Error(`Tạo trạm thất bại: ${JSON.stringify(created.body)}`);
   const station = created.body.data;
   try {
