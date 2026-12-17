@@ -56,6 +56,7 @@ cd backend
 npm ci
 npm run migrate:up
 npm run create-admin -- "Tên Admin" admin@example.com matkhau123
+npm run seed:bac-ninh -- quanly.bacninh@sacdau.vn matkhau123   # 46 trạm OSM Bắc Ninh (BN001…BN046) gán cho owner này, dời ST01 về cổng ĐH Điện lực
 npm run dev                                # http://localhost:3000/health
 
 # 5. Frontend (terminal khác)
