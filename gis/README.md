@@ -67,6 +67,18 @@ Không có cặp điểm nào cách nhau dưới 50 m, nên không phải gộp 
 
 OSM **không có** số cổng (`capacity`) hay loại xe cho các trạm này, nên số cổng trong SacDau là giá trị gán thêm. Dữ liệu © OpenStreetMap contributors, giấy phép ODbL. Báo cáo và bản đồ web phải ghi nguồn này.
 
+### Trạm sạc trong DB SacDau (PostGIS)
+
+`npm run seed:bac-ninh` (trong `backend/`, xem `README.md` gốc) nạp đúng 46 trạm của file trên vào bảng `stations`, mỗi trạm 2 cổng. Lệnh này cũng dời ST01 (trạm có mạch IoT thật) về cổng chính ĐH Điện lực, 235 Hoàng Quốc Việt, nên đọc từ DB sẽ thấy 47 trạm.
+
+Cho plugin đọc thẳng từ DB:
+
+1. Bật Postgres của SacDau (`docker compose up -d`).
+2. QGIS: *Layer → Add Layer → Add PostGIS Layers… → New*. Host `localhost`, port **`5433`**, database `sacdau`, user/mật khẩu như `DATABASE_URL` trong `backend/.env`. *Connect*, chọn bảng `public.stations` (cột `geom`), *Add*.
+3. Mở plugin, ô *Lớp đơn vị phục vụ* chọn lớp `stations` vừa thêm. Muốn bỏ ST01 thì ô *Lọc đơn vị* ghi `"code" LIKE 'BN%'`.
+
+Kết quả ra 420/665 (63,16%), vùng trống 322,857 km², trùng với khi chạy trên `stations_osm.geojson`, có lọc hay không cũng vậy vì ST01 nằm ngoài khu vực nghiên cứu (đã chạy thử 2026-12-17). Plugin không có code riêng cho PostGIS: ô chọn lớp nhận mọi lớp vector QGIS mở được.
+
 ## Cài plugin (QGIS 3.44 LTR)
 
 **Khi phát triển**, tạo junction từ thư mục plugin của QGIS tới repo. Sửa code xong chỉ cần nạp lại plugin, không phải copy file. Lệnh PowerShell, không cần quyền admin:
