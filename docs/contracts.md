@@ -2,7 +2,9 @@
 
 Đây là **hợp đồng bắt buộc** giữa IoT, Backend, Frontend, GIS. Field đã chốt ở đây **không tự đổi tên/kiểu dữ liệu** — cần đổi gì thì báo nhóm, sửa ở file này trước, rồi cả 3 người sửa code theo, không sửa code trước rồi mới báo.
 
-Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `stations`, `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`). Lý do đằng sau từng luật (cọc, check-in, phiên trái phép...): `docs/LUONG_NGHIEP_VU.md`.
+Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `stations`, `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`). Lý do đằng sau từng luật: `docs/LUONG_NGHIEP_VU.md`.
+
+> **Bản 20/12/2026 (mạch 2 chiều, ví, QR)** thay luồng cọc + check-in. Code làm trên nhánh `feature/sac-2-chieu` theo 2 mốc: mốc A là bản demo lại, mốc B làm sau. Chỗ nào thuộc mốc B có ghi rõ. Bảng thêm: `device_commands`, `wallet_transactions`, `price_tiers`.
 
 ---
 
@@ -12,30 +14,39 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 |---|---|
 | Format field trong JSON (API) | `camelCase` (ví dụ `powerKw`, `stationId`) |
 | Format cột trong DB | `snake_case` — **backend chịu trách nhiệm map 2 chiều** |
-| Ngày giờ | chuỗi ISO 8601, luôn có timezone UTC (`Z`). Giờ phục vụ (6h–22h) tính theo giờ Việt Nam (UTC+7) |
+| Ngày giờ | chuỗi ISO 8601, luôn có timezone UTC (`Z`). Lọc theo ngày tính theo giờ Việt Nam (UTC+7) |
 | Số | kiểu `number` thật trong JSON, không gửi dạng string |
-| Tiền | số nguyên VNĐ |
+| Tiền | số nguyên VNĐ, giá bán đã gồm VAT |
+| Điện năng | kWh, tối đa 3 số lẻ |
 | Xác thực | Trình duyệt: cookie HttpOnly do backend đặt (`sd_access`, `sd_refresh`), frontend gọi API với `credentials: 'include'`. Script/test/client không phải trình duyệt: `Authorization: Bearer <accessToken>`. Chi tiết ở mục 4 "Tài khoản" |
 | Response envelope | xem mục 2 — **mọi** endpoint REST phải trả đúng khung này (trừ 3 route VNPay ở mục 4) |
 
 ---
 
-## 1. MQTT — thiết bị gửi lên broker
+## 1. MQTT — 2 chiều giữa trạm và server
 
-**Chỉ 1 topic duy nhất**, thiết bị không tự tính phiên sạc — backend tự suy ra `charging_sessions` từ chuỗi `status`. Server **không gửi lệnh ngược xuống** thiết bị (IoT 1 chiều).
+| Topic | Chiều | Dùng để | QoS |
+|---|---|---|---|
+| `stations/{stationId}/status` | mạch → server | trạng thái và số đo từng cổng | 0 |
+| `stations/{stationId}/cmd` | server → mạch | lệnh điều khiển | 1, **không retain** |
+| `stations/{stationId}/ack` | mạch → server | trả lời lệnh | 0 |
 
-**Topic:** `stations/{stationId}/status`
+Mạch kết nối với clean session và subscribe lại `cmd` sau **mỗi** lần kết nối. Nhờ không retain và clean session, lệnh cũ không chạy lại khi mạch online lại.
+
+### 1.1. `status` (mạch → server)
 
 ```json
 {
   "stationId": "ST01",
   "portId": 1,
   "status": "charging",
+  "sessionId": 7,
+  "stopReason": null,
   "powerKw": 7.4,
-  "energyKwh": 12.3,
+  "energyKwh": 1.234,
   "temperature": 29.5,
   "humidity": 62.0,
-  "timestamp": "2026-10-12T10:00:00Z"
+  "timestamp": "2026-12-20T10:00:00Z"
 }
 ```
 
@@ -43,33 +54,83 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 |---|---|---|---|
 | `stationId` | string | ví dụ `"ST01"` | mã trạm (`stations.code`), **phải trùng** `{stationId}` trên topic |
 | `portId` | number | số nguyên ≥ 1 | khớp `ports.port_number` |
-| `status` | string enum | `idle` \| `charging` \| `fault` | xem ý nghĩa bên dưới |
-| `powerKw` | number | 0 – 22 | công suất hiện tại |
-| `energyKwh` | number | ≥ 0 | điện năng tích luỹ của phiên hiện tại, **chỉ tăng**, về `0` khi bắt đầu phiên mới |
+| `status` | string enum | `idle` \| `plugged` \| `charging` \| `finished` \| `fault` | xem bảng dưới |
+| `sessionId` | number \| null | | lấy từ lệnh `start`; giữ tới khi bản tin kết thúc phiên đã gửi được |
+| `stopReason` | string \| null | `energy_limit` \| `remote_stop` \| `offline_timeout` \| `unplugged` \| `over_temp` \| `fault` \| `plug_timeout` | vì sao ngắt; `null` khi chưa ngắt. Giữ trong RAM tới phiên sau |
+| `powerKw` | number | 0 – 360 | công suất hiện tại |
+| `energyKwh` | number | ≥ 0 | điện năng của phiên `sessionId`, **chỉ tăng**, về `0` khi nhận `start` mới |
 | `temperature` | number \| null | | không có cảm biến/đọc lỗi thì gửi `null` |
-| `humidity` | number \| null | 0 – 100 (%) | tuỳ chọn; không có cảm biến/đọc lỗi thì gửi `null` hoặc bỏ field |
+| `humidity` | number \| null | 0 – 100 (%) | tuỳ chọn |
 | `timestamp` | string \| null | ISO 8601 UTC | chưa đồng bộ NTP thì gửi `null` |
 
-**Ý nghĩa `status` (bắt buộc):**
-- `charging` = **súng đang cắm** — kể cả khi pin đã đầy (`powerKw ≈ 0`). Không chuyển về `idle` khi pin đầy.
-- `idle` = **đã rút súng**. Thiết bị phải gửi trong ≤ 5 giây sau khi rút.
-- `fault` = lỗi thiết bị (quá nhiệt, hỏng...).
+| `status` | Relay | Nghĩa |
+|---|---|---|
+| `idle` | ngắt | chưa cắm súng / đã rút súng (gửi trong ≤ 5 giây sau khi rút) |
+| `plugged` | ngắt | đã cắm súng, chưa có lệnh sạc |
+| `charging` | **đóng** | đang cấp điện. **Đổi nghĩa:** trước 20/12/2026 `charging` là "súng đang cắm" |
+| `finished` | ngắt | đã dừng sạc, súng vẫn cắm |
+| `fault` | ngắt | lỗi thiết bị hoặc quá nhiệt |
 
-**Tần suất:** publish **ngay khi đổi trạng thái**, và định kỳ (heartbeat) ≤ 10 giây/lần. Quá 60 giây không có bản tin → backend coi cổng là offline.
+**Tần suất:** gửi **ngay khi đổi trạng thái**, và định kỳ ≤ 10 giây/lần. Quá 60 giây không có bản tin → backend coi cổng là offline.
 
-**Xác thực broker:** mỗi trạm 1 tài khoản MQTT, **username = mã trạm** (vd `ST01`), chỉ được publish vào `stations/<mã trạm>/status` (ACL `pattern write stations/%u/status` ở Mosquitto). Backend dùng tài khoản `sacdau_backend`, chỉ subscribe `stations/+/status`. Không cho kết nối ẩn danh. Cách tạo tài khoản: `mosquitto/README.md`.
+### 1.2. `cmd` (server → mạch)
 
-**Quy tắc xử lý trên backend** (chi tiết: `docs/LUONG_NGHIEP_VU.md` mục 8):
+```json
+{ "commandId": "5f0c1b1e-7a52-4c52-9f0b-0c7a0f6f1a11", "portId": 1, "action": "start", "sessionId": 7, "maxEnergyKwh": 7.142, "maxPowerKw": 22 }
+```
+
+| `action` | Field kèm theo | Mạch làm gì |
+|---|---|---|
+| `start` | `sessionId`, `maxEnergyKwh`, `maxPowerKw` | Đã cắm súng → đóng relay ngay. Chưa cắm → chờ 120 giây, cắm vào thì đóng; quá giờ thì bỏ, báo `stopReason: "plug_timeout"` |
+| `stop` | `sessionId` | Ngắt relay nếu đang chạy đúng phiên đó |
+| `reserve` (mốc B) | — | Bật LED xanh dương |
+| `release` (mốc B) | — | Tắt LED xanh dương |
+
+- `commandId` là UUID. Nhận lại `commandId` vừa xử lý → không chạy lại, chỉ gửi lại ack.
+- `maxPowerKw`: trên Wokwi biến trở quét từ 0 tới giá trị này.
+- Bản tin dài hơn 256 byte: mạch phải tăng buffer của PubSubClient lên 512.
+
+### 1.3. `ack` (mạch → server)
+
+```json
+{ "commandId": "5f0c1b1e-7a52-4c52-9f0b-0c7a0f6f1a11", "portId": 1, "result": "accepted", "reason": null }
+```
+
+`result` ∈ `accepted` \| `rejected`. `reason` khi từ chối: `fault` \| `over_temp` \| `busy` \| `wrong_session` \| `bad_command`.
+
+Ack gửi QoS 0 nên có thể mất. Backend coi bản tin `status` khớp `sessionId` là bằng chứng tương đương. Quá **10 giây** không có cả hai → lệnh hết hạn (`device_commands`, job quét mỗi 2 giây và ngay khi server khởi động).
+
+### 1.4. Mạch tự ngắt, không chờ server
+
+| Điều kiện | `status` | `stopReason` |
+|---|---|---|
+| `energyKwh` ≥ `maxEnergyKwh` | `finished` | `energy_limit` |
+| Mất kết nối broker liên tục > 10 phút | `finished` | `offline_timeout` |
+| Nhiệt độ ≥ 80°C | `fault` | `over_temp` |
+| Rút súng khi đang sạc | `idle` | `unplugged` |
+
+### 1.5. Xác thực broker
+
+Mỗi trạm 1 tài khoản MQTT, **username = mã trạm**. Không cho kết nối ẩn danh. Cách tạo tài khoản: `mosquitto/README.md`.
+
+| Tài khoản | Ghi | Đọc |
+|---|---|---|
+| `<mã trạm>` (`%u`) | `stations/%u/status`, `stations/%u/ack` | `stations/%u/cmd` |
+| `sacdau_backend` | `stations/+/cmd` | `stations/+/status`, `stations/+/ack` |
+
+### 1.6. Quy tắc xử lý trên backend
+
+Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 
 1. Payload sai schema, `stationId` khác mã trạm trên topic, hoặc cổng không tồn tại → bỏ, ghi log.
-2. Luôn `INSERT` vào `telemetry` (`recorded_at` = `timestamp` của thiết bị nếu lệch ≤ 5 phút so với giờ server, ngược lại = giờ server), cập nhật `ports.status` và `ports.last_seen_at` (= giờ server lúc nhận).
-3. `charging` và cổng chưa có phiên mở → mở phiên mới, chụp `unit_price` lúc mở. Gán booking **chỉ khi** có booking `checked_in` trên cổng này, check-in trong vòng 15 phút trước đó và chưa có phiên. Không có → **phiên trái phép** (`userId = null`, `unauthorized = true`), báo quản lý trạm. Nếu `energyKwh` đầu tiên > 0.5 → lưu làm mốc (`energy_start_kwh`), chỉ tính phần tăng thêm, gắn `needsReview`.
-4. `charging` và cổng đã có phiên → `energy_kwh = max(cũ, mới)`; tăng vượt `22 kW × thời gian` → bỏ giá trị, gắn `needsReview`. Công suất ≤ 0.1 kW liên tục ≥ 5 phút → bắt đầu đếm phí chiếm chỗ (`idle_since`), sau 15 phút ân hạn tính 1.000đ/phút, trần 100.000đ.
-5. `idle`/`fault` và có phiên mở → đóng phiên: `energy_kwh = max(cũ, payload)`, `cost = energyCost + idleFee`, trừ cọc, ghi `end_reason`. `fault` không tính phí chiếm chỗ và mở `incident`.
-6. Sự cố theo điều kiện vận hành (chỉ cảnh báo, không đóng phiên, không chặn đặt chỗ — muốn chặn thì quản lý bật bảo trì): `temperature` ≥ 60°C → `overheat`; `humidity` ≥ 85% → `high_humidity`; đang `charging` mà trong 60 giây gần nhất công suất nhảy ≥ 3 lần → `power_unstable` (chỉ xét bản tin `charging`; 2 bản tin liền nhau lệch ≥ 3 kW là một bước, các bước liên tiếp cùng chiều tính chung 1 lần nhảy, nên vặn tăng dần từ 0 lên 22 kW chỉ là 1 lần; cửa sổ 60 giây tính theo giờ đã lưu của bản tin). Phục hồi (`recoveredAt`) khi nhiệt độ < 55°C, độ ẩm < 80%, hoặc 60 giây không còn lần nhảy nào. Ngưỡng ở `backend/src/config/rules.js`.
+2. Luôn `INSERT` vào `telemetry` (`recorded_at` = `timestamp` của thiết bị nếu lệch ≤ 5 phút so với giờ server, ngược lại = giờ server), cập nhật `ports.status` và `ports.last_seen_at`.
+3. `charging` mà phiên `sessionId` không ở trạng thái được sạc (lạ, đã huỷ, đã chốt, đã yêu cầu dừng) → gửi `stop`. Thiếu `sessionId` → firmware cũ, không mở phiên, ghi log.
+4. `energy_kwh = max(cũ, mới)`; tăng vượt `maxPowerKw` của cổng × thời gian → bỏ giá trị, gắn `needsReview`.
+5. `finished`/`fault`/`idle` khớp `sessionId` → chốt tiền điện, trừ ví. Lệnh gửi đi **sau khi** transaction đã commit.
+6. Sự cố theo điều kiện vận hành (chỉ cảnh báo): `temperature` ≥ 60°C → `overheat`; `humidity` ≥ 85% → `high_humidity`; đang `charging` mà trong 60 giây gần nhất công suất nhảy ≥ 3 lần → `power_unstable`. 2 bản tin liền nhau lệch ≥ max(3 kW, 15% công suất cổng) là một bước; các bước liên tiếp cùng chiều tính chung 1 lần nhảy. Phục hồi (`recoveredAt`) khi nhiệt độ < 55°C, độ ẩm < 80%, hoặc 60 giây không còn lần nhảy nào. Ngưỡng ở `backend/src/config/rules.js`.
 7. Sau mỗi bước, phát sự kiện WebSocket (mục 1b).
 
-**Mock khi chưa có ESP32 thật:** `mosquitto_pub` với tài khoản MQTT của trạm (lệnh mẫu ở `mosquitto/README.md`), hoặc `npm run e2e:demo` trong `backend/`.
+**Khi chưa có mạch:** `npm run fake-station` trong `backend/` đóng vai mạch, nhận lệnh và trả lời như trên.
 
 ---
 
@@ -87,8 +148,9 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 
 | Event | Payload | Ai nhận |
 |---|---|---|
-| `session:update` | object `ChargingSession` (mục 3) | Tài xế sở hữu phiên, quản lý của trạm, admin |
-| `alert` | `{ type, stationId, portId, sessionId?, message }` — `type` ∈ `unauthorized_session` \| `vehicle_full` \| `idle_fee_started` \| `port_offline` \| `port_fault` \| `port_overheat` \| `port_high_humidity` \| `port_power_unstable` | Quản lý của trạm + admin; `vehicle_full`/`idle_fee_started` gửi thêm cho tài xế của phiên |
+| `session:update` | object `ChargingSession` (mục 3) | Tài xế sở hữu phiên, đối tác của trạm, admin |
+| `wallet:update` | `{ balance, transaction: WalletTransaction }` | Chính tài xế |
+| `alert` | `{ type, stationId, portId, sessionId?, message }` — `type` ∈ `unexpected_charging` \| `vehicle_full` \| `idle_fee_started` \| `port_offline` \| `port_fault` \| `port_overheat` \| `port_high_humidity` \| `port_power_unstable` | Đối tác của trạm + admin; `vehicle_full`/`idle_fee_started` gửi thêm cho tài xế của phiên |
 
 ---
 
@@ -106,7 +168,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 { "success": false, "data": null, "error": { "code": "STATION_NOT_FOUND", "message": "Không tìm thấy trạm" } }
 ```
 
-`error.details` (tuỳ chọn) — dữ liệu kèm theo để client xử lý tiếp, hiện chỉ dùng ở check-in (xem mục 4).
+`error.details` (tuỳ chọn) — dữ liệu kèm theo để client xử lý tiếp, vd `INSUFFICIENT_BALANCE` trả `{ balance, minBalance, minTopup }`.
 
 ### Danh sách `error.code` chuẩn (không tự đặt code mới ngoài danh sách, muốn thêm phải báo nhóm)
 
@@ -121,22 +183,20 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 | `PAYMENT_NOT_FOUND` | 404 | Riêng cho `/payments/:id` |
 | `EMAIL_ALREADY_EXISTS` | 409 | Đăng ký hoặc đổi email trùng với tài khoản khác |
 | `STATION_CODE_ALREADY_EXISTS` | 409 | `POST /stations` với `code` đã tồn tại |
-| `STATION_NOT_OPERATIONAL` | 409 | Đặt chỗ ở trạm đã ngừng hoạt động hoặc chưa có quản lý |
-| `STATION_IN_USE` | 409 | Ngừng hoạt động trạm khi còn phiên đang mở hoặc booking sắp tới |
-| `OWNER_HAS_STATIONS` | 409 | Khoá tài khoản quản lý đang được phân công trạm |
-| `PORT_UNAVAILABLE` | 409 | Đặt chỗ vào cổng đang bảo trì, hoặc cổng đang `fault`/offline mà booking bắt đầu trong vòng 1 giờ |
-| `BOOKING_CONFLICT` | 409 | Trùng khung giờ với booking khác cùng cổng, hoặc tài xế đã có booking khác chồng giờ |
-| `BOOKING_LIMIT_REACHED` | 409 | Vượt giới hạn: >1 booking chờ cọc, >2 booking đã cọc, hoặc ≥3 lần giữ chỗ hết hạn trong 24h |
-| `UNPAID_SESSION_EXISTS` | 409 | Đặt chỗ khi còn phiên sạc chưa trả phần còn lại |
-| `BOOKING_CANCEL_NOT_ALLOWED` | 400 | Huỷ booking đã kết thúc/đã huỷ, đã check-in, hoặc tài xế huỷ khi đã quá giờ bắt đầu |
-| `CHECKIN_NOT_ALLOWED` | 400 | Check-in ngoài cửa sổ thời gian hoặc booking sai trạng thái |
-| `INVALID_CHECKIN_CODE` | 400 | Sai mã check-in |
-| `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (phiên đã đóng/đã có chủ, chưa offline, số kWh ngoài giới hạn...) |
-| `PAYMENT_IN_PROGRESS` | 409 | Tạo thanh toán khi đã có giao dịch `pending` chưa hết hạn |
-| `PAYMENT_ALREADY_PROCESSED` | 409 | Phiên đã thanh toán đủ; hoặc thao tác hoàn tiền lên giao dịch không ở trạng thái cần hoàn |
+| `STATION_NOT_OPERATIONAL` | 409 | Sạc/giữ trụ ở trạm đã ngừng hoạt động |
+| `STATION_IN_USE` | 409 | Ngừng hoạt động trạm khi còn phiên đang mở hoặc lượt giữ trụ |
+| `OWNER_HAS_STATIONS` | 409 | Khoá tài khoản đối tác đang gắn với trạm |
+| `PORT_UNAVAILABLE` | 409 | Cổng đang bảo trì, `fault`, offline hoặc đang có phiên khác |
+| `PORT_RESERVED` | 409 | Cổng đang được người khác giữ (mốc B) |
+| `INSUFFICIENT_BALANCE` | 409 | Số dư ví dưới 20.000đ khi bắt đầu sạc hoặc giữ trụ |
+| `BOOKING_CONFLICT` | 409 | Hai người giữ cùng một cổng cùng lúc (mốc B) |
+| `BOOKING_LIMIT_REACHED` | 409 | Đang giữ trụ khác, hoặc để hết hạn ≥ 3 lần trong 24h (mốc B) |
+| `BOOKING_CANCEL_NOT_ALLOWED` | 400 | Huỷ lượt giữ trụ đã kết thúc (mốc B) |
+| `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (đang có phiên khác, phiên đã đóng, số kWh ngoài giới hạn...) |
+| `PAYMENT_IN_PROGRESS` | 409 | Nạp tiền khi đã có giao dịch `pending` chưa hết hạn (lấy lại link cũ qua `/checkout`) |
 | `INVALID_SIGNATURE` | 400 | Chữ ký VNPay không khớp |
 | `CAPTCHA_FAILED` | 400 | `/auth/login`, `/auth/register`: thiếu `captchaToken`, hoặc Cloudflare Turnstile báo token sai/hết hạn/đã dùng |
-| `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`, check-in) hoặc mã check-in đang bị khoá do sai nhiều lần |
+| `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`) |
 | `CAPTCHA_UNAVAILABLE` | 503 | `/auth/login`, `/auth/register`: không gọi được Cloudflare Turnstile để kiểm token (chặn, không cho qua) |
 | `DB_UNAVAILABLE` | 500 | Riêng cho `/health`: không kết nối được DB (không trả chi tiết lỗi) |
 | `INTERNAL_ERROR` | 500 | Lỗi server không xác định |
@@ -167,78 +227,86 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 }
 ```
 
-`location` map từ cột `geom` (PostGIS) qua `ST_X`/`ST_Y`. `ownerId` = quản lý được admin phân công, có thể `null`. Cột `code` (mã IoT) **không trả ra API**.
+`location` map từ cột `geom` (PostGIS) qua `ST_X`/`ST_Y`. `ownerId` = đối tác mặt bằng admin gắn, `null` là trạm công ty tự vận hành. Mã trạm lộ ra qua `Port.code` vì nó in trên QR dán ở trụ; biết mã không giả được bản tin, vì broker đòi mật khẩu trạm.
 
 ### Port
 
 ```json
 {
-  "id": 10, "stationId": 1, "portNumber": 1,
-  "status": "charging", "serviceStatus": "in_service",
-  "online": true, "lastSeenAt": "2026-11-18T08:00:00Z"
+  "id": 10, "stationId": 1, "portNumber": 1, "code": "ST01-1",
+  "maxPowerKw": 22, "pricePerKwh": 4200,
+  "status": "plugged", "serviceStatus": "in_service",
+  "online": true, "lastSeenAt": "2026-12-20T08:00:00Z"
 }
 ```
 
-- `status` ∈ `idle` \| `charging` \| `fault` — trạng thái thiết bị báo lên.
-- `serviceStatus` ∈ `in_service` \| `maintenance` — do quản lý trạm đặt.
+- `code` = `<mã trạm>-<số cổng>`, nội dung QR là `<tên miền>/sac/<code>`.
+- `status` ∈ `idle` \| `plugged` \| `charging` \| `finished` \| `fault` — trạng thái thiết bị báo lên.
+- `serviceStatus` ∈ `in_service` \| `maintenance` — do đối tác hoặc admin đặt.
+- `pricePerKwh` = giá đang áp dụng theo bậc công suất.
 - `online` = có bản tin trong 60 giây gần nhất (cổng chưa từng gửi → `false`).
 
-### Booking
+### PriceTier
+
+```json
+{ "minPowerKw": 22, "pricePerKwh": 4200 }
+```
+
+Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw` của cổng. Luôn có bậc `minPowerKw = 0`.
+
+### Booking — lượt giữ trụ (mốc B)
 
 ```json
 {
   "id": 5, "userId": 1, "portId": 10,
-  "startTime": "2026-11-19T08:00:00Z", "endTime": "2026-11-19T09:00:00Z",
-  "status": "confirmed",
-  "holdExpiresAt": "2026-11-18T08:05:00Z",
-  "depositAmount": 20000,
-  "depositPaymentId": 31,
-  "checkInCode": "482913",
-  "checkedInAt": null,
-  "cancelReason": null,
-  "createdAt": "2026-11-18T08:00:00Z"
+  "startTime": "2026-12-20T08:00:00Z", "endTime": "2026-12-20T08:30:00Z",
+  "status": "confirmed", "cancelReason": null, "createdAt": "2026-12-20T08:00:00Z"
 }
 ```
 
-- `status` ∈ `pending` (chờ cọc) \| `confirmed` (đã cọc) \| `checked_in` \| `completed` \| `cancelled` \| `no_show`.
-- `checkInCode` **chỉ trả cho chính tài xế** của booking (ở `GET /bookings/me`, khi `confirmed`/`checked_in`/`completed`); mọi chỗ khác là `null`.
-- Ở `GET /stations/:id/bookings` có thêm `driverName`.
+`status` ∈ `confirmed` (đang giữ) \| `completed` (đã sạc) \| `cancelled` \| `no_show` (hết hạn).
 
 ### ChargingSession
 
 ```json
 {
-  "id": 7, "bookingId": 5, "userId": 1, "portId": 10,
-  "startedAt": "2026-11-19T08:02:00Z", "endedAt": "2026-11-19T08:55:00Z",
-  "energyKwh": 11.2, "energyCost": 39200,
-  "idleMinutes": 10, "idleFee": 10000,
-  "cost": 49200,
-  "depositApplied": 20000, "amountDue": 29200,
-  "paymentStatus": "unpaid",
-  "unauthorized": false, "needsReview": false,
-  "endReason": "device_idle"
+  "id": 7, "userId": 1, "portId": 10, "state": "closed",
+  "startedAt": "2026-12-20T08:02:00Z", "finishedAt": "2026-12-20T08:40:00Z", "endedAt": "2026-12-20T09:05:00Z",
+  "unitPrice": 4200, "amountLimit": 50000, "maxEnergyKwh": 11.904,
+  "energyKwh": 11.904, "energyCost": 49997,
+  "idleMinutes": 10, "idleFee": 10000, "cost": 59997,
+  "needsReview": false, "endReason": "energy_limit"
 }
 ```
 
-- `energyKwh` = điện năng tính tiền của phiên. `cost` = `energyCost + idleFee` (tổng tiền phiên).
-- `bookingId`/`userId` = `null` khi phiên trái phép (`unauthorized = true`).
-- `endedAt`, `cost`, `amountDue`, `paymentStatus`, `endReason` = `null` khi phiên đang chạy.
-- `paymentStatus` ∈ `not_required` \| `unpaid` \| `paid` (`paid` gồm trường hợp cọc đã phủ đủ); `null` với phiên trái phép.
-- `endReason` ∈ `device_idle` \| `device_fault` \| `manual_close`.
+- `state` ∈ `starting` \| `charging` \| `finished` (đã dừng, chưa rút súng) \| `closed` \| `cancelled` (không bắt đầu được).
+- `amountLimit` = mức tiền thực dùng, sau khi đã so với số dư ví.
+- `cost` = `energyCost + idleFee`. `energyCost` chốt lúc dừng sạc; `idleFee`, `endedAt` chốt lúc rút súng. Chưa chốt thì `null`.
+- `idleMinutes` = số phút bị tính phí, đã trừ 15 phút ân hạn. Chỉ khác 0 khi `endReason` là `energy_limit`, `user_stop` hoặc `vehicle_full`.
+- `endReason` ∈ `energy_limit` \| `user_stop` \| `staff_stop` \| `vehicle_full` \| `unplugged` \| `offline_timeout` \| `over_temp` \| `device_fault` \| `device_restart` \| `lost_signal` \| `manual_close` \| `no_response` \| `start_rejected` \| `plug_timeout`. Câu hiện cho tài xế: `LUONG_NGHIEP_VU.md` mục 5, 6. Phiên trước 20/12/2026 có thể mang `device_idle`.
+
+### WalletTransaction
+
+```json
+{
+  "id": 91, "type": "charge", "amount": -49997, "balanceAfter": 50003,
+  "sessionId": 7, "paymentId": null, "note": null, "createdAt": "2026-12-20T08:40:00Z"
+}
+```
+
+`type` ∈ `topup` \| `charge` \| `idle_fee` \| `adjustment`. `amount` dương là cộng, âm là trừ.
 
 ### Payment
 
 ```json
 {
-  "id": 1, "purpose": "session", "bookingId": 5, "chargingSessionId": 7,
-  "amount": 29200, "status": "success", "refundStatus": null,
+  "id": 1, "purpose": "wallet_topup", "amount": 50000, "status": "success",
   "vnpayTxnRef": "SACDAU17918230000", "vnpayTransactionNo": "14231456",
-  "paidAt": "2026-11-19T09:00:00Z", "createdAt": "2026-11-19T08:58:00Z"
+  "paidAt": "2026-12-20T08:00:00Z", "createdAt": "2026-12-20T07:58:00Z"
 }
 ```
 
-- `purpose` ∈ `booking_deposit` \| `session`. `status` ∈ `pending` \| `success` \| `failed`.
-- `refundStatus` ∈ `null` \| `due` (cần hoàn) \| `refunded`.
+`status` ∈ `pending` \| `success` \| `failed`. Giao dịch cũ có thể mang `purpose` `booking_deposit` hoặc `session`.
 
 ### Incident
 
@@ -250,7 +318,7 @@ Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `statio
 }
 ```
 
-`type` ∈ `fault` \| `offline` \| `overheat` \| `high_humidity` \| `power_unstable` (3 loại sau: mục 1, quy tắc 6). `detail` = giá trị đo lúc mở/mở lại sự cố, `null` với `fault`/`offline`. `recoveredAt` = lúc thiết bị báo bình thường trở lại; `resolvedAt` = lúc quản lý đóng sự cố.
+`type` ∈ `fault` \| `offline` \| `overheat` \| `high_humidity` \| `power_unstable` (3 loại sau: mục 1, quy tắc 6). `detail` = giá trị đo lúc mở/mở lại sự cố, `null` với `fault`/`offline`. `recoveredAt` = lúc thiết bị báo bình thường trở lại; `resolvedAt` = lúc đối tác/admin đóng sự cố.
 
 ---
 
@@ -292,86 +360,105 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | Method | Path | Body/Query | `data` trả về |
 |---|---|---|---|
 | GET | `/stations` | `?near=lat,lng&radiusKm=` (tuỳ chọn) — public, chỉ trạm active | `Station[]` |
-| GET | `/stations/managed` *(owner/admin)* | — owner: trạm được phân công; admin: tất cả (kể cả ngừng hoạt động) | `Station[]` |
+| GET | `/stations/managed` *(owner/admin)* | — đối tác: trạm được gắn; admin: tất cả (kể cả ngừng hoạt động) | `Station[]` |
 | GET | `/stations/:id` | public — trạm đã ngừng hoạt động trả `404 STATION_NOT_FOUND` (admin xem qua `/stations/managed`) | `Station` |
-| POST | `/stations` *(admin)* | `{ name, code, lat, lng, portsCount? }` | `Station` |
+| POST | `/stations` *(admin)* | `{ name, code, lat, lng, ports: [{ maxPowerKw }] }` — cổng đánh số từ 1 theo thứ tự | `Station` |
+| PATCH | `/ports/:id` *(admin)* | `{ maxPowerKw }` — không đổi được khi cổng đang có phiên (`PORT_UNAVAILABLE`) | `Port` |
+| GET | `/ports/by-code/:code` | public — cho trang QR; mã sai hoặc trạm ngừng hoạt động → `404 NOT_FOUND` | `{ port: Port, station: { id, name, location } }` |
+| GET | `/price-tiers` | public | `PriceTier[]` |
+| PUT | `/price-tiers` *(admin)* | `PriceTier[]` — thay cả bảng, có audit log | `PriceTier[]` |
 | PATCH | `/stations/:id` *(admin)* | `{ name?, lat?, lng? }` | `Station` |
-| DELETE | `/stations/:id` *(admin)* | — ngừng hoạt động (soft), `409 STATION_IN_USE` nếu còn phiên mở/booking sắp tới | `Station` |
+| DELETE | `/stations/:id` *(admin)* | — ngừng hoạt động (soft), `409 STATION_IN_USE` nếu còn phiên mở hoặc lượt giữ trụ | `Station` |
 | PATCH | `/stations/:id/assign-owner` *(admin)* | `{ ownerId }` — tài khoản `owner` đang active | `Station` |
-| PATCH | `/ports/:id/service` *(owner của trạm/admin)* | `{ serviceStatus, reason? }` | `{ port: Port, affectedBookings: Booking[] }` |
-| GET | `/stations/:id/bookings` *(owner của trạm/admin)* | `?date=YYYY-MM-DD` (mặc định hôm nay, giờ VN) | `Booking[]` (kèm `driverName`, không có `checkInCode`) |
-| GET | `/stations/:id/sessions` *(owner của trạm/admin)* | — | `ChargingSession[]` |
-| GET | `/stations/:id/busy-slots` *(đã đăng nhập, mọi vai trò)* | `?date=YYYY-MM-DD` (mặc định hôm nay, giờ VN) | `[{ portId, startTime, endTime }]` — khung đã giữ của các cổng trong ngày (booking `pending`/`confirmed`/`checked_in`), xếp theo `portId` rồi `startTime`. Không có người đặt. Trạm ngừng hoạt động → `404 STATION_NOT_FOUND` |
-
-### Đặt chỗ — `/bookings`
-
-| Method | Path | Body | `data` trả về |
-|---|---|---|---|
-| POST | `/bookings` *(driver)* | `{ portId, startTime, endTime }` | `Booking` + `paymentUrl` (link VNPay trả cọc) |
-| GET | `/bookings/me` | — | `Booking[]` |
-| PATCH | `/bookings/:id/cancel` *(tài xế của booking / owner của trạm / admin)* | `{ reason? }` | `Booking` |
-| POST | `/bookings/:id/check-in` *(owner của trạm/admin)* | `{ code, portId?, attachSessionId? }` | `{ booking: Booking, session: ChargingSession \| null }` |
-
-**Luật `POST /bookings`** (đầy đủ ở `LUONG_NGHIEP_VU.md` mục 4): còn nợ → `UNPAID_SESSION_EXISTS`; vượt giới hạn → `BOOKING_LIMIT_REACHED`; thời lượng 15 phút – 4 giờ, bắt đầu từ bây giờ tới 7 ngày, trong giờ phục vụ 6h–22h → sai thì `VALIDATION_ERROR`; trạm không hoạt động/chưa có quản lý → `STATION_NOT_OPERATIONAL`; cổng bảo trì, hoặc `fault`/offline với booking bắt đầu trong 1 giờ → `PORT_UNAVAILABLE`; trùng giờ cùng cổng hoặc tài xế tự chồng giờ → `BOOKING_CONFLICT`. Hợp lệ → `pending`, giữ chỗ 5 phút chờ IPN cọc → `confirmed`.
-
-**Luật huỷ:** tài xế huỷ `pending` (bất cứ lúc nào) hoặc `confirmed` trước giờ bắt đầu; huỷ `confirmed` trước ≥ 2 giờ → cọc cần hoàn, sát giờ hơn → mất cọc. Owner/admin huỷ `pending`/`confirmed` bất cứ lúc nào → cọc cần hoàn. `checked_in`/`completed`/`cancelled`/`no_show` → `BOOKING_CANCEL_NOT_ALLOWED`.
-
-**Luật check-in:** booking `confirmed`, trong cửa sổ `[startTime − 15 phút, startTime + 15 phút]`; hoặc check-in lại để gắn phiên (`attachSessionId` bắt buộc) khi booking `checked_in`/`completed` và chưa quá `endTime`. Sai mã → `INVALID_CHECKIN_CODE`; sai 5 lần → khoá 10 phút (`TOO_MANY_REQUESTS`). `portId` → chuyển sang cổng khác cùng trạm (cổng phải trống cả khung giờ, không bảo trì). Nếu cổng đang có phiên mở chưa gắn ai mà không gửi `attachSessionId` → `409 SESSION_ACTION_NOT_ALLOWED` với `error.details = { session: ChargingSession }` để quản lý xác nhận và gửi lại kèm `attachSessionId`.
+| PATCH | `/ports/:id/service` *(đối tác của trạm/admin)* | `{ serviceStatus, reason? }` | `{ port: Port }` |
+| GET | `/stations/:id/sessions` *(đối tác của trạm/admin)* | — | `ChargingSession[]` |
 
 ### Phiên sạc — `/sessions`
 
 | Method | Path | Body | `data` trả về |
 |---|---|---|---|
+| POST | `/sessions` *(driver)* | `{ portCode, amountLimit? }` — `amountLimit` từ 1.000đ, mặc định 100.000đ | `201` `ChargingSession` ở trạng thái `starting` |
+| POST | `/sessions/:id/stop` *(chủ phiên / đối tác của trạm / admin)* | — | `202` `ChargingSession` (đã ghi nhận yêu cầu, chưa chắc mạch đã ngắt) |
 | GET | `/sessions/me` | — | `ChargingSession[]` của chính mình |
-| GET | `/sessions/:id` *(chủ phiên / owner của trạm / admin)* | — | `ChargingSession` |
-| POST | `/sessions/:id/force-close` *(owner của trạm/admin)* | `{ energyKwh, note }` | `ChargingSession` |
+| GET | `/sessions/:id` *(chủ phiên / đối tác của trạm / admin)* | — | `ChargingSession` |
+| POST | `/sessions/:id/force-close` *(admin)* | `{ energyKwh, note }` | `ChargingSession` |
 
-`force-close` chỉ khi phiên đang mở và (cổng offline hoặc phiên `needsReview`); `energyKwh` phải nằm trong `[số đo cuối, số đo cuối + 22 kW × thời gian mất tín hiệu]`; sai → `SESSION_ACTION_NOT_ALLOWED`.
+`POST /sessions` và `/stop` trả về ngay, không chờ mạch. Kết quả đến qua `session:update`: `charging` là bắt đầu được, `cancelled` kèm `endReason` là không; sau khi dừng là `finished` hoặc `closed`.
+
+**Dự phòng khi WebSocket rớt (bắt buộc với trang `/sac/:code`):** gọi lại `GET /sessions/:id` khi WebSocket nối lại, khi trang hiện lại (`visibilitychange`), và mỗi 5 giây trong lúc phiên còn `starting` hoặc đang chờ dừng. Mở lại trang mà không biết id thì tìm phiên chưa đóng trong `GET /sessions/me`.
+
+**Luật bắt đầu** (thứ tự và lý do: `LUONG_NGHIEP_VU.md` mục 5): `STATION_NOT_OPERATIONAL` → `PORT_UNAVAILABLE` → `PORT_RESERVED` → `SESSION_ACTION_NOT_ALLOWED` (đang có phiên khác) → `INSUFFICIENT_BALANCE`.
+
+**Luật dừng:** phiên `starting` hoặc `charging`; gọi lại khi đã yêu cầu dừng thì trả phiên hiện tại, không lỗi. Phiên `finished`/`closed`/`cancelled` → `SESSION_ACTION_NOT_ALLOWED`.
+
+**`force-close`** chỉ khi phiên đang mở và (cổng offline hoặc phiên `needsReview`); `energyKwh` trong `[số đo cuối, min(số đo cuối + maxPowerKw × thời gian mất tín hiệu, maxEnergyKwh)]`; sai → `SESSION_ACTION_NOT_ALLOWED` kèm `error.details = { minEnergyKwh, maxEnergyKwh }`.
+
+### Ví — `/wallet`
+
+| Method | Path | Body | `data` trả về |
+|---|---|---|---|
+| GET | `/wallet` *(driver)* | — | `{ balance, minBalance, minTopup, maxTopup, transactions: WalletTransaction[] }` (50 giao dịch mới nhất) |
+| POST | `/wallet/topup` *(driver)* | `{ amount }` — từ `minTopup` tới `maxTopup`, ngoài khoảng → `VALIDATION_ERROR` | `{ paymentId, paymentUrl }` |
+
+`minTopup` = max(20.000, 20.000 − `balance`). `maxTopup` = min(5.000.000, 10.000.000 − `balance`); nhỏ hơn `minTopup` nghĩa là ví đã gần trần, chưa nạp thêm được. Giao dịch nạp hết hạn sau 15 phút.
 
 ### Thanh toán — `/payments` (VNPay sandbox)
 
 | Method | Path | Body | `data` trả về |
 |---|---|---|---|
-| POST | `/payments` *(chủ phiên)* | `{ chargingSessionId }` | `{ paymentId, paymentUrl }` |
 | GET | `/payments/:id` *(người trả / admin)* | — | `Payment` |
-| GET | `/payments/:id/checkout` *(người trả)* | — | `{ paymentUrl }` — dựng lại đúng link cũ khi còn `pending` và chưa hết hạn |
-| GET | `/payments/refunds` *(admin)* | `?status=due\|refunded` (mặc định `due`) | `Payment[]`, mỗi phần tử thêm `payerName`, `payerEmail` |
-| POST | `/payments/:id/mark-refunded` *(admin)* | `{ note? }` | `Payment` |
+| GET | `/payments/:id/checkout` *(người trả)* | — | `{ paymentUrl }` — đúng link cũ khi còn `pending` và chưa hết hạn |
 
-**Điều kiện `POST /payments`:** phiên đã đóng, `userId` là người gọi, `amountDue > 0`, chưa có giao dịch `session` thành công; đang có giao dịch `pending` chưa hết hạn → `PAYMENT_IN_PROGRESS`; đã trả đủ → `PAYMENT_ALREADY_PROCESSED`. Số tiền = `amountDue`. Giao dịch hết hạn sau 15 phút (cọc: 5 phút).
-
-**3 route đặc biệt — KHÔNG theo envelope chuẩn** (định dạng do VNPay quy định):
+**2 route đặc biệt — KHÔNG theo envelope chuẩn** (định dạng do VNPay quy định):
 
 - `GET /payments/vnpay-return` — VNPay redirect **trình duyệt** về đây. Backend verify chữ ký rồi **redirect** về frontend (`/payment-result?status=success|failed&txnRef=...`). **Không cập nhật DB** ở route này (người dùng có thể sửa URL).
-- `GET /payments/vnpay-ipn` — VNPay **server** gọi ngầm bằng **GET** để xác nhận giao dịch thật (cả cọc và phiên). Backend verify chữ ký, **so số tiền** với giao dịch đã lưu, rồi trả đúng format VNPay: `{ "RspCode": "00", "Message": "Confirm Success" }`. Mã lỗi: `97` sai chữ ký, `01` không thấy giao dịch, `04` sai số tiền, `02` đã xử lý. Giao dịch thành công nhưng đã có giao dịch thành công khác cho cùng phiên/booking, hoặc cọc của booking đã bị huỷ → vẫn ghi nhận `success`, đặt `refundStatus = "due"`, trả `00`.
+- `GET /payments/vnpay-ipn` — VNPay **server** gọi ngầm bằng **GET** để xác nhận giao dịch thật. Backend verify chữ ký, **so số tiền** với giao dịch đã lưu, cộng ví, rồi trả đúng format VNPay: `{ "RspCode": "00", "Message": "Confirm Success" }`. Mã lỗi: `97` sai chữ ký, `01` không thấy giao dịch, `04` sai số tiền, `02` đã xử lý (không cộng lần 2). Giao dịch đã `failed` vì hết hạn mà VNPay báo đã trả → vẫn cộng ví.
 
 **Biến môi trường** (`backend/.env.example`): `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL`, `VNPAY_RETURN_URL`. IPN URL khai trên cổng merchant VNPay (khi demo dùng tunnel, xem `README.md` mục "Demo VNPay thật").
+
+### Giữ trụ — `/bookings` (mốc B)
+
+| Method | Path | Body | `data` trả về |
+|---|---|---|---|
+| POST | `/bookings` *(driver)* | `{ portId }` | `Booking` |
+| GET | `/bookings/me` | — | `Booking[]` |
+| PATCH | `/bookings/:id/cancel` *(người giữ / đối tác của trạm / admin)* | `{ reason? }` | `Booking` |
+
+Luật: `LUONG_NGHIEP_VU.md` mục 4.
+
+### Đã bỏ từ bản 20/12/2026
+
+Frontend không gọi nữa; code backend xoá ở mốc B.
+
+- `POST /bookings/:id/check-in`, `GET /stations/:id/bookings`, `GET /stations/:id/busy-slots`
+- `POST /payments` (trả tiền phiên), `GET /payments/refunds`, `POST /payments/:id/mark-refunded`
+- Error code `UNPAID_SESSION_EXISTS`, `CHECKIN_NOT_ALLOWED`, `INVALID_CHECKIN_CODE`, `PAYMENT_ALREADY_PROCESSED`
 
 ### Sự cố — `/incidents`
 
 | Method | Path | Body/Query | `data` trả về |
 |---|---|---|---|
-| GET | `/incidents` *(owner/admin)* | `?status=open\|resolved` (mặc định `open`) — owner chỉ thấy trạm mình | `Incident[]` |
-| PATCH | `/incidents/:id/resolve` *(owner của trạm/admin)* | `{ note }` | `Incident` |
+| GET | `/incidents` *(owner/admin)* | `?status=open\|resolved` (mặc định `open`) — đối tác chỉ thấy trạm mình | `Incident[]` |
+| PATCH | `/incidents/:id/resolve` *(đối tác của trạm/admin)* | `{ note }` | `Incident` |
 
-### Báo cáo — `/reports` (admin: toàn hệ thống; owner: trạm được phân công)
+### Báo cáo — `/reports` (admin: toàn hệ thống; đối tác: trạm của mình)
 
 | Method | Path | `data` trả về |
 |---|---|---|
-| GET | `/reports/revenue?from=&to=` | `{ totalRevenue, totalSessions, byStation: [{ stationId, revenue }], collectedRevenue, idleFees, forfeitedDeposits, refundsDue, outstandingRevenue, unauthorized: { sessions, energyKwh, amount } }` |
+| GET | `/reports/revenue?from=&to=` | `{ totalRevenue, totalSessions, idleFees, unbilledEnergyKwh, walletTopups, byStation: [{ stationId, revenue, energyKwh }] }` |
 | GET | `/reports/usage?from=&to=` | `{ byHour: [{ hour, count }], byStation: [{ stationId, count }] }` |
 
 `from`/`to` tuỳ chọn, nhận ISO 8601 hoặc `YYYY-MM-DD`. Dạng `YYYY-MM-DD` tính trọn ngày theo giờ Việt Nam: `from` từ 00:00, `to` tới hết 23:59:59 của ngày đó.
 
-`totalRevenue` = tổng `cost` của phiên có chủ đã đóng; `collectedRevenue` = tiền VNPay đã thu (không tính khoản cần hoàn); `forfeitedDeposits` = cọc mất do no-show/huỷ sát giờ; `refundsDue` = tổng đang cần hoàn; `outstandingRevenue` = tổng `amountDue` chưa trả; `unauthorized` = thất thoát do phiên trái phép.
+`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, chỉ trả cho admin, **không phải doanh thu**. Mốc B thêm `partnerShare`, `companyShare` ở tổng và từng trạm.
 
 ### Cấu hình — `/config`
 
 | Method | Path | `data` trả về |
 |---|---|---|
-| GET | `/config` | public — `{ unitPricePerKwh, bookingDepositVnd, idleFeePerMin, idleFeeCap, serviceOpenHour, serviceCloseHour }` |
+| GET | `/config` | public — `{ priceTiers: PriceTier[], minBalance, defaultAmountLimit, idleGraceMinutes, idleFeePerMin, idleFeeCap }` |
 
-Giá trị đang dùng ở backend (đọc từ env, mặc định ở `backend/src/config/rules.js`). Frontend hiện giá cho người dùng thì lấy ở đây, không ghi cứng. Giá của một phiên đã mở vẫn là `unit_price` chụp lúc mở phiên.
+Giá trị đang dùng ở backend (giá từ bảng `price_tiers`, còn lại ở `backend/src/config/rules.js`). Frontend hiện giá cho người dùng thì lấy ở đây, không ghi cứng. Giá của một phiên đã mở là `unitPrice` chụp lúc bắt đầu.
 
 ---
 
