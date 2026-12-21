@@ -2,7 +2,9 @@
 
 Đồ án dùng chung 4 môn: IoT, Ngôn ngữ kịch bản, Web an toàn, GIS.
 
-ESP32 (Wokwi) gửi trạng thái cổng sạc qua MQTT → backend Node.js tự suy ra phiên sạc, tính tiền, thanh toán VNPay sandbox → frontend React hiển thị real-time qua WebSocket. Quản lý trạm là cầu nối người–thiết bị (check-in bằng mã), vì mạch chỉ gửi dữ liệu 1 chiều.
+Tài xế quét QR trên trụ, cắm súng, bấm sạc; tiền trừ vào ví nạp qua VNPay sandbox. Backend Node.js gửi lệnh đóng/ngắt điện xuống ESP32 (Wokwi) qua MQTT 2 chiều, frontend React hiển thị real-time qua WebSocket. Trạm không cần người trực.
+
+> Nhánh `feature/sac-2-chieu` đang chuyển sang luồng này. Tài liệu trong `docs/` đã là bản mới, code làm theo từng giai đoạn; các lệnh chạy thử bên dưới vẫn theo luồng cũ (cọc + check-in) cho tới khi code xong.
 
 ## Tài liệu
 
@@ -14,7 +16,7 @@ ESP32 (Wokwi) gửi trạng thái cổng sạc qua MQTT → backend Node.js tự
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Quyết định đã chốt (ngày, lý do, ảnh hưởng) — dùng cho phần "lý do lựa chọn" trong báo cáo |
 | [`docs/TECH_STACK.md`](docs/TECH_STACK.md) | Công nghệ + version đã chốt của từng tầng |
 | [`docs/FEATURES.md`](docs/FEATURES.md) | Phạm vi tính năng theo vai trò, theo môn, và những gì đã cắt |
-| [`docs/LUONG_NGHIEP_VU.md`](docs/LUONG_NGHIEP_VU.md) | Trước khi động vào đặt chỗ / phiên sạc / thanh toán — luồng và các kịch bản xấu |
+| [`docs/LUONG_NGHIEP_VU.md`](docs/LUONG_NGHIEP_VU.md) | Trước khi động vào phiên sạc / ví / giữ trụ / giá — luồng và các kịch bản xấu |
 | [`docs/contracts.md`](docs/contracts.md) | Khi viết API, frontend hoặc firmware — field, endpoint, error code, MQTT, WebSocket |
 | [`mosquitto/README.md`](mosquitto/README.md) | Tạo tài khoản MQTT, chạy mạch Wokwi nối vào broker |
 | [`docs/PGADMIN.md`](docs/PGADMIN.md) | Xem/sửa DB bằng pgAdmin: thông tin kết nối (cổng 5433) và các lỗi đăng nhập hay gặp |

@@ -16,6 +16,3 @@
 Viet    | Viet  | viet29oct            | viet29oct | maintainer
 Phi     | Phi   | BoBeefsteakk         | -         | maintainer
 Huan    | Huan  | minhhuan15082k5-sudo | -         | core
-Duong   | Duong | CeanD18              | -         | gis
-Phong   | Phong | YoungTysons          | -         | gis
-Tiep    | Tiep  | huytiep0412-dotcom   | -         | gis

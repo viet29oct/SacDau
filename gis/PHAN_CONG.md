@@ -4,7 +4,7 @@ Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp c�
 
 Điểm: plugin + hướng dẫn + báo cáo 40%, slide + trình bày 60%. Mỗi người tự trình bày phần mình làm, nên ai cũng phải có một phần chạy được để demo. Ai học phần nào của plugin để trả lời giảng viên: [`HOC_PLUGIN.md`](HOC_PLUGIN.md). Cách chạy plugin: [`HUONG_DAN_SU_DUNG.md`](HUONG_DAN_SU_DUNG.md).
 
-**Thi ngày 28/12/2026.** Phân công chia lại ngày 14/12.
+**Thi ngày 28/12/2026.** Phân công chia lại ngày 14/12. Ngày 21/12: bài đã nộp qua email, issue `mon:gis` đã đóng; chỉ còn phần "Demo khi thi" bên dưới.
 
 ## Thành viên
 
@@ -76,17 +76,30 @@ Plugin QGIS xác định vùng phục vụ và số khách hàng dễ tiếp c�
 
 ## Demo khi thi
 
-Khoảng 10 phút, mỗi người trình bày đoạn mình làm. Thứ tự chốt trong kịch bản của Huấn (#41).
+Khoảng 10 phút, mỗi người trình bày đoạn mình làm, khoảng 1,5 phút mỗi người. Chia lại ngày 18/12 để ai cũng có một phần plugin phải nắm, một mục báo cáo và 2–3 slide (slide 17 trong deck).
 
-| Đoạn | Người | Nội dung |
+| Slide | Người | Nội dung |
 |---|---|---|
-| Mở đầu | Huấn | Đề 35, yêu cầu bài toán |
-| Dữ liệu | Phong | Các lớp dữ liệu, hệ toạ độ, dân số gán cho làng |
-| Cài đặt, giao diện | Tiệp | Cài plugin từ ZIP, giải thích tham số |
-| Chạy đúng đề | Dương | Chọn đơn vị điện lực, ra 4 lớp kết quả có style |
-| Giải thuật | Việt | Các bước xử lý, kiểm tra chéo bằng SQL, chạy có trọng số |
-| Kết quả | Huấn | Bảng số liệu, so sánh đơn vị điện lực (33%) và trạm sạc (63%) |
-| Mở rộng SacDau | Phi, Việt | Khoảng 2 phút: bản đồ web có vùng trống; tạo trạm mới trong vùng trống rồi chạy lại plugin từ PostGIS |
+| 1–2 | Huấn | Đề 35, 4 yêu cầu ứng với các ô trong hộp thoại |
+| 3–5 | Phong | Các lớp dữ liệu, hệ toạ độ, dân số gán cho làng |
+| 6–7 | Tiệp | Cài plugin từ ZIP, hộp thoại và tham số |
+| 8–9 | Dương | Demo lần 1 (3 đơn vị), 4 lớp kết quả có style |
+| 10 | Việt | Giải thuật 6 bước |
+| 11 | Tiệp | Bốn chỗ dễ sai: 279→221, kiểm tra biểu thức, hệ toạ độ độ |
+| 12 | Huấn | Lần 2, 12 đơn vị Bắc Ninh: 221/665 |
+| 13 | Dương | Bản đồ theo template của môn (Print Layout) |
+| 14 | Việt | Kiểm tra chéo bằng SQL |
+| 15–16 | Phi | So sánh 12 đơn vị (33%) và 46 trạm sạc (63%); mở rộng SacDau khoảng 2 phút, Việt hỗ trợ thao tác |
+| 17–18 | Việt | Phân công, kết luận |
+
+| Người | Phần plugin phải nắm | Mục báo cáo |
+|---|---|---|
+| Huấn | Từ đề sang tham số: 4 yêu cầu ứng với 7 ô; số liệu thống kê ghi vào Log | Phân tích yêu cầu, kết quả số liệu, phân công |
+| Phong | Bước 1 lọc đơn vị, bước 2 đổi hệ toạ độ về EPSG:32648, trường trọng số dân số | Dữ liệu, hệ toạ độ, dân số làm trọng số |
+| Tiệp | `metadata.txt`, provider trong Processing Toolbox, đóng gói ZIP; kiểm tra đầu vào và thông báo lỗi | Giao diện, hướng dẫn cài đặt và sử dụng |
+| Dương | 4 file style `.qml`, bước 7 gom nhóm và áp style, Print Layout theo template môn | Trình bày bản đồ |
+| Việt | Bước 3–6: buffer, đếm KH, tách KH được/chưa phục vụ, vùng trống; kiểm tra chéo SQL | Giải thuật |
+| Phi | Chạy plugin trên lớp trạm sạc (4326 → 32648), đọc từ PostGIS, xuất vùng trống cho bản đồ web | Mở rộng với SacDau |
 
 Đoạn SacDau chỉ giữ nếu giáo viên đồng ý (#43), và không trình bày đặt chỗ, VNPay, IoT. Đoạn này cần Docker, backend và mạng; lúc thi lỗi thì chiếu video của Phi.
 
@@ -96,12 +109,12 @@ Khoảng 10 phút, mỗi người trình bày đoạn mình làm. Thứ tự ch�
 |---|---|
 | Phân tích yêu cầu | Huấn |
 | Dữ liệu | Phong |
-| Hệ toạ độ, kết quả số liệu | Huấn |
+| Hệ toạ độ | Phong |
+| Kết quả số liệu | Huấn |
 | Giải thuật | Việt |
 | Giao diện, hướng dẫn cài đặt/sử dụng | Tiệp |
 | Trình bày bản đồ | Dương |
 | Mở rộng với SacDau | Phi |
-| Phân công | Huấn |
 
 Tiệp gộp báo cáo, Dương gộp slide. File báo cáo và slide để ngoài repo (Google Drive của nhóm), repo chỉ giữ code và dữ liệu nhỏ.
 

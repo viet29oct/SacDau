@@ -14,14 +14,14 @@ Trước **20/12**, mỗi người tự làm trên máy mình:
 
 Buổi chạy thử ngày 25–26/12: mỗi người hỏi người khác 2 câu trong cột "Giảng viên có thể hỏi" của người đó.
 
-| Người | Phần | Đoạn demo |
+| Người | Phần | Slide |
 |---|---|---|
-| Huấn | 1. Đề bài và kết quả số liệu | Mở đầu, Kết quả |
-| Phong | 2. Dữ liệu và hệ toạ độ | Dữ liệu |
-| Tiệp | 3. Cài đặt và giao diện | Cài đặt, giao diện |
-| Dương | 4. Chạy đúng đề và hiển thị | Chạy đúng đề |
-| Việt | 5. Giải thuật và code | Giải thuật |
-| Phi | 6. Mở rộng với trạm sạc | Mở rộng SacDau |
+| Huấn | 1. Đề bài và kết quả số liệu | 1, 2, 12 |
+| Phong | 2. Dữ liệu và hệ toạ độ | 3, 4, 5 |
+| Tiệp | 3. Cài đặt, giao diện và kiểm tra lỗi | 6, 7, 11 |
+| Dương | 4. Chạy đúng đề và hiển thị | 8, 9, 13 |
+| Việt | 5. Giải thuật và code | 10, 14, 18 |
+| Phi | 6. Mở rộng với trạm sạc | 15, 16 |
 
 ---
 
@@ -30,7 +30,8 @@ Buổi chạy thử ngày 25–26/12: mỗi người hỏi người khác 2 câu
 **Cần hiểu**
 - Đề 35 có 4 yêu cầu: chọn lớp đơn vị và chọn 1/nhiều đơn vị; chọn lớp khách hàng; nhập bán kính và nơi lưu kết quả; tạo lớp vùng phục vụ, thống kê số KH được phục vụ, hiển thị, kiểm tra kết quả. Với mỗi yêu cầu phải chỉ ra được ô nào trong plugin đáp ứng.
 - "Dễ tiếp cận" trong bài này nghĩa là làng nằm trong bán kính phục vụ, tính theo đường thẳng.
-- Ý nghĩa các con số: 221/665 (33%) với 12 đơn vị điện lực, 420/665 (63%) với 46 trạm sạc; vùng trống 560 km² so với 323 km².
+- Ý nghĩa các con số của lần chạy 2: 221/665 (33,23%), vùng trống 560,553 km², theo dân 619.420 người (39,67%). Phần so sánh với trạm sạc chuyển sang Phi.
+- Plugin ghi số liệu thống kê vào Log khi chạy xong: tổng KH được phục vụ, tỉ lệ, diện tích vùng trống.
 
 **Đọc**: `README.md` mục "Kết quả mẫu", `HUONG_DAN_SU_DUNG.md` mục 6.
 
@@ -62,14 +63,14 @@ Buổi chạy thử ngày 25–26/12: mỗi người hỏi người khác 2 câu
 | Lớp `DuongBo_VN2000` khác gì `DuongBo`? | Ở hệ VN-2000, lệch khoảng 200 m. Bài này không dùng lớp đó |
 | Khách hàng là làng, sao không phải hộ dân? | Bộ dữ liệu không có điểm hộ dân. Làng là đơn vị nhỏ nhất có toạ độ. Có dân số thì dùng làm trọng số |
 
-## 3. Tiệp — cài đặt và giao diện
+## 3. Tiệp — cài đặt, giao diện và kiểm tra lỗi
 
 **Cần hiểu**
 - Cài từ ZIP. Plugin gồm: `metadata.txt` (tên, version, QGIS tối thiểu 3.32), `plugin.py` (nút toolbar và menu), `provider.py` (nhóm *Vùng phục vụ* trong Processing Toolbox), `algorithms/service_area.py` (thuật toán), `styles/` (màu kết quả).
 - Ý nghĩa từng ô trong hộp thoại, ô nào bắt buộc, ô nào tuỳ chọn.
 - Hai cách chọn đơn vị: chọn trên bản đồ rồi tick *Selected features only*, hoặc gõ biểu thức lọc.
 - Chọn thư mục/tên lớp kết quả: `…` → *Save to File…*.
-- Các thông báo lỗi và cách sửa (`HUONG_DAN_SU_DUNG.md` mục 7).
+- Các thông báo lỗi và cách sửa (`HUONG_DAN_SU_DUNG.md` mục 7). Slide 11 "Bốn chỗ dễ sai" do Tiệp trình bày: cộng `so_kh` ra 279 nhưng tổng là 221; biểu thức lọc được kiểm tra cú pháp trước khi chạy; lọc ra rỗng thì báo lỗi; chọn hệ địa lý làm hệ đo thì báo lỗi.
 
 **Đọc**: `HUONG_DAN_SU_DUNG.md` toàn bộ, `README.md` mục "Cài plugin".
 
@@ -88,7 +89,7 @@ Buổi chạy thử ngày 25–26/12: mỗi người hỏi người khác 2 câu
 - Chạy trọn lần 1 và lần 2 trong `HUONG_DAN_SU_DUNG.md` trước mặt giảng viên, không vấp.
 - 4 lớp kết quả: lớp nào là gì, màu gì, thuộc tính gì.
 - Style nằm trong `vung_phuc_vu/styles/*.qml`. Plugin tự áp style khi nạp lớp, gom 4 lớp vào một nhóm và đặt điểm KH nằm trên vùng. Đổi màu: sửa file `.qml`, giữ nguyên tên file.
-- Print layout để xuất ảnh bản đồ cho báo cáo (#52).
+- Print Layout "Bản đồ vùng phục vụ (template môn)" dựng từ `BanDoBacNinh.qpt`: khổ A0, tỉ lệ 1:50.000, chú giải tự cập nhật (slide 13).
 
 **Đọc**: `HUONG_DAN_SU_DUNG.md` mục 4–6, style mẫu của môn trong `SanPhamMau/Style/qml/`.
 
@@ -125,7 +126,7 @@ Buổi chạy thử ngày 25–26/12: mỗi người hỏi người khác 2 câu
 **Cần hiểu**
 - 46 trạm sạc lấy từ OpenStreetMap, truy vấn Overpass ngày 23/11, giữ các trạm trong Bắc Ninh cũ. 43 trạm là VinFast. File `data/stations_osm.geojson`, EPSG:4326. Nguồn © OpenStreetMap contributors, giấy phép ODbL.
 - Plugin nhận lớp này làm "đơn vị" mà không cần sửa gì, vì tự đổi 4326 → 32648 trước khi buffer.
-- Kết quả: 420/665 (63,16%), vùng trống 322,857 km². Số làng được phục vụ và diện tích được phủ đều gần gấp đôi so với 12 đơn vị điện lực.
+- Kết quả: 420/665 (63,16%), vùng trống 322,857 km², theo dân 1.082.433 người (69,32%). Số làng được phục vụ và diện tích được phủ đều gần gấp đôi so với 12 đơn vị điện lực (slide 15 so sánh hai lần chạy).
 - Bản đồ web SacDau dùng lớp vùng trống để admin biết nên đặt trạm mới ở đâu (#27, #29). Đoạn này chỉ nói 1–2 phút, không nói đặt chỗ, VNPay, IoT.
 
 **Đọc**: `README.md` mục "Trạm sạc OSM".

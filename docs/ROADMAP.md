@@ -12,7 +12,7 @@ Cập nhật: 2026-11-23.
 | Backend API + luồng nghiệp vụ | Người 1 (Việt) | ✅ Xong, `npm test` 134/134. Phase 5b đã vào `main` (PR #9, 2026-11-19) |
 | IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Chạy thật với server qua Wokwi VS Code — cần Người 2 xem lại |
 | Frontend | chưa chốt | 🟡 Có khung, landing, đăng nhập/đăng ký; các trang chức năng còn là placeholder |
-| GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟡 Thi 28/12. Khung plugin chạy được trên dữ liệu của môn, bản đồ web xong; còn style, trọng số, đóng gói, báo cáo, slide (chia lại 14/12) |
+| GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟢 Đã nộp bài (plugin, báo cáo, slide) qua email; còn vấn đáp 28/12 |
 | Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ⬜ Chưa bắt đầu (chỉ có `npm audit`) |
 
 ## Cần cả nhóm chốt
@@ -73,7 +73,9 @@ Còn lại:
 
 Môn HTTTKG (D18CNPM1) chấm **một plugin QGIS** theo một trong 40 chủ đề của giáo viên, chạy trên **bộ dữ liệu Bắc Ninh của môn**. Plugin, hướng dẫn và báo cáo chiếm 40% điểm thi, slide và trình bày chiếm 60%. Nhóm 6 có 6 người, gồm 3 người SacDau và 3 bạn chỉ làm trong `gis/`. Nhóm chọn **chủ đề 35**: Processing Plugin xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện. Trạm sạc SacDau là phần mở rộng. Ai làm việc nào: [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md), tên và số issue ghi cuối mỗi việc bên dưới, lịch hạn tới ngày thi và đoạn demo của từng người cũng ở file đó. Dữ liệu, cách cài và chạy plugin: [`gis/README.md`](../gis/README.md).
 
-Thi ngày **28/12/2026**. Hiện trạng (14/12):
+**21/12/2026: bài đã nộp qua email cho giáo viên, còn vấn đáp ngày 28/12/2026.** Các issue `mon:gis` đã đóng. Dương, Phong, Tiệp chỉ tham gia môn GIS, không làm tiếp SacDau. Danh sách việc bên dưới giữ lại làm lịch sử; ô chưa tick là việc không làm thêm trước khi nộp.
+
+Hiện trạng (14/12):
 - Khung plugin `gis/vung_phuc_vu/` chạy được, đã thử trên dữ liệu của môn: 12 đơn vị điện lực, bán kính 3 km, phục vụ 221/665 làng; 46 trạm sạc phục vụ 420/665 làng.
 - 46 trạm sạc OSM nằm ở `gis/data/stations_osm.geojson`.
 - API `GET /stations?near=` (PostGIS) đã có.
