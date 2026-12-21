@@ -178,6 +178,7 @@ POST /wallet/topup ─► link VNPay ─► tài xế trả ─► VNPay gọi I
 - Mỗi lần nạp tối đa 5.000.000đ, số dư sau khi nạp không quá 10.000.000đ, để giới hạn thiệt hại khi tài khoản bị chiếm. Kiểm tra lúc tạo giao dịch; tiền VNPay đã báo trả thì luôn cộng, kể cả khi vượt trần.
 - Mọi thay đổi số dư là một dòng trong sổ giao dịch, có số dư sau giao dịch; sổ chỉ thêm, không sửa, không xoá. Loại: `topup`, `charge`, `idle_fee`, `adjustment` (admin điều chỉnh).
 - Mỗi phiên chỉ có 1 dòng `charge` và 1 dòng `idle_fee`, DB chặn trùng.
+- Số dư nằm ở `users.wallet_balance`. Đổi số dư phải khoá dòng user; mọi transaction khoá theo thứ tự cổng → phiên → user, để 2 thao tác cùng lúc không làm sai số dư.
 - Số dư ví chỉ dùng để trả tiền sạc trong SacDau, không chuyển cho người khác, không rút ra.
 
 **Chuyển dữ liệu cũ:** cọc của booking sắp tới và khoản đang cần hoàn cộng vào ví; phiên chưa trả trừ vào ví; phiên cũ giữ làm lịch sử.
