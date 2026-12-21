@@ -113,6 +113,8 @@ Phiên không bắt đầu được (không trừ tiền):
 
 Phiên đã huỷ mà sau đó mạch vẫn báo `charging` → server gửi `stop`.
 
+Phiên `cancelled` vẫn hiện trong lịch sử của tài xế, làm mờ, kèm câu ở bảng trên và "không trừ tiền". Tài xế bấm sạc mà không được thì cần biết vì sao, và có cái để đối chiếu khi khiếu nại.
+
 Kết quả đến app qua WebSocket. Điện thoại tắt màn hình hoặc chuyển app thì WebSocket rớt, nên trang sạc đọc lại phiên mỗi khi nối lại hoặc khi trang hiện lại, để không kẹt ở màn "đang khởi động".
 
 ## 6. Dừng sạc
