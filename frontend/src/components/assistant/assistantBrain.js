@@ -35,12 +35,13 @@ export const RULES = {
 };
 
 export function applyConfig(cfg) {
-  RULES.pricePerKwh = cfg.unitPricePerKwh;
-  RULES.deposit = cfg.bookingDepositVnd;
-  RULES.idleFeePerMin = cfg.idleFeePerMin;
-  RULES.idleFeeCap = cfg.idleFeeCap;
-  RULES.openHour = cfg.serviceOpenHour;
-  RULES.closeHour = cfg.serviceCloseHour;
+  RULES.pricePerKwh = cfg.priceTiers?.find((t) => t.minPowerKw === 22)?.pricePerKwh ?? RULES.pricePerKwh;
+  RULES.deposit = cfg.bookingDepositVnd ?? RULES.deposit;
+  RULES.idleFeePerMin = cfg.idleFeePerMin ?? RULES.idleFeePerMin;
+  RULES.idleFeeCap = cfg.idleFeeCap ?? RULES.idleFeeCap;
+  // /config bản 20/12 không còn giờ phục vụ; giữ mặc định cho tới khi trợ lý viết lại theo luồng mới (mốc B)
+  RULES.openHour = cfg.serviceOpenHour ?? RULES.openHour;
+  RULES.closeHour = cfg.serviceCloseHour ?? RULES.closeHour;
 }
 
 // Key sessionStorage của lịch sử chat; AuthContext xoá key này khi logout

@@ -52,7 +52,7 @@ export default function Fares() {
   }, [preset]);
 
   const kwh = energyAt(preset, t);
-  const cost = kwh * FARE.perKwh;
+  const cost = kwh * FARE.refPrice;
   const px = t * W;
   const py = H - (kwh / preset.kwh) * (H - 16) - 4;
   const minutes = Math.round(t * preset.min);
@@ -72,8 +72,8 @@ export default function Fares() {
     <section id="bang-gia" ref={ref} className={`lx-sec lx-fares${inView ? ' is-in' : ''}`} aria-labelledby="fares-title">
       <div className="lx-wrap lx-fares__grid">
         <div className="lx-head lx-reveal">
-          <h2 id="fares-title">Giá điện, tiền cọc, phí chiếm chỗ.</h2>
-          <p>Một mức cho mọi trạm trong mạng lưới. Kéo trên biểu đồ để xem một lần sạc tốn bao nhiêu.</p>
+          <h2 id="fares-title">Giá theo công suất cổng, phí chiếm chỗ.</h2>
+          <p>Cổng càng mạnh giá càng cao, giống nhau ở mọi trạm. Kéo trên biểu đồ để xem một lần sạc ở cổng {FARE.refKw} kW tốn bao nhiêu.</p>
         </div>
 
         <div className="lx-wallet lx-reveal">
@@ -135,23 +135,26 @@ export default function Fares() {
           <div className="lx-fside">
             <div className="lx-wcard">
               <span className="lx-wcard__label">Giá điện</span>
-              <p className="lx-wcard__fig lx-num">{fmtVnd(FARE.perKwh)}<small>/kWh</small></p>
+              <p className="lx-wcard__fig lx-num"><small>từ </small>{fmtVnd(FARE.tiers[0][1])}<small>/kWh</small></p>
               <ul className="lx-wcard__facts">
-                <li>Một mức cho mọi trạm trong mạng lưới</li>
-                <li>Tính theo số kWh đo được ở cổng</li>
+                {FARE.tiers.map(([kw, price], i) => {
+                  const next = FARE.tiers[i + 1]?.[0];
+                  const range = i === 0 ? `Dưới ${next} kW` : next ? `${kw}–${next - 1} kW` : `Từ ${kw} kW`;
+                  return <li key={kw}>{range}: {fmtVnd(price)}/kWh</li>;
+                })}
                 <li>Giữ nguyên đơn giá lúc bắt đầu phiên sạc</li>
               </ul>
             </div>
             <div className="lx-mini lx-mini--deposit">
               <img className="lx-deco lx-deco--coin" src="/images/3d/coin.webp" width="760" height="730" alt="" loading="lazy" decoding="async" />
-              <span className="lx-mini__label">Tiền cọc</span>
-              <span className="lx-mini__fig lx-num">{fmtVnd(FARE.deposit)}</span>
-              <span className="lx-mini__note">Trả khi giữ chỗ, trừ vào tiền điện. Huỷ trước 2 giờ được hoàn.</span>
+              <span className="lx-mini__label">Ví tối thiểu</span>
+              <span className="lx-mini__fig lx-num">{fmtVnd(FARE.minBalance)}</span>
+              <span className="lx-mini__note">Nạp qua VNPay. Trụ tự dừng khi đủ số tiền bạn chọn hoặc hết số dư.</span>
             </div>
             <div className="lx-mini lx-mini--idle">
               <span className="lx-mini__label">Phí chiếm chỗ</span>
               <span className="lx-mini__fig lx-num">{fmtVnd(FARE.idlePerMin)}<small>/phút</small></span>
-              <span className="lx-mini__note">Khi xe đã đầy mà chưa rút sạc quá {FARE.graceMin} phút. Tối đa {fmtVnd(FARE.idleCap)}.</span>
+              <span className="lx-mini__note">Khi đã dừng sạc mà chưa rút súng quá {FARE.graceMin} phút. Tối đa {fmtVnd(FARE.idleCap)}.</span>
             </div>
           </div>
         </div>

@@ -1,11 +1,20 @@
 // Số liệu minh hoạ cho landing (quảng cáo), cố định trên FE theo thống nhất với nhóm trưởng.
-// Không đọc từ backend. Giá/cọc/phí lấy theo backend/src/config/rules.js.
-export const FARE = { perKwh: 3500, deposit: 20000, idlePerMin: 1000, idleCap: 100000, graceMin: 15, holdMin: 5 };
+// Không đọc từ backend. Bậc giá theo bảng price_tiers mặc định, ví/phí theo backend/src/config/rules.js.
+export const FARE = {
+  tiers: [[0, 3900], [22, 4200], [60, 4800], [120, 5400]],
+  refKw: 22, // biểu đồ tiền điện minh hoạ cho cổng 22 kW
+  refPrice: 4200,
+  minBalance: 20000,
+  plugWaitMin: 2,
+  idlePerMin: 1000,
+  idleCap: 100000,
+  graceMin: 15,
+};
 
 export const KPIS = [
   { key: 'stations', label: 'Trạm trong mạng lưới', value: 12, bars: [3, 4, 4, 6, 7, 9, 12] },
   { key: 'charging', label: 'Cổng đang sạc', value: 31, bars: [12, 18, 9, 22, 27, 19, 31] },
-  { key: 'bookings', label: 'Lượt đặt hôm nay', value: 148, bars: [40, 62, 88, 71, 120, 96, 148] },
+  { key: 'sessions', label: 'Phiên sạc hôm nay', value: 148, bars: [40, 62, 88, 71, 120, 96, 148] },
   { key: 'free', label: 'Cổng còn trống', value: 19, bars: [22, 14, 25, 17, 11, 20, 19] },
 ];
 

@@ -1,19 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
-import BookingForm from '../components/stations/BookingForm';
 import StationMap from '../components/stations/StationMap';
 import { freeCount, portState } from '../utils/portState';
 import { getStationTone } from '../components/stations/bookingSlots';
 import '../styles/stations.css';
-
-const FALLBACK_CONFIG = {
-  bookingDepositVnd: 20000,
-  serviceOpenHour: 6,
-  serviceCloseHour: 22,
-};
 
 // Công thức haversine, đủ chính xác cho vài chục km
 function distanceKm(a, b) {
@@ -41,7 +35,7 @@ function disabledReason(port) {
   if (port.serviceStatus === 'maintenance') return 'Đang tạm ngưng bảo trì';
   if (!port.online) return 'Thiết bị đang mất kết nối';
   if (port.status === 'fault') return 'Thiết bị đang báo lỗi';
-  return 'Tạm thời không đặt được';
+  return 'Tạm thời không sạc được';
 }
 
 const SNAP_ORDER = ['low', 'half', 'full'];
@@ -65,11 +59,8 @@ export default function StationsPage() {
     const t = setInterval(() => setClockNow(Date.now()), 10000);
     return () => clearInterval(t);
   }, []);
-  const [config, setConfig] = useState(FALLBACK_CONFIG);
-  const [unpaidSession, setUnpaidSession] = useState(null);
 
   const [selectedId, setSelectedId] = useState(null);
-  const [bookingPortId, setBookingPortId] = useState(null);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
 
@@ -138,29 +129,7 @@ export default function StationsPage() {
 
   useEffect(() => {
     loadStations();
-    api
-      .get('/config')
-      .then((cfg) => {
-        if (cfg) setConfig((prev) => ({ ...prev, ...cfg }));
-      })
-      .catch(() => {});
   }, [loadStations]);
-
-  useEffect(() => {
-    if (!isDriver) {
-      setUnpaidSession(null);
-      return;
-    }
-    api
-      .get('/sessions/me')
-      .then((list) => {
-        const debt = (list ?? []).find(
-          (s) => s.endedAt && s.paymentStatus === 'unpaid' && s.amountDue > 0,
-        );
-        setUnpaidSession(debt ?? null);
-      })
-      .catch(() => {});
-  }, [isDriver]);
 
   // port:update: cập nhật cổng trong danh sách, kéo theo bản đồ và chi tiết trạm
   const applyUpdate = useCallback(({ portId, status, online, powerKw }) => {
@@ -189,14 +158,8 @@ export default function StationsPage() {
     () => stations?.find((s) => s.id === selectedId) ?? null,
     [stations, selectedId],
   );
-  const bookingPort = useMemo(
-    () => selected?.ports?.find((p) => p.id === bookingPortId) ?? null,
-    [selected, bookingPortId],
-  );
-
   async function openStation(id) {
     setDetailError('');
-    setBookingPortId(null);
     setSelectedId(id);
     setSheetSnap((prev) => (prev === 'low' ? 'half' : prev));
     if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
@@ -213,22 +176,10 @@ export default function StationsPage() {
 
   function closeStation() {
     setSelectedId(null);
-    setBookingPortId(null);
     setDetailError('');
     setSheetSnap((prev) => (prev === 'full' ? 'half' : prev));
   }
 
-  function selectPort(port) {
-    setBookingPortId(port.id);
-    setSheetSnap('full');
-    if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
-  }
-
-  function backToPorts() {
-    setBookingPortId(null);
-    setSheetSnap((prev) => (prev === 'full' ? 'half' : prev));
-    if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
-  }
 
   function locate() {
     if (!navigator.geolocation) {
@@ -327,7 +278,6 @@ export default function StationsPage() {
   const selectedFree = selected ? freeCount(selected) : 0;
   const selectedTotal = selected?.ports?.length ?? 0;
   const selectedStationMeta = selected ? enriched.find((s) => s.id === selected.id) : null;
-  const stationOperational = selected ? selected.isActive !== false && Boolean(selected.ownerId) : true;
 
   return (
     <div ref={shellRef} className="st-shell">
@@ -470,40 +420,6 @@ export default function StationsPage() {
               </button>
             </div>
           </div>
-        ) : selected && bookingPort && isDriver ? (
-          <div ref={panelBodyRef} className="st-panel__body st-step-view keep-motion">
-            <div className="st-detail-head">
-              <div className="st-detail-title">
-                <h2 className="st-panel__title st-panel__title--sm">
-                  {selected.name} · <span className="num">Cổng {bookingPort.portNumber}</span>
-                </h2>
-                <div className="st-detail-meta">
-                  <span className={`st-pill st-pill--${portState(bookingPort).tone}`}>
-                    <i
-                      className={`st-dot st-dot--${portState(bookingPort).tone}`}
-                      aria-hidden="true"
-                    />
-                    {portState(bookingPort).text}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {!stationOperational && (
-              <p className="st-alert st-alert--warn" role="status">
-                Trạm hiện tạm ngừng hoạt động hoặc chưa có quản lý trực nên chưa nhận đặt chỗ mới.
-              </p>
-            )}
-
-            <BookingForm
-              key={bookingPort.id}
-              port={bookingPort}
-              stationName={selected.name}
-              config={config}
-              unpaidSession={unpaidSession}
-              onChangePort={backToPorts}
-            />
-          </div>
         ) : selected ? (
           <div ref={panelBodyRef} className="st-panel__body st-step-view keep-motion">
             <div className="st-detail-head">
@@ -554,18 +470,11 @@ export default function StationsPage() {
               </p>
             )}
 
-            {!stationOperational && (
-              <p className="st-alert st-alert--warn" role="status">
-                Trạm hiện tạm ngừng hoạt động hoặc chưa có quản lý trực nên chưa nhận đặt chỗ mới.
-              </p>
-            )}
-
             <section className="st-step" aria-labelledby="st-step-ports">
               <div className="st-step__head">
                 <h3 id="st-step-ports" className="st-step__title">
                   {isDriver ? 'Chọn cổng sạc' : 'Trạng thái cổng sạc'}
                 </h3>
-                {isDriver && <span className="st-step__hint">Bấm cổng để sang chọn giờ</span>}
               </div>
 
               <div className="st-ports">
@@ -588,26 +497,24 @@ export default function StationsPage() {
                     );
                   }
 
+                  const canCharge = state.tone === 'free' || p.status === 'plugged';
                   return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={isDown}
-                      className={`st-port st-port--${state.tone} keep-motion`}
-                      onClick={() => selectPort(p)}
-                    >
+                    <div key={p.id} className={`st-port st-port--static st-port--${state.tone}`}>
                       <div className="st-port__top">
-                        <strong className="num">Cổng {p.portNumber}</strong>
+                        <strong className="num">{p.code ?? '—'}</strong>
                       </div>
+                      <small className="num">
+                        {p.maxPowerKw ?? '—'} kW · {p.pricePerKwh == null ? '—' : `${Math.round(p.pricePerKwh).toLocaleString('vi-VN')}đ`}/kWh
+                      </small>
                       <span className={`st-port__status st-port__status--${state.tone}`}>
                         <i className={`st-dot st-dot--${state.tone}`} aria-hidden="true" />
                         {state.text}
                       </span>
                       {isDown && <small className="st-port__reason">{disabledReason(p)}</small>}
-                      {state.tone === 'busy' && (
-                        <small className="st-port__reason">Đặt cho khung giờ sau</small>
+                      {canCharge && (
+                        <Link to={`/sac/${p.code}`} className="btn btn--primary btn--sm">Sạc tại cổng này</Link>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
