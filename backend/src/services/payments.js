@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const pool = require('../db');
 const vnpay = require('./vnpay');
 const { logAudit } = require('./audit');
+const walletService = require('./wallet');
+const notify = require('./notify');
 
 // Object Payment chuẩn theo docs/contracts.md mục 3
 const toPayment = (row) => ({
@@ -45,9 +47,19 @@ const createVnpayPayment = async (
 // Khoá dòng cha (booking / phiên) trước khi kiểm tra để 2 giao dịch song song không cùng lọt.
 // Trả { refund } = true khi tiền đã bị trừ nhưng không dùng được (booking đã huỷ, trả trùng...)
 // -> vẫn ghi success + refund_status='due' để admin hoàn, KHÔNG bỏ qua im lặng.
+// Nạp ví: cộng ví luôn, không kiểm trần số dư (tiền đã trừ ở ngân hàng); trả thêm { wallet }.
 const applySuccessfulPayment = async (client, payment, transactionNo) => {
   let refund = false;
-  if (payment.purpose === 'booking_deposit') {
+  let wallet = null;
+  if (payment.purpose === 'wallet_topup') {
+    wallet = await walletService.applyTransaction(client, {
+      userId: payment.user_id,
+      type: 'topup',
+      amount: Math.round(Number(payment.amount)),
+      paymentId: payment.id,
+      note: 'Nạp ví qua VNPay',
+    });
+  } else if (payment.purpose === 'booking_deposit') {
     const { rows } = await client.query('SELECT * FROM bookings WHERE id = $1 FOR UPDATE', [payment.booking_id]);
     const booking = rows[0];
     const { rows: dup } = await client.query(
@@ -78,7 +90,7 @@ const applySuccessfulPayment = async (client, payment, transactionNo) => {
      WHERE id = $3`,
     [transactionNo ?? null, refund ? 'due' : null, payment.id],
   );
-  return { refund };
+  return { refund, wallet };
 };
 
 // Xử lý IPN VNPay (chữ ký đã được route kiểm tra). Trả đúng format VNPay: { RspCode, Message }.
@@ -118,8 +130,9 @@ const processIpn = async (params) => {
     }
 
     // Kể cả payment đã bị job đánh 'failed' (hết hạn giữ chỗ) mà VNPay vẫn báo đã trả -> ghi nhận
-    const { refund } = await applySuccessfulPayment(client, payment, params.vnp_TransactionNo);
+    const { refund, wallet } = await applySuccessfulPayment(client, payment, params.vnp_TransactionNo);
     await client.query('COMMIT');
+    if (wallet) notify.walletUpdated({ userId: payment.user_id, ...wallet });
     await logAudit(null, refund ? 'payment.success_refund_due' : 'payment.success', {
       txnRef: payment.vnpay_txn_ref,
       purpose: payment.purpose,
@@ -134,4 +147,12 @@ const processIpn = async (params) => {
   }
 };
 
-module.exports = { toPayment, createVnpayPayment, applySuccessfulPayment, processIpn, newCheckInCode };
+// Giao dịch nạp ví quá hạn 1 phút mà VNPay chưa báo -> failed, để tài xế tạo được giao dịch mới.
+// IPN đến muộn sau đó vẫn cộng ví (processIpn nhận cả payment đã failed).
+const expireTopups = () =>
+  pool.query(
+    `UPDATE payments SET status = 'failed'
+     WHERE purpose = 'wallet_topup' AND status = 'pending' AND expires_at + interval '1 minute' < now()`,
+  );
+
+module.exports = { toPayment, createVnpayPayment, applySuccessfulPayment, processIpn, newCheckInCode, expireTopups };

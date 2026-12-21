@@ -1,3 +1,4 @@
+// Công suất cổng là dữ liệu giả lập để demo bậc giá, không phải số liệu thật của trạm
 // Nạp 46 trạm sạc OSM Bắc Ninh (gis/data/stations_osm.geojson) vào DB làm mạng trạm giả lập,
 // cùng bộ trạm plugin GIS dùng, để plugin đọc thẳng từ PostGIS ra cùng kết quả (#22, #37).
 // Mỗi trạm 2 cổng, gán cho một tài khoản owner. Chạy lại không tạo trùng: trạm đã có code thì bỏ qua.
@@ -15,6 +16,8 @@ const { parseEmail, parsePassword } = require('../services/users');
 const GEOJSON = path.resolve(__dirname, '../../../gis/data/stations_osm.geojson');
 const OWNER_NAME = 'Quản lý Bắc Ninh';
 const PORTS_PER_STATION = 2;
+// Gán lần lượt theo thứ tự tạo cổng để bản đồ có đủ các bậc giá 0/22/60/120 kW
+const PORT_POWERS_KW = [22, 60, 120, 7.4];
 // node "Cổng chính" của Trường ĐH Điện lực trên OSM (way 829264861), 235 Hoàng Quốc Việt
 const ST01_GATE = { lat: 21.046362, lng: 105.785214 };
 
@@ -52,6 +55,7 @@ const main = async () => {
     const ownerId = await ensureOwner(client, email, password);
 
     let created = 0;
+    let portsCreated = 0;
     for (const station of stations) {
       const { rows } = await client.query(
         `INSERT INTO stations (name, code, owner_id, geom)
@@ -62,7 +66,13 @@ const main = async () => {
       );
       if (!rows[0]) continue;
       for (let portNumber = 1; portNumber <= PORTS_PER_STATION; portNumber += 1) {
-        await client.query('INSERT INTO ports (station_id, port_number) VALUES ($1, $2)', [rows[0].id, portNumber]);
+        const power = PORT_POWERS_KW[portsCreated % PORT_POWERS_KW.length];
+        await client.query('INSERT INTO ports (station_id, port_number, max_power_kw) VALUES ($1, $2, $3)', [
+          rows[0].id,
+          portNumber,
+          power,
+        ]);
+        portsCreated += 1;
       }
       created += 1;
     }

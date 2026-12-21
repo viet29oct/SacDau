@@ -6,6 +6,7 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { validateBody, parseBody } = require('../validation/validate');
 const { createStationSchema, updateStationSchema, assignOwnerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
+const rules = require('../config/rules');
 const {
   STATION_COLUMNS,
   findStationRowById,
@@ -86,14 +87,16 @@ router.get(
   }),
 );
 
-// POST /stations (chỉ admin) — body { name, code, lat, lng, portsCount? }, tạo kèm N cổng đánh số 1..N
+// POST /stations (chỉ admin) — body { name, code, lat, lng, ports?: [{ maxPowerKw }], portsCount? }.
+// Có ports thì cổng thứ n lấy công suất ports[n-1]; không có thì tạo portsCount cổng 22 kW, đánh số 1..N.
 router.post(
   '/stations',
   authMiddleware,
   rbacMiddleware('admin'),
   validateBody(createStationSchema),
   asyncHandler(async (req, res) => {
-    const { name, code, lat, lng, portsCount = 1 } = req.body;
+    const { name, code, lat, lng, portsCount = 1, ports } = req.body;
+    const powers = ports ? ports.map((p) => p.maxPowerKw) : Array(portsCount).fill(rules.DEFAULT_PORT_POWER_KW);
     const client = await pool.connect();
     let station;
     try {
@@ -105,8 +108,12 @@ router.post(
         [name, code, lng, lat],
       );
       station = rows[0];
-      for (let portNumber = 1; portNumber <= portsCount; portNumber += 1) {
-        await client.query('INSERT INTO ports (station_id, port_number) VALUES ($1, $2)', [station.id, portNumber]);
+      for (let portNumber = 1; portNumber <= powers.length; portNumber += 1) {
+        await client.query('INSERT INTO ports (station_id, port_number, max_power_kw) VALUES ($1, $2, $3)', [
+          station.id,
+          portNumber,
+          powers[portNumber - 1],
+        ]);
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -118,7 +125,7 @@ router.post(
     } finally {
       client.release();
     }
-    await logAudit(req.user.id, 'station.create', { stationId: station.id, code, portsCount });
+    await logAudit(req.user.id, 'station.create', { stationId: station.id, code, portsCount: powers.length, powers });
     const [result] = await withPorts([station]);
     ok(res, result, 201);
   }),

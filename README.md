@@ -77,7 +77,7 @@ docker exec sacdau_postgres psql -U sacdau_user -d sacdau -c "CREATE DATABASE sa
 cd backend && npm run test:db:migrate && npm test
 ```
 
-**Chạy thử toàn luồng** không cần mạch/frontend: khi `npm run dev` đang chạy, mở terminal khác `cd backend && npm run e2e:demo` (trong giờ 6h–22h). Script tạo dữ liệu, đi qua đặt chỗ → cọc → check-in → sạc qua MQTT → phiên trái phép → báo cáo, rồi tự dọn. Thêm `-- --keep` để giữ dữ liệu (trạm `ST01` 2 cổng, tài khoản `*@sacdau.test` / `matkhau123`).
+**Chạy thử toàn luồng** không cần mạch/frontend: khi `npm run dev` đang chạy, mở terminal thứ hai `cd backend && npm run fake-station -- --station ST01` rồi gõ `plug 1`, terminal thứ ba `ALLOW_DEV_SCRIPTS=1 npm run e2e:demo`. Script đi qua nạp ví (IPN giả) → bắt đầu sạc 2.000đ ở `ST01-1` → mạch tự ngắt → kiểm số dư, bằng tài khoản `e2e-driver@sacdau.test` / `matkhau123`. Cần có sẵn trạm `ST01` và tài khoản MQTT của nó (`mosquitto/README.md`). Dọn dữ liệu demo: `ALLOW_DEV_SCRIPTS=1 npm run demo:reset`.
 
 **Demo VNPay thật:** VNPay không gọi được `localhost`, nên cần tunnel (vd `cloudflared tunnel --url http://localhost:3000`) rồi khai `https://<tunnel>/payments/vnpay-ipn` ở mục cấu hình IPN trên cổng merchant sandbox. Không có tunnel thì trả cọc xong booking vẫn bị huỷ sau 5 phút (tiền vào diện cần hoàn khi IPN đến sau).
 

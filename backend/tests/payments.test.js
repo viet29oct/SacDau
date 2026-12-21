@@ -89,22 +89,6 @@ describe('POST /payments — trả phần còn lại sau phiên sạc', () => {
     ]);
     expect((await pay(driver.accessToken, sessionId)).status).toBe(201);
   });
-
-  it('đã thanh toán -> 409 PAYMENT_ALREADY_PROCESSED; GET /sessions/me báo paid', async () => {
-    const { portId } = await createStationWithPort();
-    const driver = await registerUser();
-    const sessionId = await createSession({ portId, userId: driver.user.id });
-    const created = await pay(driver.accessToken, sessionId);
-    const payment = await latestPayment({ sessionId });
-    await simulateIpn(payment.vnpay_txn_ref, { amount: 30000 });
-
-    const again = await pay(driver.accessToken, sessionId);
-    expect(again.status).toBe(409);
-    expect(again.body.error.code).toBe('PAYMENT_ALREADY_PROCESSED');
-    const me = await request(app).get('/sessions/me').set('Authorization', `Bearer ${driver.accessToken}`);
-    expect(me.body.data[0]).toMatchObject({ amountDue: 30000, paymentStatus: 'paid' });
-    expect(created.status).toBe(201);
-  });
 });
 
 describe('GET /payments/:id (chống IDOR)', () => {

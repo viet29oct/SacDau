@@ -5,7 +5,7 @@ const pool = require('../src/db');
 const { attachWebSocketServer } = require('../src/services/websocket');
 const engine = require('../src/services/sessionEngine');
 const { frontendOrigins } = require('../src/config/frontendOrigins');
-const { createAdmin, createStationWithPort, insertBooking, registerUser, resetDb } = require('./helpers');
+const { createAdmin, createStationWithPort, insertSession, registerUser, resetDb } = require('./helpers');
 
 // Chạy server HTTP + WebSocket thật trên cổng ngẫu nhiên: kiểm tra session:update chỉ tới đúng người
 // (tài xế của phiên, quản lý trạm, admin) và kênh công khai chỉ có port:update.
@@ -60,8 +60,7 @@ it('session:update chỉ tới tài xế của phiên, quản lý trạm, admin;
   const driver = await registerUser();
   const other = await registerUser({ email: 'b@example.com' });
   const admin = await createAdmin();
-  const booking = await insertBooking({ userId: driver.user.id, portId, startOffsetMin: -5, status: 'checked_in' });
-  await pool.query('UPDATE bookings SET checked_in_at = now() WHERE id = $1', [booking.id]);
+  const session = await insertSession({ portId, userId: driver.user.id, state: 'starting' });
 
   const anonymous = await connect();
   const driverWs = await connect(driver.accessToken);
@@ -73,13 +72,14 @@ it('session:update chỉ tới tài xế của phiên, quản lý trạm, admin;
     stationId: 'ST01',
     portId: 1,
     status: 'charging',
+    sessionId: session.id,
     powerKw: 7,
     energyKwh: 0,
   });
 
   await waitFor(() => events(driverWs, 'session:update').length && events(ownerWs, 'session:update').length);
   await waitFor(() => events(adminWs, 'session:update').length);
-  expect(events(driverWs, 'session:update')[0].payload).toMatchObject({ userId: driver.user.id, bookingId: booking.id });
+  expect(events(driverWs, 'session:update')[0].payload).toMatchObject({ userId: driver.user.id, id: session.id });
 
   await waitFor(() => events(anonymous, 'port:update').length);
   expect(events(anonymous, 'port:update')[0].payload).toEqual({
@@ -95,7 +95,7 @@ it('session:update chỉ tới tài xế của phiên, quản lý trạm, admin;
   expect(events(otherWs, 'session:update')).toHaveLength(0);
 });
 
-it('phiên trái phép -> cảnh báo tới quản lý trạm, không tới tài xế khác', async () => {
+it('bản tin charging với sessionId lạ -> alert unexpected_charging tới quản lý trạm, không tới tài xế khác', async () => {
   const { owner } = await createStationWithPort();
   const driver = await registerUser();
   const ownerWs = await connect(owner.accessToken);
@@ -105,13 +105,42 @@ it('phiên trái phép -> cảnh báo tới quản lý trạm, không tới tài
     stationId: 'ST01',
     portId: 1,
     status: 'charging',
+    sessionId: 999,
     powerKw: 7,
     energyKwh: 0,
   });
   await waitFor(() => events(ownerWs, 'alert').length);
-  expect(events(ownerWs, 'alert')[0].payload).toMatchObject({ type: 'unauthorized_session', stationId: 'ST01' });
+  expect(events(ownerWs, 'alert')[0].payload).toMatchObject({ type: 'unexpected_charging', stationId: 'ST01' });
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(events(driverWs, 'alert')).toHaveLength(0);
+});
+
+it('trừ tiền điện -> wallet:update chỉ tới chính tài xế', async () => {
+  const { portId, owner } = await createStationWithPort();
+  const driver = await registerUser();
+  const other = await registerUser({ email: 'b@example.com' });
+  const session = await insertSession({ portId, userId: driver.user.id, state: 'charging', energyKwh: 2 });
+  const driverWs = await connect(driver.accessToken);
+  const otherWs = await connect(other.accessToken);
+  const ownerWs = await connect(owner.accessToken);
+
+  await engine.handleMessage('stations/ST01/status', {
+    stationId: 'ST01',
+    portId: 1,
+    status: 'finished',
+    sessionId: session.id,
+    stopReason: 'energy_limit',
+    powerKw: 0,
+    energyKwh: 2,
+  });
+  await waitFor(() => events(driverWs, 'wallet:update').length);
+  expect(events(driverWs, 'wallet:update')[0].payload).toMatchObject({
+    balance: -8400,
+    transaction: { type: 'charge', amount: -8400, sessionId: session.id },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(events(otherWs, 'wallet:update')).toHaveLength(0);
+  expect(events(ownerWs, 'wallet:update')).toHaveLength(0);
 });
 
 it('token sai -> server đóng kết nối (4401)', async () => {

@@ -34,7 +34,14 @@ const safe = (fn) => (...args) =>
     .catch((err) => logger.error({ err }, 'notify: gửi sự kiện thất bại'));
 
 // session:update — chỉ tài xế của phiên, quản lý trạm, admin
-const sessionUpdated = safe(async (session) => {
+const sessionUpdated = safe(async (input) => {
+  let session = input;
+  // Engine và job đọc phiên không JOIN trạm nên thiếu portCode/stationName; đọc lại cho đủ field contract
+  if (session.portCode == null) {
+    const { SESSION_SELECT, toChargingSession } = require('./chargingSessions');
+    const { rows } = await query(`${SESSION_SELECT} WHERE cs.id = $1`, [session.id]);
+    if (rows[0]) session = toChargingSession(rows[0]);
+  }
   const userIds = await recipientsForPort(session.portId, [session.userId]);
   sendToUsers(userIds, 'session:update', session, { includeAdmins: true });
 });
@@ -45,4 +52,9 @@ const alert = safe(async ({ type, stationCode, portId, sessionId = null, message
   sendToUsers(userIds, 'alert', { type, stationId: stationCode, portId, sessionId, message }, { includeAdmins: true });
 });
 
-module.exports = { portUpdated, sessionUpdated, alert };
+// wallet:update — chỉ chính tài xế, không gửi admin (số dư là dữ liệu riêng)
+const walletUpdated = safe(async ({ userId, balance, transaction }) => {
+  sendToUsers([userId], 'wallet:update', { balance, transaction });
+});
+
+module.exports = { portUpdated, sessionUpdated, alert, walletUpdated };

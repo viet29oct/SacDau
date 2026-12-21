@@ -65,13 +65,10 @@ describe('GET /reports/revenue', () => {
     expect(res.body.data).toEqual({
       totalRevenue: 50000,
       totalSessions: 1,
-      byStation: [{ stationId: st1.stationId, revenue: 50000 }],
-      collectedRevenue: 70000, // cọc 20.000 + phần còn lại 30.000 + cọc no-show 20.000 (cọc cần hoàn không tính)
       idleFees: 15000,
-      forfeitedDeposits: 20000, // no-show
-      refundsDue: 20000,
-      outstandingRevenue: 0,
-      unauthorized: { sessions: 1, energyKwh: 2, amount: 7000 },
+      unbilledEnergyKwh: 0,
+      walletTopups: null,
+      byStation: [{ stationId: st1.stationId, revenue: 50000, energyKwh: 10 }],
     });
   });
 
@@ -79,12 +76,7 @@ describe('GET /reports/revenue', () => {
     const { driver } = await seed();
     const admin = await createAdmin();
     const res = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${admin.accessToken}`);
-    expect(res.body.data).toMatchObject({
-      totalRevenue: 85000,
-      totalSessions: 2,
-      collectedRevenue: 90000, // + cọc 20.000 của ST02
-      outstandingRevenue: 15000,
-    });
+    expect(res.body.data).toMatchObject({ totalRevenue: 85000, totalSessions: 2, walletTopups: 0 });
     const forbidden = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${driver.accessToken}`);
     expect(forbidden.status).toBe(403);
   });

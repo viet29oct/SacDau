@@ -4,30 +4,39 @@ const { logger } = require('../logger');
 const rules = require('../config/rules');
 const { toChargingSession } = require('./chargingSessions');
 const notify = require('./notify');
+const deviceCommands = require('./deviceCommands');
+const { cancelSession, closeAfterUnplug, finishSession } = require('./sessionClose');
 
-// Engine suy ra phiên sạc từ bản tin thiết bị — đặc tả: docs/LUONG_NGHIEP_VU.md mục 7-8,
-// docs/contracts.md mục 1. Tách khỏi kết nối MQTT để test gọi thẳng, không cần broker.
+// Engine xử lý bản tin status của mạch 2 chiều — đặc tả: docs/LUONG_NGHIEP_VU.md, docs/contracts.md mục 1.
+// Tách khỏi kết nối MQTT để test gọi thẳng, không cần broker.
 //
 // Nguyên tắc:
+// - Engine không tự mở phiên: phiên do server tạo (POST /sessions) rồi gửi lệnh start, mạch báo lại
+//   kèm sessionId. Bản tin của phiên lạ mà đang cấp điện -> gửi stop reconcile.
 // - Mọi trạng thái tính theo giờ server (tham số `now`); giờ thiết bị chỉ lưu telemetry.recorded_at.
-// - Khoá dòng ports (FOR UPDATE) mỗi bản tin -> các bản tin cùng cổng xử lý tuần tự ở tầng DB;
-//   thao tác HTTP lên phiên (check-in gắn phiên, đóng tay) dùng UPDATE có điều kiện nên không giẫm nhau.
-// - Không đủ bằng chứng thì không gán tiền: phiên chỉ gắn booking check-in trong 15' trước đó.
+// - Khoá cổng rồi khoá phiên (FOR UPDATE) mỗi bản tin, cùng thứ tự với route/job -> không giẫm nhau.
+// - Phiên đã chốt không mở lại, không trừ ví thêm; kWh mạch báo thêm chỉ ghi vào unbilled_energy_kwh.
 
 const { MINUTE_MS } = rules;
 
 const payloadSchema = z.object({
   stationId: z.string().trim().min(1).max(50),
   portId: z.number().int().positive(),
-  status: z.enum(['idle', 'charging', 'fault']),
-  powerKw: z.number().min(0).max(rules.MAX_PORT_POWER_KW + 0.5).nullable().optional(),
+  status: z.enum(['idle', 'plugged', 'charging', 'finished', 'fault']),
+  sessionId: z.number().int().positive().nullable().optional(),
+  stopReason: z
+    .enum(['energy_limit', 'remote_stop', 'offline_timeout', 'unplugged', 'over_temp', 'fault', 'plug_timeout'])
+    .nullable()
+    .optional(),
+  powerKw: z.number().min(0).max(rules.MAX_DEVICE_POWER_KW + 0.5).nullable().optional(),
   energyKwh: z.number().min(0).max(100000).nullable().optional(),
   temperature: z.number().min(-50).max(200).nullable().optional(),
   humidity: z.number().min(0).max(100).nullable().optional(),
   timestamp: z.string().nullable().optional(),
 });
 
-const round2 = (value) => Math.round(value * 100) / 100;
+const round3 = (value) => Math.round(value * 1000) / 1000;
+const has = (value) => value !== null && value !== undefined;
 
 // Giờ thiết bị chỉ được tin khi lệch <= 5' so với server (NTP lỗi -> 1970, đồng hồ trôi...)
 const resolveRecordedAt = (timestamp, now) => {
@@ -37,191 +46,296 @@ const resolveRecordedAt = (timestamp, now) => {
   return Math.abs(device.getTime() - now.getTime()) <= rules.DEVICE_CLOCK_SKEW_MINUTES * MINUTE_MS ? device : now;
 };
 
-// Số phút bị tính phí chiếm chỗ của 1 đoạn công suất thấp liên tục: trừ 5' phát hiện + 15' ân hạn
-const billableIdleMinutes = (idleSince, until) => {
-  if (!idleSince) return 0;
-  const minutes = Math.floor((until.getTime() - new Date(idleSince).getTime()) / MINUTE_MS);
-  return Math.max(0, minutes - rules.IDLE_DETECT_MINUTES - rules.IDLE_GRACE_MINUTES);
-};
-
-const idleFeeFor = (minutes) => Math.min(minutes * rules.IDLE_FEE_PER_MIN, rules.IDLE_FEE_CAP);
-
-// Điện năng tăng có hợp lý không (không vượt công suất tối đa × thời gian kể từ bản tin trước)
-const isPlausibleIncrease = (delta, sinceTime, now) => {
+// Điện năng tăng có hợp lý không (không vượt công suất cổng × thời gian kể từ bản tin trước)
+const isPlausibleIncrease = (delta, sinceTime, now, maxPowerKw) => {
   const hours = Math.max(now.getTime() - new Date(sinceTime).getTime(), 0) / (60 * MINUTE_MS);
-  return delta <= rules.MAX_PORT_POWER_KW * hours + rules.ENERGY_TOLERANCE_KWH;
+  return delta <= maxPowerKw * hours + rules.ENERGY_TOLERANCE_KWH;
 };
 
-// Cọc còn lại của booking để trừ vào phiên này (cọc trừ dần qua các phiên của cùng booking)
-const remainingDeposit = async (client, bookingId, sessionId) => {
-  if (!bookingId) return 0;
-  const { rows } = await client.query(
-    `SELECT
-       COALESCE((SELECT sum(p.amount) FROM payments p
-                 WHERE p.booking_id = $1 AND p.purpose = 'booking_deposit'
-                   AND p.status = 'success' AND p.refund_status IS NULL), 0) AS paid,
-       COALESCE((SELECT sum(cs.deposit_applied) FROM charging_sessions cs
-                 WHERE cs.booking_id = $1 AND cs.id <> $2), 0) AS used`,
-    [bookingId, sessionId],
-  );
-  return Math.max(Number(rows[0].paid) - Number(rows[0].used), 0);
+const DIRECT_END_REASONS = {
+  energy_limit: 'energy_limit',
+  offline_timeout: 'offline_timeout',
+  unplugged: 'unplugged',
+  over_temp: 'over_temp',
+  fault: 'device_fault',
 };
+const FEE_ELIGIBLE_REASONS = ['energy_limit', 'user_stop', 'vehicle_full'];
 
-// Chốt phiên: tiền điện + phí chiếm chỗ, trừ cọc, đóng booking. Dùng chung cho thiết bị báo
-// idle/fault và quản lý đóng tay. Cập nhật có điều kiện "ended_at IS NULL" -> null nếu phiên đã đóng.
-const finalizeSession = async (client, session, { endedAt, finalEnergy, endReason, needsReview = false }) => {
-  let idleMinutes = session.idle_minutes + billableIdleMinutes(session.idle_since, endedAt);
-  let idleFee = idleFeeFor(idleMinutes);
-  if (endReason === 'device_fault') {
-    // Lỗi phía trạm -> không tính phí chiếm chỗ
-    idleMinutes = 0;
-    idleFee = 0;
+// Lý do kết thúc phiên từ stopReason mạch gửi. remote_stop = mạch dừng theo lệnh stop của server ->
+// lấy nguyên nhân từ lệnh stop gần nhất (bỏ qua reconcile); không tìm thấy lệnh thì chờ admin xem.
+const mapStopReason = async (client, session, stopReason, status) => {
+  if (DIRECT_END_REASONS[stopReason]) return { endReason: DIRECT_END_REASONS[stopReason], needsReview: false };
+  if (stopReason === 'remote_stop') {
+    const { rows } = await client.query(
+      `SELECT stop_cause FROM device_commands
+       WHERE session_id = $1 AND action = 'stop' AND stop_cause <> 'reconcile'
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [session.id],
+    );
+    if (!rows[0]) return { endReason: 'staff_stop', needsReview: true };
+    return { endReason: deviceCommands.endReasonForStopCause(rows[0].stop_cause), needsReview: false };
   }
-  const billed = Math.max(round2(finalEnergy - Number(session.energy_start_kwh)), 0);
-  const energyCost = Math.round(billed * Number(session.unit_price));
-  const cost = energyCost + idleFee;
-  const depositApplied = Math.min(await remainingDeposit(client, session.booking_id, session.id), cost);
+  if (!stopReason && status === 'fault') return { endReason: 'device_fault', needsReview: false };
+  if (!stopReason && status === 'finished') return { endReason: 'device_fault', needsReview: true };
+  // TODO(spec): bảng 5.7 không có tổ hợp này (vd plug_timeout khi đang sạc) -> tạm device_fault, chờ admin xem
+  logger.warn({ sessionId: session.id, stopReason, status }, 'MQTT: stopReason không có trong bảng, gắn needsReview');
+  return { endReason: 'device_fault', needsReview: true };
+};
 
-  const { rows } = await client.query(
-    `UPDATE charging_sessions
-     SET ended_at = $2, energy_kwh = $3, energy_cost = $4, idle_minutes = $5, idle_fee = $6, cost = $7,
-         deposit_applied = $8, end_reason = $9, idle_since = NULL, needs_review = needs_review OR $10
-     WHERE id = $1 AND ended_at IS NULL
-     RETURNING *`,
-    [session.id, endedAt, finalEnergy, energyCost, idleMinutes, idleFee, cost, depositApplied, endReason, needsReview],
-  );
-  if (!rows[0]) return null;
-  if (session.booking_id) {
-    await client.query("UPDATE bookings SET status = 'completed' WHERE id = $1 AND status = 'checked_in'", [
-      session.booking_id,
+const track = (events, row) => {
+  if (row) events.sessions.set(row.id, row);
+  return row;
+};
+
+const applyClose = (events, session, outcome) => {
+  track(events, outcome.session);
+  if (outcome.wallet) events.wallets.push({ userId: session.user_id, ...outcome.wallet });
+  return outcome.session;
+};
+
+// Cập nhật điện năng của phiên starting/charging (mục 5.3). Vượt max_energy_kwh thì chỉ tính tới
+// giới hạn, phần dư ghi hao hụt. Trả dòng phiên mới nhất.
+const updateEnergy = async (client, port, session, payload, prevSeenAt, now, events) => {
+  const reported = payload.energyKwh;
+  const stored = Number(session.energy_kwh);
+  if (!has(reported) || reported <= stored) return session;
+
+  if (!isPlausibleIncrease(reported - stored, prevSeenAt ?? session.started_at, now, Number(port.max_power_kw))) {
+    logger.warn({ sessionId: session.id, stored, reported }, 'MQTT: điện năng tăng vô lý');
+    const { rows } = await client.query('UPDATE charging_sessions SET needs_review = true WHERE id = $1 RETURNING *', [
+      session.id,
     ]);
+    return track(events, rows[0]);
   }
-  return rows[0];
+
+  const max = has(session.max_energy_kwh) ? Number(session.max_energy_kwh) : Infinity;
+  const energy = Math.min(reported, max);
+  const over = reported > max ? round3(reported - max) : 0;
+  const { rows } = await client.query(
+    `UPDATE charging_sessions SET energy_kwh = $2, unbilled_energy_kwh = GREATEST(unbilled_energy_kwh, $3)
+     WHERE id = $1 RETURNING *`,
+    [session.id, energy, over],
+  );
+  return track(events, rows[0]);
 };
 
-// Booking được gắn tự động: đã check-in trên đúng cổng này trong 15' trước, chưa có phiên nào
-const findAutoAttachBooking = async (client, portId, now) => {
-  const { rows } = await client.query(
-    `SELECT b.* FROM bookings b
-     WHERE b.port_id = $1 AND b.status = 'checked_in' AND b.checked_in_at >= $2
-       AND NOT EXISTS (SELECT 1 FROM charging_sessions cs WHERE cs.booking_id = b.id)
-     ORDER BY b.checked_in_at
-     LIMIT 1
-     FOR UPDATE`,
-    [portId, new Date(now.getTime() - rules.AUTO_ATTACH_WINDOW_MINUTES * MINUTE_MS)],
+const createStop = async (client, port, session, stopCause, now, events) => {
+  events.commands.push(
+    await deviceCommands.createCommand(client, { port, sessionId: session.id, action: 'stop', stopCause }, now),
   );
-  return rows[0];
 };
 
-const openSession = async (client, port, payload, now, events) => {
-  const booking = await findAutoAttachBooking(client, port.id, now);
-  const energy = payload.energyKwh ?? 0;
-  // Bộ đếm của thiết bị không về 0 (vd online lại sau khi phiên đã bị đóng tay) -> lấy làm mốc
-  const baseline = energy > rules.ENERGY_BASELINE_THRESHOLD_KWH ? energy : 0;
-  const lowPower = payload.powerKw !== null && payload.powerKw !== undefined && payload.powerKw <= rules.IDLE_POWER_KW;
-  const { rows } = await client.query(
-    `INSERT INTO charging_sessions
-       (booking_id, user_id, port_id, started_at, energy_kwh, energy_start_kwh, unit_price, needs_review, idle_since)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-     RETURNING *`,
-    [
-      booking?.id ?? null,
-      booking?.user_id ?? null,
-      port.id,
-      now,
-      energy,
-      baseline,
-      rules.UNIT_PRICE_PER_KWH,
-      baseline > 0,
-      lowPower ? now : null,
-    ],
-  );
-  const session = rows[0];
-  events.sessions.push(session);
-  if (!booking) {
+// Đang sạc: phát hiện pin đầy (5.5a) và chạm giới hạn tiền (5.5b) -> server tự gửi stop, mỗi phiên 1 lần
+const checkWhileCharging = async (client, port, session, payload, now, events) => {
+  const power = payload.powerKw;
+  let idleSince = session.idle_since;
+  let stopRequestedAt = session.stop_requested_at;
+  if (has(power)) idleSince = power <= rules.IDLE_POWER_KW ? idleSince ?? now : null;
+
+  const stops = [];
+  if (idleSince && now.getTime() - new Date(idleSince).getTime() >= rules.IDLE_DETECT_MINUTES * MINUTE_MS && !stopRequestedAt) {
+    stopRequestedAt = now;
+    stops.push('vehicle_full');
     events.alerts.push({
-      type: 'unauthorized_session',
+      type: 'vehicle_full',
       portId: port.id,
       sessionId: session.id,
-      message: `Cổng ${port.port_number} có người cắm sạc nhưng chưa check-in`,
+      driverId: session.user_id,
+      message: `Xe ở cổng ${port.port_number} đã đầy pin, trụ sẽ dừng sạc`,
+    });
+  }
+  if (
+    payload.status === 'charging' &&
+    has(session.max_energy_kwh) &&
+    Number(session.energy_kwh) >= Number(session.max_energy_kwh) &&
+    !stopRequestedAt
+  ) {
+    stopRequestedAt = now;
+    stops.push('energy_limit');
+  }
+
+  if (idleSince !== session.idle_since || stopRequestedAt !== session.stop_requested_at) {
+    const { rows } = await client.query(
+      'UPDATE charging_sessions SET idle_since = $2, stop_requested_at = $3 WHERE id = $1 RETURNING *',
+      [session.id, idleSince, stopRequestedAt],
+    );
+    track(events, rows[0]);
+  }
+  for (const cause of stops) await createStop(client, port, session, cause, now, events);
+};
+
+// Phiên đã chốt mà mạch còn báo thêm kWh: chỉ ghi hao hụt, không trừ ví, không mở lại (5.6)
+const recordShortfall = async (client, session, payload, events) => {
+  const reported = payload.energyKwh;
+  if (!has(reported) || reported <= Number(session.energy_kwh)) return;
+  const { rows } = await client.query(
+    `UPDATE charging_sessions SET unbilled_energy_kwh = $2
+     WHERE id = $1 AND unbilled_energy_kwh < $2 RETURNING *`,
+    [session.id, round3(reported - Number(session.energy_kwh))],
+  );
+  track(events, rows[0]);
+};
+
+// Stop reconcile: mạch cấp điện cho phiên không còn hợp lệ. Không gửi trùng khi đã có stop đang chờ.
+const reconcileStop = async (client, port, sessionRowId, reportedSessionId, now, events) => {
+  const { rows } = await client.query(
+    `SELECT 1 FROM device_commands
+     WHERE port_id = $1 AND action = 'stop' AND status = 'pending' AND payload->>'sessionId' = $2`,
+    [port.id, String(reportedSessionId)],
+  );
+  if (rows[0]) return false;
+  events.commands.push(
+    await deviceCommands.createCommand(
+      client,
+      { port, sessionId: sessionRowId, action: 'stop', stopCause: 'reconcile', extra: { sessionId: reportedSessionId } },
+      now,
+    ),
+  );
+  return true;
+};
+
+// Phiên finished đang chờ rút súng: báo 1 lần khi vừa qua 15 phút ân hạn (5.5c)
+const checkIdleFeeStart = (port, session, prevSeenAt, now, events) => {
+  if (!FEE_ELIGIBLE_REASONS.includes(session.end_reason) || !session.finished_at) return;
+  const finishedMs = new Date(session.finished_at).getTime();
+  const graceMs = rules.IDLE_GRACE_MINUTES * MINUTE_MS;
+  const prevMs = new Date(prevSeenAt ?? session.finished_at).getTime();
+  if (prevMs - finishedMs < graceMs && now.getTime() - finishedMs >= graceMs) {
+    events.alerts.push({
+      type: 'idle_fee_started',
+      portId: port.id,
+      sessionId: session.id,
+      driverId: session.user_id,
+      message: `Bắt đầu tính phí chiếm chỗ ${rules.IDLE_FEE_PER_MIN}đ/phút ở cổng ${port.port_number}`,
     });
   }
 };
 
-const updateOpenSession = async (client, port, open, payload, now, events) => {
-  let energy = Number(open.energy_kwh);
-  let needsReview = open.needs_review;
-  const reported = payload.energyKwh;
-  if (reported !== null && reported !== undefined && reported > energy) {
-    if (isPlausibleIncrease(reported - energy, port.last_seen_at ?? open.started_at, now)) {
-      energy = reported;
-    } else {
-      needsReview = true; // tăng vô lý -> không nhận, chờ quản lý kiểm tra
-      logger.warn({ sessionId: open.id, stored: energy, reported }, 'MQTT: điện năng tăng vô lý');
-    }
-  }
-
-  let idleSince = open.idle_since;
-  let idleMinutes = open.idle_minutes;
-  const power = payload.powerKw;
-  if (power !== null && power !== undefined && power <= rules.IDLE_POWER_KW) {
-    if (!idleSince) {
-      idleSince = now;
-    } else {
-      const sinceMs = new Date(idleSince).getTime();
-      const prev = port.last_seen_at ? new Date(port.last_seen_at).getTime() - sinceMs : 0;
-      const cur = now.getTime() - sinceMs;
-      const fullAt = rules.IDLE_DETECT_MINUTES * MINUTE_MS;
-      const feeAt = (rules.IDLE_DETECT_MINUTES + rules.IDLE_GRACE_MINUTES) * MINUTE_MS;
-      if (prev < fullAt && cur >= fullAt) {
-        events.alerts.push({
-          type: 'vehicle_full',
-          portId: port.id,
-          sessionId: open.id,
-          driverId: open.user_id,
-          message: `Xe ở cổng ${port.port_number} đã sạc xong, vui lòng rút súng (sau ${rules.IDLE_GRACE_MINUTES} phút sẽ tính phí chiếm chỗ)`,
-        });
-      }
-      if (prev < feeAt && cur >= feeAt) {
-        events.alerts.push({
-          type: 'idle_fee_started',
-          portId: port.id,
-          sessionId: open.id,
-          driverId: open.user_id,
-          message: `Bắt đầu tính phí chiếm chỗ ${rules.IDLE_FEE_PER_MIN}đ/phút ở cổng ${port.port_number}`,
-        });
-      }
-    }
-  } else if (power !== null && power !== undefined && idleSince) {
-    // Xe sạc tiếp -> chốt đoạn chiếm chỗ vừa rồi, dừng đếm
-    idleMinutes += billableIdleMinutes(idleSince, now);
-    idleSince = null;
-  }
-
-  const { rows } = await client.query(
-    `UPDATE charging_sessions SET energy_kwh = $2, needs_review = $3, idle_since = $4, idle_minutes = $5
-     WHERE id = $1 AND ended_at IS NULL RETURNING *`,
-    [open.id, energy, needsReview, idleSince, idleMinutes],
+const ignoreUnlisted = (session, payload) => {
+  // TODO(spec): tổ hợp trạng thái phiên / bản tin không có trong bảng 5.2 -> bỏ qua
+  logger.warn(
+    { sessionId: session.id, state: session.state, status: payload.status, stopReason: payload.stopReason },
+    'MQTT: tổ hợp trạng thái không có trong đặc tả, bỏ qua',
   );
-  if (rows[0]) events.sessions.push(rows[0]);
 };
 
-const closeOpenSession = async (client, port, open, payload, now, events) => {
-  let finalEnergy = Number(open.energy_kwh);
-  let needsReview = false;
-  const reported = payload.energyKwh;
-  // Thiết bị khởi động lại gửi energyKwh = 0 -> giữ số lớn nhất đã ghi nhận, không làm mất tiền điện
-  if (reported !== null && reported !== undefined && reported > finalEnergy) {
-    if (isPlausibleIncrease(reported - finalEnergy, port.last_seen_at ?? open.started_at, now)) finalEnergy = reported;
-    else needsReview = true;
+// Máy trạng thái mục 5.2
+const processMessage = async (client, port, payload, session, prevSeenAt, now, events) => {
+  const { status } = payload;
+  const stopReason = payload.stopReason ?? null;
+  const reportedId = payload.sessionId ?? null;
+  const finish = async (target, { finalEnergy, endReason, needsReview = false, nextState }) =>
+    applyClose(
+      events,
+      target,
+      await finishSession(client, target, {
+        now,
+        finalEnergy,
+        endReason,
+        needsReview,
+        nextState: nextState ?? (status === 'idle' ? 'closed' : 'finished'),
+      }),
+    );
+  const updated = (target) => updateEnergy(client, port, target, payload, prevSeenAt, now, events);
+
+  if (reportedId === null) {
+    if (!session) {
+      if (status === 'charging') logger.warn({ portId: port.id }, 'MQTT: charging thiếu sessionId (firmware cũ)');
+    } else if (session.state === 'charging') {
+      // Mạch khởi động lại giữa phiên: mất bộ đếm, chỉ tính phần đã ghi nhận
+      await finish(session, { finalEnergy: Number(session.energy_kwh), endReason: 'device_restart' });
+    } else if (session.state === 'finished' && status === 'idle') {
+      applyClose(events, session, await closeAfterUnplug(client, session, { until: now }));
+    }
+    return;
   }
-  const closed = await finalizeSession(client, open, {
-    endedAt: now,
-    finalEnergy,
-    endReason: payload.status === 'fault' ? 'device_fault' : 'device_idle',
-    needsReview,
-  });
-  if (closed) events.sessions.push(closed);
+
+  if (!session) {
+    if (status === 'charging') {
+      const sent = await reconcileStop(client, port, null, reportedId, now, events);
+      // TODO(spec): phiếu không nói có báo lại mỗi bản tin không; chỉ báo khi vừa tạo lệnh dừng (đúng câu "đã gửi lệnh dừng")
+      if (sent) {
+        events.alerts.push({
+          type: 'unexpected_charging',
+          portId: port.id,
+          sessionId: reportedId,
+          message: `Cổng ${port.port_number} báo đang sạc phiên #${reportedId} mà server không có, đã gửi lệnh dừng`,
+        });
+      }
+    } else {
+      logger.warn({ portId: port.id, sessionId: reportedId, status }, 'MQTT: sessionId không khớp phiên nào, bỏ qua');
+    }
+    return;
+  }
+
+  switch (session.state) {
+    case 'starting': {
+      if (stopReason === 'plug_timeout') {
+        applyClose(events, session, await cancelSession(client, session, { now, endReason: 'plug_timeout' }));
+      } else if (status === 'charging') {
+        const { rows } = await client.query(
+          "UPDATE charging_sessions SET state = 'charging' WHERE id = $1 AND state = 'starting' RETURNING *",
+          [session.id],
+        );
+        track(events, rows[0]);
+        await updated(rows[0]);
+      } else if ((status === 'idle' || status === 'plugged') && stopReason === null) {
+        // Chưa cắm / đã cắm chờ điện: bằng chứng lệnh start đã ghi ở bước trước
+      } else if ((status === 'idle' || status === 'plugged') && stopReason === 'remote_stop') {
+        const mapped = await mapStopReason(client, session, stopReason, status);
+        await finish(session, { finalEnergy: payload.energyKwh ?? 0, ...mapped });
+      } else if (status === 'fault') {
+        applyClose(events, session, await cancelSession(client, session, { now, endReason: 'start_rejected' }));
+      } else if (status === 'finished') {
+        const row = await updated(session);
+        const mapped = await mapStopReason(client, row, stopReason, status);
+        await finish(row, { finalEnergy: Number(row.energy_kwh), ...mapped });
+      } else {
+        ignoreUnlisted(session, payload);
+      }
+      return;
+    }
+    case 'charging': {
+      if (status === 'charging') {
+        const row = await updated(session);
+        await checkWhileCharging(client, port, row, payload, now, events);
+      } else if (status === 'finished' || status === 'fault') {
+        const row = await updated(session);
+        const mapped = await mapStopReason(client, row, stopReason, status);
+        await finish(row, { finalEnergy: Number(row.energy_kwh), ...mapped, nextState: 'finished' });
+      } else if (status === 'idle') {
+        const row = await updated(session);
+        await finish(row, { finalEnergy: Number(row.energy_kwh), endReason: 'unplugged', nextState: 'closed' });
+      } else if (status === 'plugged') {
+        await finish(session, { finalEnergy: Number(session.energy_kwh), endReason: 'device_restart', nextState: 'finished' });
+      }
+      return;
+    }
+    case 'finished': {
+      if (status === 'idle') {
+        applyClose(events, session, await closeAfterUnplug(client, session, { until: now }));
+        return;
+      }
+      await recordShortfall(client, session, payload, events);
+      if (status === 'charging') await reconcileStop(client, port, session.id, session.id, now, events);
+      else checkIdleFeeStart(port, session, prevSeenAt, now, events);
+      return;
+    }
+    case 'closed': {
+      await recordShortfall(client, session, payload, events);
+      if (status === 'charging') await reconcileStop(client, port, session.id, session.id, now, events);
+      return;
+    }
+    case 'cancelled': {
+      if (status !== 'charging') return;
+      await recordShortfall(client, session, payload, events);
+      await reconcileStop(client, port, session.id, session.id, now, events);
+      return;
+    }
+    default:
+      ignoreUnlisted(session, payload);
+  }
 };
 
 const recordIncidents = async (client, port, status, now, events) => {
@@ -281,7 +395,7 @@ const recoverConditionIncident = (client, port, type, now) =>
 // Cửa sổ tính theo recorded_at của bản tin hiện tại (cùng đồng hồ với các dòng đã ghi), vì recorded_at
 // là giờ thiết bị khi lệch <= 5': lấy giờ server thì thiết bị chậm hơn 60 giây sẽ không có dòng nào.
 // Đọc lại telemetry vừa ghi nên bản tin hiện tại đã nằm trong cửa sổ.
-const countPowerSwings = async (client, portId, recordedAt) => {
+const countPowerSwings = async (client, portId, recordedAt, maxPowerKw) => {
   const { rows } = await client.query(
     `SELECT power_kw FROM telemetry
      WHERE port_id = $1 AND status = 'charging' AND power_kw IS NOT NULL
@@ -289,11 +403,13 @@ const countPowerSwings = async (client, portId, recordedAt) => {
      ORDER BY recorded_at, id`,
     [portId, new Date(recordedAt.getTime() - rules.POWER_SWING_WINDOW_SECONDS * 1000), recordedAt],
   );
+  // Cổng công suất lớn dao động tuyệt đối lớn hơn: ngưỡng theo tỉ lệ công suất cổng, tối thiểu POWER_SWING_KW
+  const step = Math.max(rules.POWER_SWING_KW, rules.POWER_SWING_RATIO * maxPowerKw);
   let swings = 0;
   let lastDirection = 0;
   for (let i = 1; i < rows.length; i += 1) {
     const delta = Number(rows[i].power_kw) - Number(rows[i - 1].power_kw);
-    if (Math.abs(delta) < rules.POWER_SWING_KW) continue;
+    if (Math.abs(delta) < step) continue;
     const direction = Math.sign(delta);
     if (direction !== lastDirection) swings += 1;
     lastDirection = direction;
@@ -326,11 +442,11 @@ const recordConditionIncidents = async (client, port, payload, now, events) => {
   }
 
   if (payload.powerKw === null || payload.powerKw === undefined) return;
-  const swings = await countPowerSwings(client, port.id, resolveRecordedAt(payload.timestamp, now));
+  const swings = await countPowerSwings(client, port.id, resolveRecordedAt(payload.timestamp, now), Number(port.max_power_kw));
   if (payload.status === 'charging' && swings >= rules.POWER_SWING_COUNT) {
     await openConditionIncident(
       client, port, 'power_unstable',
-      `Công suất nhảy ${swings} lần trong ${rules.POWER_SWING_WINDOW_SECONDS} giây (mỗi lần lệch ≥ ${rules.POWER_SWING_KW} kW)`,
+      `Công suất nhảy ${swings} lần trong ${rules.POWER_SWING_WINDOW_SECONDS} giây (mỗi lần lệch ≥ ${Math.max(rules.POWER_SWING_KW, rules.POWER_SWING_RATIO * Number(port.max_power_kw))} kW)`,
       now, events, 'port_power_unstable', 'công suất sạc dao động liên tục',
     );
   } else if (swings === 0) {
@@ -338,7 +454,7 @@ const recordConditionIncidents = async (client, port, payload, now, events) => {
   }
 };
 
-// Xử lý 1 bản tin MQTT. Trả { ignored } nếu bỏ qua, hoặc { sessionIds } để test kiểm tra.
+// Xử lý 1 bản tin status. Trả { ignored } nếu bỏ qua, hoặc { portId, sessionIds, commands } để test kiểm tra.
 const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
   const parsed = payloadSchema.safeParse(rawPayload);
   if (!parsed.success) {
@@ -352,16 +468,17 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
     return { ignored: 'topic_mismatch' };
   }
 
-  const events = { sessions: [], alerts: [], portOnlineAgain: false };
+  const events = { sessions: new Map(), wallets: [], alerts: [], commands: [], portOnlineAgain: false };
   const result = await withTransaction(async (client) => {
     const { rows: portRows } = await client.query(
-      `SELECT p.*, s.code AS station_code FROM ports p JOIN stations s ON s.id = p.station_id
+      `SELECT p.*, s.code AS station_code, s.owner_id FROM ports p JOIN stations s ON s.id = p.station_id
        WHERE s.code = $1 AND p.port_number = $2
        FOR UPDATE OF p`,
       [payload.stationId, payload.portId],
     );
     const port = portRows[0];
     if (!port) return null;
+    const prevSeenAt = port.last_seen_at;
 
     await client.query(
       `INSERT INTO telemetry (station_id, port_id, status, power_kw, energy_kwh, temperature, humidity, recorded_at)
@@ -381,17 +498,36 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
     await recordIncidents(client, port, payload.status, now, events);
     await recordConditionIncidents(client, port, payload, now, events);
 
-    const { rows: openRows } = await client.query(
-      'SELECT * FROM charging_sessions WHERE port_id = $1 AND ended_at IS NULL FOR UPDATE',
-      [port.id],
-    );
-    const open = openRows[0];
-    if (payload.status === 'charging') {
-      if (open) await updateOpenSession(client, port, open, payload, now, events);
-      else await openSession(client, port, payload, now, events);
-    } else if (open) {
-      await closeOpenSession(client, port, open, payload, now, events);
+    const reportedId = payload.sessionId ?? null;
+    const { rows: sessionRows } =
+      reportedId !== null
+        ? await client.query('SELECT * FROM charging_sessions WHERE id = $1 AND port_id = $2 FOR UPDATE', [
+            reportedId,
+            port.id,
+          ])
+        : await client.query(
+            'SELECT * FROM charging_sessions WHERE port_id = $1 AND ended_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',
+            [port.id],
+          );
+    const session = sessionRows[0] ?? null;
+
+    // Bản tin status kèm sessionId là bằng chứng mạch đã nhận lệnh (ack QoS 0 có thể mất)
+    if (reportedId !== null && session) {
+      await client.query(
+        `UPDATE device_commands SET status = 'accepted', acked_at = $2
+         WHERE session_id = $1 AND status = 'pending' AND action = 'start'`,
+        [session.id, now],
+      );
+      if (['finished', 'idle', 'fault'].includes(payload.status)) {
+        await client.query(
+          `UPDATE device_commands SET status = 'accepted', acked_at = $2
+           WHERE session_id = $1 AND status = 'pending' AND action = 'stop'`,
+          [session.id, now],
+        );
+      }
     }
+
+    await processMessage(client, port, payload, session, prevSeenAt, now, events);
     return port;
   });
 
@@ -400,6 +536,7 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
     return { ignored: 'unknown_port' };
   }
 
+  deviceCommands.dispatch(events.commands);
   notify.portUpdated({
     stationCode: result.station_code,
     portId: result.id,
@@ -408,10 +545,12 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
     online: true,
     recordedAt: now,
   });
-  for (const session of events.sessions) notify.sessionUpdated(toChargingSession(session));
+  const sessions = [...events.sessions.values()];
+  for (const session of sessions) notify.sessionUpdated(toChargingSession(session));
+  for (const wallet of events.wallets) notify.walletUpdated(wallet);
   for (const alert of events.alerts) notify.alert({ ...alert, stationCode: result.station_code });
 
-  return { portId: result.id, sessionIds: events.sessions.map((s) => s.id) };
+  return { portId: result.id, sessionIds: sessions.map((s) => s.id), commands: events.commands };
 };
 
-module.exports = { handleMessage, finalizeSession, billableIdleMinutes, idleFeeFor, isPlausibleIncrease };
+module.exports = { handleMessage, isPlausibleIncrease, mapStopReason };

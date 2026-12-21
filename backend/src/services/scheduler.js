@@ -2,6 +2,9 @@ const { logger } = require('../logger');
 const rules = require('../config/rules');
 const { runBookingJobs } = require('./bookingJobs');
 const { runWatchdog } = require('./watchdog');
+const { expireCommands } = require('./deviceCommands');
+const { runSessionJobs } = require('./sessionJobs');
+const { expireTopups } = require('./payments');
 
 // Chạy định kỳ các job nghiệp vụ (hết hạn cọc, no-show, booking check-in không có phiên) và
 // watchdog cổng mất kết nối. Khởi động trong server.js — không chạy khi test (test gọi job trực tiếp).
@@ -14,8 +17,19 @@ const safeRun = (name, fn) => () => {
 const start = ({ getMqttState }) => {
   const startedAt = Date.now();
   const interval = rules.WATCHDOG_INTERVAL_SECONDS * 1000;
+  const expireJob = safeRun('lệnh hết hạn', () => expireCommands({ now: new Date() }));
+  // Chạy ngay 1 lần: lệnh còn pending từ trước khi backend khởi động lại được xử lý luôn
+  expireJob();
   timers = [
+    setInterval(expireJob, rules.COMMAND_SCAN_SECONDS * 1000),
+    setInterval(
+      safeRun('phiên mất tín hiệu', () =>
+        runSessionJobs({ now: new Date(), startedAt, brokerConnectedSince: getMqttState().connectedSince }),
+      ),
+      interval,
+    ),
     setInterval(safeRun('booking jobs', runBookingJobs), interval),
+    setInterval(safeRun('nạp ví hết hạn', expireTopups), 30 * 1000),
     setInterval(
       safeRun('watchdog', () =>
         runWatchdog({ now: new Date(), startedAt, brokerConnectedSince: getMqttState().connectedSince }),

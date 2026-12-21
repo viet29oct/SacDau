@@ -1,22 +1,47 @@
 const { Router } = require('express');
+const pool = require('../db');
+const { withTransaction } = require('../db/transaction');
+const { authMiddleware, rbacMiddleware } = require('../middleware/auth');
+const { asyncHandler, ok } = require('../utils/http');
+const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
+const pricing = require('../services/pricing');
 
 const router = Router();
 
-// Public: giá và giờ phục vụ đọc từ env, frontend (trợ lý chat) lấy ở đây thay vì ghi cứng
-router.get('/config', (_req, res) => {
-  res.json({
-    success: true,
-    data: {
-      unitPricePerKwh: rules.UNIT_PRICE_PER_KWH,
-      bookingDepositVnd: rules.BOOKING_DEPOSIT_VND,
+// Public: bảng giá và các mức tiền đang dùng, frontend (trang sạc, trợ lý chat) lấy ở đây thay vì ghi cứng
+router.get(
+  '/config',
+  asyncHandler(async (_req, res) => {
+    ok(res, {
+      priceTiers: await pricing.listTiers(pool),
+      minBalance: rules.MIN_BALANCE_VND,
+      defaultAmountLimit: rules.DEFAULT_AMOUNT_LIMIT_VND,
+      idleGraceMinutes: rules.IDLE_GRACE_MINUTES,
       idleFeePerMin: rules.IDLE_FEE_PER_MIN,
       idleFeeCap: rules.IDLE_FEE_CAP,
-      serviceOpenHour: rules.SERVICE_OPEN_HOUR,
-      serviceCloseHour: rules.SERVICE_CLOSE_HOUR,
-    },
-    error: null,
-  });
-});
+    });
+  }),
+);
+
+// GET /price-tiers — public, bậc giá theo công suất cổng
+router.get(
+  '/price-tiers',
+  asyncHandler(async (_req, res) => {
+    ok(res, await pricing.listTiers(pool));
+  }),
+);
+
+// PUT /price-tiers (chỉ admin) — thay cả bảng. Phiên đang chạy giữ giá đã chụp lúc bắt đầu.
+router.put(
+  '/price-tiers',
+  authMiddleware,
+  rbacMiddleware('admin'),
+  asyncHandler(async (req, res) => {
+    const tiers = await withTransaction((client) => pricing.replaceTiers(client, req.body));
+    await logAudit(req.user.id, 'price_tiers.replace', { tiers });
+    ok(res, tiers);
+  }),
+);
 
 module.exports = router;

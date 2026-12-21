@@ -4,12 +4,14 @@ const { withTransaction } = require('../db/transaction');
 const { authMiddleware, rbacMiddleware, assertOwnerOrAdmin } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseBody } = require('../validation/validate');
-const { forceCloseSchema } = require('../validation/schemas');
+const { forceCloseSchema, startSessionSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
 const { SESSION_SELECT, toChargingSession } = require('../services/chargingSessions');
 const { findStationRowById, isPortOnline, stationNotFoundError } = require('../services/stations');
-const { finalizeSession } = require('../services/sessionEngine');
+const { closeAtLastReading } = require('../services/sessionClose');
+const { startSession, stopSession } = require('../services/sessionActions');
+const deviceCommands = require('../services/deviceCommands');
 const notify = require('../services/notify');
 
 const router = Router();
@@ -21,6 +23,40 @@ const parseSessionId = (raw) => {
 };
 
 const notAllowed = (message, details) => new AppError(409, 'SESSION_ACTION_NOT_ALLOWED', message, details);
+
+// Đọc lại phiên kèm tên trạm, mã cổng (dòng RETURNING của INSERT/UPDATE không có các cột này)
+const loadSession = async (id) => (await query(`${SESSION_SELECT} WHERE cs.id = $1`, [id])).rows[0];
+
+// POST /sessions { portCode, amountLimit? } — tài xế quét QR ở cổng rồi bấm Bắt đầu.
+// Tạo phiên starting và gửi lệnh start xuống mạch; điện chỉ có khi mạch nhận lệnh.
+router.post(
+  '/sessions',
+  authMiddleware,
+  rbacMiddleware('driver'),
+  asyncHandler(async (req, res) => {
+    const body = parseBody(startSessionSchema, req.body);
+    const { session, command } = await startSession(req.user, body);
+    deviceCommands.dispatch([command]);
+    const result = toChargingSession(await loadSession(session.id));
+    notify.sessionUpdated(result);
+    ok(res, result, 201);
+  }),
+);
+
+// POST /sessions/:id/stop — chủ phiên, đối tác của trạm hoặc admin. 202: lệnh đã gửi, phiên chốt
+// khi mạch báo finished (hoặc khi lệnh hết hạn mà mạch im).
+router.post(
+  '/sessions/:id/stop',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const id = parseSessionId(req.params.id);
+    const { session, command } = await stopSession(req.user, id);
+    if (command) deviceCommands.dispatch([command]);
+    const result = toChargingSession(await loadSession(session.id));
+    notify.sessionUpdated(result);
+    ok(res, result, 202);
+  }),
+);
 
 // GET /sessions/me — lịch sử phiên sạc + chi phí của chính tài xế
 router.get(
@@ -40,8 +76,6 @@ router.get(
     const id = parseSessionId(req.params.id);
     const { rows } = await query(
       `${SESSION_SELECT}
-       JOIN ports p ON p.id = cs.port_id
-       JOIN stations s ON s.id = p.station_id
        WHERE cs.id = $1`,
       [id],
     );
@@ -74,67 +108,65 @@ router.get(
     assertOwnerOrAdmin(req.user, station.owner_id);
 
     const { rows } = await query(
-      `${SESSION_SELECT} JOIN ports p ON p.id = cs.port_id WHERE p.station_id = $1 ORDER BY cs.started_at DESC`,
+      `${SESSION_SELECT} WHERE p.station_id = $1 ORDER BY cs.started_at DESC`,
       [stationId],
     );
     ok(res, rows.map(toChargingSession));
   }),
 );
 
-// POST /sessions/:id/force-close { energyKwh, note } — quản lý đóng phiên khi thiết bị mất kết nối.
-// Chặn dưới: không nhỏ hơn số đo cuối cùng (không xoá tiền điện đã sạc).
-// Chặn trên: số đo cuối + công suất tối đa × thời gian mất tín hiệu (không thổi phồng tiền của tài xế).
+// POST /sessions/:id/force-close { energyKwh, note } — admin đóng phiên đang sạc khi mạch mất kết nối
+// hoặc phiên đang chờ kiểm tra. Chặn dưới: không nhỏ hơn số đo cuối (không xoá tiền điện đã sạc).
+// Chặn trên: số đo cuối + công suất cổng × thời gian mất tín hiệu, không vượt giới hạn tiền của phiên.
 router.post(
   '/sessions/:id/force-close',
   authMiddleware,
-  rbacMiddleware('owner', 'admin'),
+  rbacMiddleware('admin'),
   asyncHandler(async (req, res) => {
     const id = parseSessionId(req.params.id);
     const { energyKwh, note } = parseBody(forceCloseSchema, req.body);
     const now = new Date();
 
-    const { closed, before } = await withTransaction(async (client) => {
-      const { rows } = await client.query(
-        `SELECT cs.*, p.last_seen_at, s.owner_id AS station_owner_id
-         FROM charging_sessions cs JOIN ports p ON p.id = cs.port_id JOIN stations s ON s.id = p.station_id
-         WHERE cs.id = $1
-         FOR UPDATE OF cs`,
-        [id],
-      );
+    const { closed, wallet, before } = await withTransaction(async (client) => {
+      // Khoá cổng trước rồi mới khoá phiên, cùng thứ tự với engine
+      const { rows: ref } = await client.query('SELECT port_id FROM charging_sessions WHERE id = $1', [id]);
+      if (!ref[0]) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy phiên sạc');
+      const { rows: portRows } = await client.query('SELECT * FROM ports p WHERE p.id = $1 FOR UPDATE OF p', [
+        ref[0].port_id,
+      ]);
+      const port = portRows[0];
+      const { rows } = await client.query('SELECT * FROM charging_sessions WHERE id = $1 FOR UPDATE', [id]);
       const session = rows[0];
-      if (!session) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy phiên sạc');
-      assertOwnerOrAdmin(req.user, session.station_owner_id);
-      if (session.ended_at) throw notAllowed('Phiên đã kết thúc');
+      if (session.state !== 'charging') throw notAllowed('Chỉ đóng tay phiên đang sạc');
 
-      const offline = !isPortOnline(session.last_seen_at, now.getTime());
-      if (!offline && !session.needs_review) {
+      if (isPortOnline(port.last_seen_at, now.getTime()) && !session.needs_review) {
         throw notAllowed('Chỉ đóng tay khi cổng mất kết nối hoặc phiên đang chờ kiểm tra');
       }
 
-      const lastEnergy = Number(session.energy_kwh);
-      const lostSince = new Date(session.last_seen_at ?? session.started_at).getTime();
+      const minEnergy = Number(session.energy_kwh);
+      const lostSince = new Date(port.last_seen_at ?? session.started_at).getTime();
       const lostHours = Math.max(now.getTime() - lostSince, 0) / (60 * 60 * 1000);
-      const maxEnergy = Math.round((lastEnergy + rules.MAX_PORT_POWER_KW * lostHours + rules.ENERGY_TOLERANCE_KWH) * 100) / 100;
-      if (energyKwh < lastEnergy || energyKwh > maxEnergy) {
-        throw notAllowed(`Số kWh phải nằm trong khoảng ${lastEnergy} - ${maxEnergy}`, {
-          minEnergyKwh: lastEnergy,
+      const limit = session.max_energy_kwh === null ? Infinity : Number(session.max_energy_kwh);
+      const maxEnergy =
+        Math.round(
+          Math.min(minEnergy + Number(port.max_power_kw) * lostHours + rules.ENERGY_TOLERANCE_KWH, limit) * 1000,
+        ) / 1000;
+      if (energyKwh < minEnergy || energyKwh > maxEnergy) {
+        throw notAllowed(`Số kWh phải nằm trong khoảng ${minEnergy} - ${maxEnergy}`, {
+          minEnergyKwh: minEnergy,
           maxEnergyKwh: maxEnergy,
         });
       }
 
-      // finalizeSession cập nhật có điều kiện "ended_at IS NULL" -> null nếu engine vừa đóng phiên
-      const result = await finalizeSession(client, session, {
-        endedAt: now,
-        finalEnergy: energyKwh,
-        endReason: 'manual_close',
-      });
-      if (!result) throw notAllowed('Phiên vừa được thiết bị đóng');
-      return { closed: result, before: lastEnergy };
+      const result = await closeAtLastReading(client, session, { now, endReason: 'manual_close', finalEnergy: energyKwh });
+      if (!result.session) throw notAllowed('Phiên vừa được thiết bị đóng');
+      return { closed: result.session, wallet: result.wallet, before: minEnergy };
     });
 
     await logAudit(req.user.id, 'session.force_close', { sessionId: id, energyBefore: before, energyKwh, note });
-    const session = toChargingSession(closed);
+    const session = toChargingSession(await loadSession(closed.id));
     notify.sessionUpdated(session);
+    if (wallet) notify.walletUpdated({ userId: closed.user_id, ...wallet });
     ok(res, session);
   }),
 );
