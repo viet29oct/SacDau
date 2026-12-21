@@ -1,6 +1,6 @@
 # Quy tắc làm việc nhóm — SacDau
 
-Luật chơi chung của nhóm 3 người làm SacDau, cộng 3 bạn chỉ làm phần GIS (mục 1). Mục tiêu: không ai lệch version, không ai sửa nhầm file của người khác, `git merge` không nổ conflict vì lý do ngớ ngẩn. Version công nghệ: `TECH_STACK.md` mục 1.
+Luật chơi chung của nhóm 3 người làm SacDau (mục 1). Mục tiêu: không ai lệch version, không ai sửa nhầm file của người khác, `git merge` không nổ conflict vì lý do ngớ ngẩn. Version công nghệ: `TECH_STACK.md` mục 1.
 
 ---
 
@@ -14,7 +14,7 @@ Chia theo **thư mục sở hữu** để mỗi người chủ yếu commit tron
 | **Người 2 — Phi** | IoT & thiết bị | `iot/` (sketch, mạch Wokwi, PlatformIO) | IoT |
 | **Người 3 — Huấn** | Không gian | `gis/`, trang bản đồ/biểu đồ trong `frontend/src/pages/` | GIS |
 
-**Nhóm GIS (môn HTTTKG, nhóm 6)** có 6 người: 3 người trên và 3 bạn Dương, Phong, Tiệp. Ba bạn này chỉ làm trong `gis/`, không đụng thư mục khác (CI chặn, mục 10). PR của nhóm GIS do Việt hoặc Phi duyệt (mục 9). Ai làm gì: [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md).
+**Nhóm GIS (môn HTTTKG, nhóm 6)** có 6 người: 3 người trên và 3 bạn Dương, Phong, Tiệp. Bài GIS đã nộp, chỉ còn vấn đáp 28/12/2026 ([`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md)). Ba bạn chỉ tham gia môn GIS, không làm SacDau nên không có trong `.github/members.txt`. Tài khoản không có trong bảng bị CI coi là vai trò `gis`, chỉ sửa được `gis/` (mục 10).
 
 > Toàn bộ backend hiện tại (kể cả `routes/stations.js` và xử lý MQTT `services/mqtt.js` + `sessionEngine.js`, ban đầu chia cho Người 3 và Người 2) đã được Người 1 viết trong Phase 5/5b. Người 2/3 muốn sửa các file này thì báo Người 1 trước. Phần màn hình frontend còn lại (tài xế, quản lý trạm, admin) **chưa chốt người làm** — xem `ROADMAP.md` mục "Cần cả nhóm chốt".
 
@@ -30,12 +30,12 @@ Người khác chỉ `require` để dùng (`const { query } = require('../db')`
 
 ## 3. Nhánh, commit, Pull Request
 
-- Mỗi người làm trên **nhánh riêng** (`Viet`, `Phi`, `Huan`, hoặc nhánh `feature/...` tách từ đó). Ba bạn chỉ làm GIS dùng nhánh `Duong`, `Phong`, `Tiep` (đã tạo sẵn trên GitHub). Danh sách nhánh của từng người: `.github/members.txt`. **Không code trực tiếp trên `main`.**
+- Mỗi người làm trên **nhánh riêng** (`Viet`, `Phi`, `Huan`, hoặc nhánh `feature/...` tách từ đó). Danh sách nhánh của từng người: `.github/members.txt`. **Không code trực tiếp trên `main`.**
 - Vào `main` qua Pull Request. Ai duyệt, ai được tự merge: mục 9.
 - Lấy code mới từ `main` đầu mỗi buổi và trước khi mở PR — pull trễ là nguyên nhân conflict lớn nhất. Dùng `git merge origin/main`, không rebase nhánh đã push. Cách làm chi tiết: `AGENTS.md` mục 2.
 - Dùng AI agent (Codex, Claude Code, Gemini…): theo `AGENTS.md`. Commit/PR không có dòng ghi công AI (`Co-Authored-By: Claude…`, `Generated with…`); hook `commit-msg` và CI sẽ chặn. Bật hook 1 lần sau khi clone: `git config core.hooksPath .githooks`.
 - Commit nhỏ, thường xuyên; message theo mẫu `feat: ...`, `fix: ...`, `docs: ...`, `chore: ...`.
-- **Lên nhánh mình trước, hết lỗi mới mở PR.** Mọi thay đổi commit và push lên nhánh của mình (`Viet`, `Phi`, `Huan`, `Duong`, `Phong`, `Tiep`), không push thẳng `main`. Chỉ mở PR vào `main` khi nhánh qua hết kiểm tra của phần đã sửa:
+- **Lên nhánh mình trước, hết lỗi mới mở PR.** Mọi thay đổi commit và push lên nhánh của mình (`Viet`, `Phi`, `Huan`), không push thẳng `main`. Chỉ mở PR vào `main` khi nhánh qua hết kiểm tra của phần đã sửa:
 
   | Sửa trong | Phải qua |
   |---|---|
