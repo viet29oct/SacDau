@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = ".pio/build/offline_test/firmware.bin"
+elf = ".pio/build/offline_test/firmware.elf"
