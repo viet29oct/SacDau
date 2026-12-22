@@ -183,6 +183,8 @@ export default function ChargePage() {
   const [stopError, setStopError] = useState('');
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState('');
+  // Vẽ lại mỗi giây khi trụ đang có người giữ, để hết giờ là mở khoá ngay cả khi mất WebSocket
+  useNow(Boolean(data?.port.reservedUntil));
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -212,7 +214,11 @@ export default function ChargePage() {
   // Trang này không nghe port:update, nhưng lượt giữ đổi thì nút Bắt đầu phải mở/khoá theo ngay
   useSocketEvent('port:hold', ({ portId }) => {
     if (!data || activeId) return;
-    if (portId === data.port.id || portId === findActiveHold(data.bookings ?? [])?.portId) load();
+    if (portId === data.port.id || portId === findActiveHold(data.bookings ?? [])?.portId) {
+      setStartError((err) => (err?.code === 'PORT_RESERVED' ? null : err));
+      setHoldError('');
+      load();
+    }
   });
 
   async function reloadSessions() {
@@ -336,6 +342,7 @@ export default function ChargePage() {
       await load();
     } catch (err) {
       setHoldError(err.message);
+      load();
     } finally {
       setHoldBusy(false);
     }
@@ -369,10 +376,10 @@ export default function ChargePage() {
           Số dư: {vnd(balance)} · <Link to={`/vi?from=${back}`} className="link">Nạp tiền</Link>
         </p>
         {heldByOther ? (
-          <p className="dv-hero__heads-up" role="status">Cổng đang được người khác giữ đến {hhmm(port.reservedUntil)}, hãy chọn trụ khác</p>
+          <p className="dv-hero__heads-up" role="status">Trụ đang được người khác giữ đến {hhmm(port.reservedUntil)}, hãy chọn trụ khác</p>
         ) : mine ? (
           <p className="dv-hero__note">
-            Bạn đang giữ trụ này đến {hhmm(myHold.endTime)} · <button type="button" className="dv-textbtn" disabled={holdBusy} onClick={cancelHold}>Huỷ giữ</button>
+            Bạn đang giữ trụ này đến {hhmm(myHold.endTime)} · <button type="button" className="dv-textbtn" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={cancelHold}>Huỷ giữ</button>
           </p>
         ) : (
           myHold && <p className="dv-hero__note">Bạn đang giữ trụ {myHold.portCode}. Bắt đầu sạc ở đây thì lượt giữ đó tự huỷ.</p>
@@ -395,7 +402,7 @@ export default function ChargePage() {
             </div>
           </div>
         ) : (
-          startError && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
+          startError && !(heldByOther && startError.code === 'PORT_RESERVED') && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
         )}
 
         <div className="ch-quick">

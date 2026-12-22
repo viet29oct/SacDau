@@ -253,7 +253,7 @@ export default function ChatAssistant() {
             <img className="assistant__avatar" src={mascotSrc(mood)} width="64" height="64" alt="" />
             <div className="assistant__who">
               <h2 className="assistant__title">Trợ lý SạcĐâu</h2>
-              <p className="assistant__scope">Hỏi về trạm, cách sạc, ví, giá sạc</p>
+              <p className="assistant__scope">Hỏi về trạm, giữ trụ, cách sạc, ví, giá</p>
             </div>
             <div className="assistant__tools">
               <button type="button" className="assistant__tool" onClick={clear} disabled={thinking}>
@@ -307,7 +307,7 @@ export default function ChatAssistant() {
               className="field__input"
               autoComplete="off"
               maxLength={MAX_LENGTH}
-              placeholder="Hỏi về cách sạc, nạp ví, giá…"
+              placeholder="Hỏi về cách sạc, giữ trụ, giá…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />

@@ -71,10 +71,6 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.ops-kpis--2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .ops-kpi {
   display: flex;
   flex-direction: column;
@@ -139,13 +135,6 @@
   color: var(--color-muted);
 }
 
-.ops-kpi__sub {
-  margin-top: 2px;
-  font-size: var(--text-xs, 0.8125rem);
-  line-height: 1.4;
-  color: var(--color-muted);
-}
-
 .ops-kpi--forest .ops-kpi__label {
   color: color-mix(in srgb, var(--color-mint) 82%, transparent);
 }
@@ -154,8 +143,7 @@
   color: var(--color-accent-2);
 }
 
-.ops-kpi--forest .ops-kpi__unit,
-.ops-kpi--forest .ops-kpi__sub {
+.ops-kpi--forest .ops-kpi__unit {
   color: var(--color-mint);
 }
 
@@ -567,37 +555,6 @@
   border-top: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
 }
 
-.ops-checkin {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  padding: 24px;
-  border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, var(--color-line));
-  background: linear-gradient(175deg, var(--color-paper-3) 0%, color-mix(in srgb, var(--color-mint) 32%, var(--color-paper-3)) 100%);
-  box-shadow: var(--shadow-soft);
-}
-
-.ops-checkin__code input {
-  min-height: 58px;
-  border-radius: 18px;
-  background: var(--color-paper-3);
-  text-align: center;
-  font-family: var(--font-display);
-  font-stretch: 75%;
-  font-size: 1.75rem;
-  font-weight: 900;
-  letter-spacing: 0.24em;
-  font-variant-numeric: tabular-nums;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 38%, var(--color-line));
-}
-
-.ops-checkin__code input::placeholder {
-  letter-spacing: 0.08em;
-  font-weight: 600;
-}
-
 .ops-bookings-list {
   display: flex;
   flex-direction: column;
@@ -731,13 +688,6 @@
   font-size: var(--text-xs, 0.8125rem);
   color: var(--color-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.ops-split-even {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
 }
 
 /* ---------- Quản trị (AdminStations, AdminUsers, AdminRefunds) ---------- */
@@ -1175,7 +1125,6 @@
   }
 
   .ops-station-stage,
-  .ops-split-even,
   .ops-admin-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1188,7 +1137,6 @@
 /* ---------- Responsive: <= 40rem (mobile 375px) ---------- */
 @media (max-width: 40rem) {
   .ops-kpis--4,
-  .ops-kpis--2,
   .ops-ports-grid,
   .ops-field-pair {
     grid-template-columns: minmax(0, 1fr);
@@ -1217,10 +1165,6 @@
 
   .ops-booking-item {
     padding: 12px 16px;
-  }
-
-  .ops-checkin {
-    padding: 18px 16px;
   }
 
   .ops-tabs {
@@ -1307,8 +1251,7 @@
 /* Thẻ nhấn: nền lime sáng thay cho xanh đậm, cùng tông với trang tài xế */
 .ops-kpi--forest { background: linear-gradient(155deg, #fff 20%, var(--color-lime-2)); color: var(--color-ink); }
 .ops-kpi--forest .ops-kpi__label,
-.ops-kpi--forest .ops-kpi__unit,
-.ops-kpi--forest .ops-kpi__sub { color: var(--color-ink-2); }
+.ops-kpi--forest .ops-kpi__unit { color: var(--color-ink-2); }
 .ops-kpi--forest .ops-kpi__value { color: var(--color-green-2); }
 
 /* Câu mô tả đầu trang không ngắt sớm */

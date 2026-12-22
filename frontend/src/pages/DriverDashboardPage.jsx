@@ -131,6 +131,7 @@ export default function DriverDashboardPage() {
     setWallet((w) => (w ? { ...w, balance } : w));
   });
   useSocketEvent('port:hold', () => {
+    setHoldError('');
     getMyBookings().then(setBookings).catch(() => {});
   });
   useSocketEvent('alert', (a) => {
@@ -158,6 +159,7 @@ export default function DriverDashboardPage() {
       setBookings((list) => list.map((b) => (b.id === booking.id ? booking : b)));
     } catch (err) {
       setHoldError(err.message);
+      getMyBookings().then(setBookings).catch(() => {});
     } finally {
       setHoldBusy(false);
     }
@@ -246,7 +248,7 @@ export default function DriverDashboardPage() {
           {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
           <div className="dv-hero__actions">
             <Link to={`/sac/${hold.portCode}`} className="btn btn--primary dv-cta">Mở trang sạc</Link>
-            <button type="button" className="dv-textbtn" disabled={holdBusy} onClick={releaseHold}>Huỷ giữ trụ</button>
+            <button type="button" className="dv-textbtn" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={releaseHold}>Huỷ giữ trụ</button>
           </div>
         </section>
       );

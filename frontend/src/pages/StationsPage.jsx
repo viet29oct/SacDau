@@ -64,8 +64,9 @@ export default function StationsPage() {
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
 
-  // Lượt giữ trụ của tài xế. Tải lỗi thì bỏ qua: trang vẫn tìm trạm được, server vẫn chặn khi bấm
-  const [myBookings, setMyBookings] = useState([]);
+  // Lượt giữ trụ của tài xế. null là chưa biết: không khoá nút, vì có thể chính
+  // mình đang giữ cổng đó, server vẫn chặn khi bấm
+  const [myBookings, setMyBookings] = useState(null);
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState(null);
   const loadMyBookings = useCallback(() => {
@@ -74,7 +75,7 @@ export default function StationsPage() {
   useEffect(() => {
     loadMyBookings();
   }, [loadMyBookings]);
-  const myHold = findActiveHold(myBookings, clockNow);
+  const myHold = findActiveHold(myBookings ?? [], clockNow);
 
   const [tab, setTab] = useState('all'); // 'free' | 'near' | 'all'
 
@@ -209,7 +210,7 @@ export default function StationsPage() {
     setHoldError(null);
     try {
       const booking = await createBooking(port.id);
-      setMyBookings((list) => [booking, ...list]);
+      setMyBookings((list) => [booking, ...(list ?? [])]);
       setReserved(port.id, booking.endTime);
     } catch (err) {
       setHoldError(err);
@@ -223,7 +224,7 @@ export default function StationsPage() {
     setHoldError(null);
     try {
       const booking = await cancelBooking(myHold.id);
-      setMyBookings((list) => list.map((b) => (b.id === booking.id ? booking : b)));
+      setMyBookings((list) => (list ?? []).map((b) => (b.id === booking.id ? booking : b)));
       setReserved(booking.portId, null);
     } catch (err) {
       setHoldError(err);
@@ -559,8 +560,9 @@ export default function StationsPage() {
                   }
 
                   const mine = myHold?.portId === p.id;
-                  const heldByOther = isReserved(p, clockNow) && !mine;
-                  const canCharge = !isDown && !heldByOther && (mine || state.tone === 'free' || p.status === 'plugged');
+                  const reserved = isReserved(p, clockNow);
+                  const heldByOther = myBookings !== null && reserved && !mine;
+                  const canCharge = !isDown && !heldByOther && (mine || reserved || state.tone === 'free' || p.status === 'plugged');
                   const canHold = !myHold && state.tone === 'free';
                   return (
                     <div key={p.id} className={`st-port st-port--static st-port--${state.tone}`}>

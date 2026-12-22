@@ -121,10 +121,10 @@ const INTENTS = [
     id: 'hold',
     kind: 'text',
     example: 'Giữ trụ trước thế nào?',
-    strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'giu tru', 'dat truoc', 'dat tram', 'dat cong', 'huy dat', 'huy dat cho', 'huy booking', 'booking', 'check in', 'checkin', 'ma check in', 'ma checkin', 'tra coc', 'dat coc', 'tien coc', 'hoan coc', 'mat coc', 'giu tru truoc', 'giu cong', 'giu 30 phut', 'huy giu', 'het gio giu'],
+    strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'giu tru', 'dat truoc', 'dat tram', 'dat cong', 'huy dat', 'huy dat cho', 'huy booking', 'booking', 'check in', 'checkin', 'ma check in', 'ma checkin', 'tra coc', 'dat coc', 'tien coc', 'hoan coc', 'mat coc', 'giu tru truoc', 'giu cong', 'giu 30 phut', 'huy giu', 'het gio giu', 'qua gio giu'],
     weak: ['dat lich', 'coc', 'den tram', 'toi tram', 'giu'],
     answer: () =>
-      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Để hết giờ 3 lần trong 24 giờ thì tạm không giữ được`,
+      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Đổi ý thì bấm "Huỷ giữ" ở trang chủ hoặc trang sạc\n• Để hết giờ 3 lần trong 24 giờ thì tạm không giữ được`,
   },
   {
     id: 'howToCharge',
@@ -178,7 +178,7 @@ const INTENTS = [
     strong: ['mat ket noi', 'bao tri', 'loi thiet bi', 'trang thai cong', 'cong dang sac', 'mau cong'],
     weak: ['trang thai', 'dang sac'],
     answer: () =>
-      'Trạng thái cổng cập nhật trực tiếp từ thiết bị:\n• Đang trống: quét QR để sạc ngay.\n• Đang sạc: có xe đang dùng.\n• Đang giữ chỗ: có người giữ trước, hết giờ hoặc họ huỷ thì trống lại.\n• Lỗi thiết bị / Mất kết nối: tạm không sạc được, hãy chọn trụ khác.\n• Bảo trì: quản lý trạm tạm đóng cổng.',
+      'Trạng thái cổng cập nhật trực tiếp từ thiết bị:\n• Đang trống: quét QR để sạc ngay.\n• Đã cắm súng: có xe vừa cắm, chưa bắt đầu sạc.\n• Đang sạc: có xe đang dùng.\n• Chờ rút súng: đã sạc xong, xe chưa rời trụ.\n• Đang giữ chỗ: có người giữ trước, hết giờ hoặc họ huỷ thì trống lại.\n• Lỗi thiết bị / Mất kết nối: tạm không sạc được, hãy chọn trụ khác.\n• Bảo trì: quản lý trạm tạm đóng cổng.',
   },
   {
     id: 'greeting',

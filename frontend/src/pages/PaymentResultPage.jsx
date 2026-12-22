@@ -48,7 +48,7 @@ const TOPUP_COPY = {
   waiting: { tone: 'wait', title: 'Đang chờ VNPay xác nhận…', lead: 'Ví sẽ được cộng ngay khi VNPay báo về. Bạn không cần làm gì thêm.' },
   slow: { tone: 'info', title: 'Chưa nhận được xác nhận từ VNPay.', lead: 'Ví chưa thay đổi. Nếu tiền đã bị trừ, ví vẫn được cộng khi VNPay báo về, bạn có thể xem lại ở trang Ví.' },
   ok: { tone: 'ok', title: 'Nạp tiền thành công', lead: '' },
-  failed: { tone: 'bad', title: 'Nạp tiền không thành công, ví chưa bị trừ', lead: '' },
+  failed: { tone: 'bad', title: 'Nạp tiền không thành công, ví chưa được cộng tiền', lead: '' },
   notfound: { tone: 'info', title: 'Không tra được giao dịch nạp này.', lead: 'Số dư mới nhất luôn có ở trang Ví.' },
   error: { tone: 'bad', title: 'Chưa tải được trạng thái giao dịch.', lead: '' },
   login: COPY.login,
@@ -172,7 +172,7 @@ function TopupResult({ status, txnRef }) {
 // Mở lại link kết quả cũ, hoặc mở ở trình duyệt khác nơi bấm nạp: không có giao dịch nào để đối chiếu,
 // và status trên URL sửa được nên không dùng nó để báo thành công
 function PlainResult({ status, reason }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const copy = reason === 'invalid_signature' ? COPY.invalid : status ? COPY.notfound : COPY.none;
   const isDriver = user?.role === 'driver';
   return (
@@ -183,10 +183,12 @@ function PlainResult({ status, reason }) {
           <StatusMark tone={copy.tone} />
           <h1 className="pr-title">{copy.title}</h1>
           <p className="pr-lead">{copy.lead}</p>
-          <div className="pr-actions">
-            <Link to={isDriver ? '/vi' : '/'} className="btn btn--primary pr-cta">{isDriver ? 'Về ví' : 'Về trang chủ'}</Link>
-            {isDriver && <Link to="/lich-su" className="pr-link">Xem lịch sử</Link>}
-          </div>
+          {!authLoading && (
+            <div className="pr-actions">
+              <Link to={isDriver ? '/vi' : '/'} className="btn btn--primary pr-cta">{isDriver ? 'Về ví' : 'Về trang chủ'}</Link>
+              {isDriver && <Link to="/lich-su" className="pr-link">Xem lịch sử</Link>}
+            </div>
+          )}
         </section>
       </main>
     </>

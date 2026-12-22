@@ -203,7 +203,7 @@ function ReportsPageContent() {
       )}
 
       {revenue && usage && (
-        <div className="ops-split-even">
+        <>
           <section className="ops-card" aria-label="Doanh thu theo trạm">
             <div className="ops-card__head">
               <h2 className="ops-card__title">Doanh thu theo trạm</h2>
@@ -281,7 +281,7 @@ function ReportsPageContent() {
               </div>
             )}
           </section>
-        </div>
+        </>
       )}
     </div>
   );
