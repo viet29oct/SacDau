@@ -20,7 +20,16 @@ const when = (iso) => {
   const p = vnParts(iso);
   return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 };
-const placeOf = (s) => [s.stationName, s.portCode].filter(Boolean).join(' · ') || '—';
+const placeOf = (s) => {
+  if (!s.stationName && !s.portCode) return '—';
+  return (
+    <>
+      {s.stationName}
+      {s.stationName && s.portCode && ' · '}
+      {s.portCode && <span className="hs-nowrap">{s.portCode}</span>}
+    </>
+  );
+};
 
 function groupByMonth(list) {
   const groups = new Map();

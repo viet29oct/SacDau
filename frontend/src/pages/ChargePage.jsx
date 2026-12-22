@@ -316,7 +316,7 @@ export default function ChargePage() {
       {head}
       <section className="dv-hero dv-hero--light" aria-labelledby="ch-port-h">
         <div className="dv-hero__top">
-          <p id="ch-port-h" className="dv-eyebrow">
+          <p id="ch-port-h" className="dv-eyebrow ch-eyebrow--units">
             Công suất tối đa {port.maxPowerKw ?? '—'} kW · {port.pricePerKwh == null ? '—' : vnd(port.pricePerKwh)}/kWh
           </p>
           <p className={`dv-chip${ps.tone === 'down' ? ' dv-chip--warn' : ''}`}>{ps.text}</p>

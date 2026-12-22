@@ -218,6 +218,8 @@ export default function DriverDashboardPage() {
       title = <>Quét mã QR trên trụ để <em>bắt đầu sạc</em></>;
       hero = (
         <section className="dv-hero dv-hero--idle" aria-label="Bắt đầu sạc">
+          <p className="dv-hero__lead">Mỗi trụ có mã in sẵn, ví dụ ST01-1.</p>
+          <p className="dv-hero__note">Quét QR bằng camera điện thoại hoặc nhập mã để mở trang sạc. Ví cần tối thiểu 20.000đ.</p>
           <div className="dv-hero__actions">
             <Link to="/sac" className="btn btn--primary dv-cta">Nhập mã cổng</Link>
             <Link to="/stations" className="link">Tìm trạm</Link>

@@ -502,7 +502,7 @@ function StationDashboardPageContent() {
                     return (
                       <tr key={s.id} className={s.needsReview ? 'ops-row--down' : undefined}>
                         <td>#{s.id}</td>
-                        <td>#{s.userId ?? '—'}</td>
+                        <td>{s.userId == null ? '—' : `#${s.userId}`}</td>
                         <td>{s.portCode ?? '—'}</td>
                         <td>
                           <span className={`ops-chip ops-chip--${st.tone}`}>{st.text}</span>

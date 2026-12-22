@@ -79,7 +79,7 @@ export default function LoginPage() {
 
       <main id="main" className="ops-auth__card keep-motion">
         <h1 className="ops-auth__title">Đăng nhập SạcĐâu</h1>
-        <p className="ops-auth__sub">Theo dõi cổng trống, đặt chỗ và phiên sạc.</p>
+        <p className="ops-auth__sub">Theo dõi cổng trống, ví và phiên sạc.</p>
 
         <form onSubmit={handleSubmit} className="ops-auth__form">
           <Input
