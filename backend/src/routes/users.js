@@ -4,6 +4,7 @@ const { query } = require('../db');
 const { assertOwnerOrAdmin, authMiddleware, rbacMiddleware } = require('../middleware/auth');
 const { emailTakenError, findUserById, isUniqueViolation, toUser } = require('../services/users');
 const { logAudit } = require('../services/audit');
+const { disconnectUser } = require('../services/websocket');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { createUserSchema, updateUserSchema, userStatusSchema } = require('../validation/schemas');
 const { parseBody, validateBody } = require('../validation/validate');
@@ -68,6 +69,8 @@ router.patch(
     }
 
     const { rows } = await query('UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *', [isActive, id]);
+    // HTTP đã tự chặn ở authMiddleware, còn WebSocket đang mở thì phải đóng ở đây
+    if (!isActive) disconnectUser(id);
     await logAudit(req.user.id, 'user.status', { targetId: id, isActive });
     ok(res, toUser(rows[0]));
   }),

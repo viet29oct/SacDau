@@ -14,6 +14,12 @@ const errorHandler = (err, _req, res, _next) => {
     fail(res, 400, 'VALIDATION_ERROR', 'Body không phải JSON hợp lệ');
     return;
   }
+  // Body vượt giới hạn của express.json() (mặc định 100 KB). contracts.md chưa có mã riêng cho 413
+  // và không được tự đặt mã mới, nên giữ VALIDATION_ERROR, chỉ đổi status.
+  if (err?.type === 'entity.too.large') {
+    fail(res, 413, 'VALIDATION_ERROR', 'Dữ liệu gửi lên quá lớn');
+    return;
+  }
   console.error(err);
   // Không trả err.message ra ngoài để tránh lộ chi tiết nội bộ (câu SQL, stack...)
   fail(res, 500, 'INTERNAL_ERROR', 'Lỗi máy chủ');

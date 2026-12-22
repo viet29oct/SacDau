@@ -57,7 +57,12 @@ const vnDayRange = (dateStr, now = new Date()) => {
     parts = [vn.getUTCFullYear(), vn.getUTCMonth() + 1, vn.getUTCDate()];
   }
   const [y, m, d] = parts;
-  const from = new Date(Date.UTC(y, m - 1, d) - VN_OFFSET_MS);
+  const utcMidnight = new Date(Date.UTC(y, m - 1, d));
+  // Date.UTC tự cuộn ngày không tồn tại (2026-13-45 thành 14/02/2027), dựng xong phải so lại
+  if (utcMidnight.getUTCFullYear() !== y || utcMidnight.getUTCMonth() !== m - 1 || utcMidnight.getUTCDate() !== d) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'date không phải ngày hợp lệ');
+  }
+  const from = new Date(utcMidnight.getTime() - VN_OFFSET_MS);
   return { from, to: new Date(from.getTime() + 24 * 60 * rules.MINUTE_MS) };
 };
 

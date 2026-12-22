@@ -4,7 +4,8 @@ const rules = require('../config/rules');
 const notify = require('./notify');
 
 // Watchdog phát hiện cổng mất kết nối (thiết bị im lặng > 60s, tính theo giờ server).
-// Không tự đóng phiên đang mở (chưa biết chỉ số cuối) — chỉ gắn needsReview để quản lý xử lý.
+// Chỉ mở incident offline, không đụng phiên đang mở: có mạng lại thì phiên tính tiền bình thường,
+// quá 30 phút mới tự chốt và gắn needsReview (sessionJobs.js, LUONG mục 8.8).
 //
 // Ân hạn để không đánh offline oan hàng loạt:
 // - 90s đầu sau khi backend khởi động / kết nối lại broker (chưa kịp nhận bản tin mới);
@@ -34,7 +35,6 @@ const runWatchdog = async ({ now = new Date(), startedAt, brokerConnectedSince }
        ON CONFLICT (port_id, type) WHERE resolved_at IS NULL DO UPDATE SET recovered_at = NULL`,
       [port.id, now],
     );
-    await query('UPDATE charging_sessions SET needs_review = true WHERE port_id = $1 AND ended_at IS NULL', [port.id]);
     notify.portUpdated({ stationCode: port.station_code, portId: port.id, status: port.status, online: false, recordedAt: now });
     notify.alert({
       type: 'port_offline',

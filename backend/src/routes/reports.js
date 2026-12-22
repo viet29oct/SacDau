@@ -16,7 +16,13 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const parseBound = (value, edge) => {
   if (!value) return null;
   if (typeof value === 'string' && DATE_ONLY.test(value)) {
-    const day = vnDayRange(value);
+    let day;
+    try {
+      day = vnDayRange(value);
+    } catch {
+      // Ngày không tồn tại (2026-02-30): trả Invalid Date để báo chung một câu với from=abc
+      return new Date(NaN);
+    }
     return edge === 'from' ? day.from : new Date(day.to.getTime() - 1);
   }
   return new Date(value);

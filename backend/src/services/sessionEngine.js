@@ -66,15 +66,9 @@ const FEE_ELIGIBLE_REASONS = ['energy_limit', 'user_stop', 'vehicle_full'];
 const mapStopReason = async (client, session, stopReason, status) => {
   if (DIRECT_END_REASONS[stopReason]) return { endReason: DIRECT_END_REASONS[stopReason], needsReview: false };
   if (stopReason === 'remote_stop') {
-    const { rows } = await client.query(
-      `SELECT stop_cause FROM device_commands
-       WHERE session_id = $1 AND action = 'stop' AND stop_cause <> 'reconcile'
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      [session.id],
-    );
-    if (!rows[0]) return { endReason: 'staff_stop', needsReview: true };
-    return { endReason: deviceCommands.endReasonForStopCause(rows[0].stop_cause), needsReview: false };
+    const cause = await deviceCommands.latestStopCause(client, session.id);
+    if (!cause) return { endReason: 'staff_stop', needsReview: true };
+    return { endReason: deviceCommands.endReasonForStopCause(cause), needsReview: false };
   }
   if (!stopReason && status === 'fault') return { endReason: 'device_fault', needsReview: false };
   if (!stopReason && status === 'finished') return { endReason: 'device_fault', needsReview: true };
@@ -195,6 +189,24 @@ const reconcileStop = async (client, port, sessionRowId, reportedSessionId, now,
   return true;
 };
 
+// Phiên starting vừa sang charging mà người dùng đã bấm Dừng: lệnh stop cũ có thể đã bị coi là nhận
+// hoặc đã hết hạn khi mạch còn chờ cắm súng -> gửi lại, trừ khi còn lệnh stop đang chờ.
+const resendStopIfMissing = async (client, port, session, now, events) => {
+  const { rows } = await client.query(
+    "SELECT 1 FROM device_commands WHERE session_id = $1 AND action = 'stop' AND status = 'pending'",
+    [session.id],
+  );
+  if (rows[0]) return;
+  const cause = (await deviceCommands.latestStopCause(client, session.id)) ?? 'user';
+  await createStop(client, port, session, cause, now, events);
+};
+
+// Trụ mất mạng lúc chờ rút súng: chỉ tính phí tới bản tin cuối trước khi mất mạng (mục 7)
+const unplugUntil = (prevSeenAt, now) =>
+  prevSeenAt && now.getTime() - new Date(prevSeenAt).getTime() > rules.OFFLINE_AFTER_SECONDS * 1000
+    ? new Date(prevSeenAt)
+    : now;
+
 // Phiên finished đang chờ rút súng: báo 1 lần khi vừa qua 15 phút ân hạn (5.5c)
 const checkIdleFeeStart = (port, session, prevSeenAt, now, events) => {
   if (!FEE_ELIGIBLE_REASONS.includes(session.end_reason) || !session.finished_at) return;
@@ -246,7 +258,7 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
       // Mạch khởi động lại giữa phiên: mất bộ đếm, chỉ tính phần đã ghi nhận
       await finish(session, { finalEnergy: Number(session.energy_kwh), endReason: 'device_restart' });
     } else if (session.state === 'finished' && status === 'idle') {
-      applyClose(events, session, await closeAfterUnplug(client, session, { until: now }));
+      applyClose(events, session, await closeAfterUnplug(client, session, { until: unplugUntil(prevSeenAt, now) }));
     }
     return;
   }
@@ -279,13 +291,20 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
           [session.id],
         );
         track(events, rows[0]);
-        await updated(rows[0]);
+        const row = await updated(rows[0]);
+        if (row.stop_requested_at) await resendStopIfMissing(client, port, row, now, events);
       } else if ((status === 'idle' || status === 'plugged') && stopReason === null) {
         // Chưa cắm / đã cắm chờ điện: bằng chứng lệnh start đã ghi ở bước trước
       } else if ((status === 'idle' || status === 'plugged') && stopReason === 'remote_stop') {
         const mapped = await mapStopReason(client, session, stopReason, status);
-        if ((payload.energyKwh ?? 0) > 0) {
-          await finish(session, { finalEnergy: payload.energyKwh, ...mapped });
+        // Số kWh mạch báo cũng phải qua updateEnergy: cắt theo max_energy_kwh, chặn mức tăng vô lý
+        const row = await updated(session);
+        if (Number(row.energy_kwh) > 0) {
+          await finish(row, {
+            finalEnergy: Number(row.energy_kwh),
+            ...mapped,
+            needsReview: mapped.needsReview || row.needs_review,
+          });
         } else {
           // Dừng trước khi cắm súng: chưa có điện nào, coi như phiên không bắt đầu được
           applyClose(events, session, await cancelSession(client, session, { now, endReason: mapped.endReason }));
@@ -319,7 +338,7 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
     }
     case 'finished': {
       if (status === 'idle') {
-        applyClose(events, session, await closeAfterUnplug(client, session, { until: now }));
+        applyClose(events, session, await closeAfterUnplug(client, session, { until: unplugUntil(prevSeenAt, now) }));
         return;
       }
       await recordShortfall(client, session, payload, events);
@@ -523,7 +542,12 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
          WHERE session_id = $1 AND status = 'pending' AND action = 'start'`,
         [session.id, now],
       );
-      if (['finished', 'idle', 'fault'].includes(payload.status)) {
+      // Lúc chờ cắm súng mạch vẫn gửi heartbeat idle/plugged kèm sessionId: chưa có stopReason thì
+      // chưa phải mạch đã thực hiện stop, để lệnh stop hết hạn và xử lý tiếp
+      const stopDone =
+        ['finished', 'fault'].includes(payload.status) ||
+        (['idle', 'plugged'].includes(payload.status) && has(payload.stopReason));
+      if (stopDone) {
         await client.query(
           `UPDATE device_commands SET status = 'accepted', acked_at = $2
            WHERE session_id = $1 AND status = 'pending' AND action = 'stop'`,

@@ -90,6 +90,18 @@ describe('GET /reports/revenue', () => {
     expect(res.status).toBe(400);
   });
 
+  it('ngày không tồn tại (tháng 13, 30/02) -> 400, không cuộn sang ngày khác', async () => {
+    const admin = await createAdmin();
+    const revenue = (from) =>
+      request(app).get('/reports/revenue').query({ from }).set('Authorization', `Bearer ${admin.accessToken}`);
+    for (const from of ['2026-13-45', '2026-02-30']) {
+      const res = await revenue(from);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    expect((await revenue('2026-02-28')).status).toBe(200);
+  });
+
   it('from/to dạng YYYY-MM-DD lấy trọn ngày theo giờ VN', async () => {
     await seed();
     const admin = await createAdmin();

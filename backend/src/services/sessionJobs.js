@@ -4,11 +4,13 @@ const { logger } = require('../logger');
 const rules = require('../config/rules');
 const { toChargingSession } = require('./chargingSessions');
 const notify = require('./notify');
+const deviceCommands = require('./deviceCommands');
 const { cancelSession, closeAfterUnplug, closeAtLastReading } = require('./sessionClose');
 
 // Job định kỳ cho phiên mà mạch không còn báo gì:
 // - mất tín hiệu quá 30 phút -> chốt theo số đo cuối (charging) hoặc tính phí tới bản tin cuối (finished);
-// - phiên starting quá 150 giây mà không còn lệnh start chờ ack -> huỷ.
+// - phiên starting quá 150 giây mà không còn lệnh start chờ ack -> huỷ (no_response, hoặc lý do theo
+//   lệnh stop nếu người dùng đã bấm Dừng).
 // Giống watchdog: backend mất broker hoặc mới khởi động chưa đủ 30 phút thì chưa kết luận mất tín hiệu.
 
 const MINUTE_MS = rules.MINUTE_MS;
@@ -80,7 +82,10 @@ const cancelStaleStarting = async (now) => {
         [cutoff, id],
       );
       if (!still[0]) return null;
-      return { session, result: await cancelSession(client, session, { now, endReason: 'no_response' }) };
+      // Người dùng đã bấm Dừng trước khi cắm súng -> lý do theo lệnh stop, không đổ cho trụ im
+      const cause = session.stop_requested_at ? await deviceCommands.latestStopCause(client, session.id) : null;
+      const endReason = cause ? deviceCommands.endReasonForStopCause(cause) : 'no_response';
+      return { session, result: await cancelSession(client, session, { now, endReason }) };
     });
     if (out?.result.session) {
       cancelled.push(id);

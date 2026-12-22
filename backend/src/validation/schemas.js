@@ -60,8 +60,15 @@ const updateUserSchema = z
 const latField = z.number({ error: () => 'lat phải là số' }).gte(-90).lte(90);
 const lngField = z.number({ error: () => 'lng phải là số' }).gte(-180).lte(180);
 const stationNameField = z.string({ error: () => 'name là bắt buộc' }).trim().min(1).max(200);
-// Mã trạm IoT gửi lên MQTT (vd "ST01"), khác với name hiển thị — xem contracts.md mục 1
-const stationCodeField = z.string({ error: () => 'code là bắt buộc' }).trim().min(1).max(50);
+// Mã trạm IoT gửi lên MQTT (vd "ST01"), khác với name hiển thị — xem contracts.md mục 1.
+// Chỉ chữ in hoa/số/gạch dưới: mã này nằm trong mã cổng trên QR (frontend luôn viết hoa, route
+// /ports/by-code chỉ nhận [A-Za-z0-9_]) và làm username MQTT, ký tự lạ thì QR không mở được.
+const stationCodeField = z
+  .string({ error: () => 'code là bắt buộc' })
+  .trim()
+  .min(1)
+  .max(50)
+  .regex(/^[A-Z0-9_]+$/, 'Mã trạm chỉ gồm chữ in hoa, số và dấu gạch dưới');
 
 const createStationSchema = z.object({
   name: stationNameField,
