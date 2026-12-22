@@ -12,6 +12,7 @@ import {
   getPortByCode,
   getWallet,
   idleGraceLeftMs,
+  laterSession,
   startSession,
   stopSession,
   useLiveSession,
@@ -219,7 +220,8 @@ export default function ChargePage() {
     setStopError('');
     setStopping(true);
     try {
-      setSession(await stopSession(activeId));
+      const updated = await stopSession(activeId);
+      setSession((prev) => laterSession(prev, updated));
     } catch (err) {
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED') refresh();
       else setStopError(err.message);
@@ -310,6 +312,10 @@ export default function ChargePage() {
   const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished';
   const back = `/sac/${code}`;
   const lowBalance = startError?.code === 'INSUFFICIENT_BALANCE' ? startError.details ?? {} : null;
+  // Dưới mức tối thiểu thì server chắc chắn từ chối: báo trước, khoá nút thay vì ước tính theo số dư 0đ
+  const minBalance = config.minBalance;
+  const belowMin = balance < minBalance;
+  const minTopup = Math.max(minBalance, minBalance - balance);
 
   return (
     <div className="dv">
@@ -331,6 +337,13 @@ export default function ChargePage() {
             <p className="dv-hero__note">Cần nạp ít nhất {money(lowBalance.minTopup)}</p>
             <div className="dv-confirm__actions">
               <Link to={`/vi?amount=${lowBalance.minTopup ?? ''}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
+            </div>
+          </div>
+        ) : belowMin ? (
+          <div className="dv-confirm" role="status">
+            <p className="dv-hero__lead">Cần tối thiểu {vnd(minBalance)} để bắt đầu sạc</p>
+            <div className="dv-confirm__actions">
+              <Link to={`/vi?amount=${minTopup}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
             </div>
           </div>
         ) : (
@@ -355,13 +368,17 @@ export default function ChargePage() {
           onChange={(e) => setAmount(e.target.value)}
           error={tooSmall ? 'Tối thiểu 1.000đ' : ''}
         />
-        <p className="dv-hero__note">
-          ≈ {kwh3(est.kwh)} kWh, khoảng {Number.isFinite(est.minutes) ? est.minutes : '—'} phút (ước tính: xe có thể nhận ít hơn công suất trụ, gần đầy pin sẽ chậm lại)
-        </p>
-        {amountNum > balance && <p className="dv-hero__heads-up">Số dư chỉ đủ {vnd(used)}, trụ sẽ dừng ở mức này</p>}
+        {!belowMin && (
+          <>
+            <p className="dv-hero__note">
+              ≈ {kwh3(est.kwh)} kWh, khoảng {Number.isFinite(est.minutes) ? est.minutes : '—'} phút (ước tính: xe có thể nhận ít hơn công suất trụ, gần đầy pin sẽ chậm lại)
+            </p>
+            {amountNum > balance && <p className="dv-hero__heads-up">Số dư chỉ đủ {vnd(used)}, trụ sẽ dừng ở mức này</p>}
+          </>
+        )}
         <p className="dv-hero__note">Cắm súng vào xe trước, hoặc trong vòng 2 phút sau khi bấm</p>
         <div className="dv-hero__actions">
-          <button type="button" className="btn btn--primary dv-cta" disabled={portBlocked || tooSmall || busy} aria-busy={busy || undefined} onClick={start}>
+          <button type="button" className="btn btn--primary dv-cta" disabled={portBlocked || tooSmall || belowMin || busy} aria-busy={busy || undefined} onClick={start}>
             Bắt đầu sạc
           </button>
         </div>

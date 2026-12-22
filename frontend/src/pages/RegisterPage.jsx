@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { dashboardPathForRole } from '../utils/roleDashboard';
+import { afterAuthPath } from '../utils/roleDashboard';
 import Input from '../components/ui/Input';
 import PasswordInput from '../components/auth/PasswordInput';
 import ChargingBattery from '../components/auth/ChargingBattery';
@@ -11,6 +11,8 @@ import '../styles/ops.css';
 export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  // Tới từ trang đăng nhập (vd đang mở trang trụ): đăng ký xong quay lại đúng trang đó
+  const location = useLocation();
   const tiltRef = useRef(null);
   // Tự đăng ký luôn là tài xế; tài khoản quản lý trạm do admin cấp (docs/LUONG_NGHIEP_VU.md mục 2)
   const [form, setForm] = useState({ name: '', email: '', password: '' });
@@ -55,7 +57,7 @@ export default function RegisterPage() {
     try {
       const user = await register({ ...form, captchaToken });
       setDone(true);
-      leaveTimer.current = setTimeout(() => navigate(dashboardPathForRole(user.role), { replace: true }), 1600);
+      leaveTimer.current = setTimeout(() => navigate(afterAuthPath(location.state, user.role), { replace: true }), 1600);
     } catch (err) {
       setError(err.message ?? 'Đăng ký thất bại');
       // Token đã bị backend dùng, lần gửi sau cần token mới
@@ -143,7 +145,7 @@ export default function RegisterPage() {
           </p>
           <p className="ops-auth__alt">
             Đã có tài khoản?{' '}
-            <Link to="/login" className="link">
+            <Link to="/login" state={location.state} className="link">
               Đăng nhập
             </Link>
           </p>

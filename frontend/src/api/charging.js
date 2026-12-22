@@ -50,6 +50,11 @@ export const TX_TYPE_LABEL = { topup: 'Nạp ví', charge: 'Tiền điện', idl
 export const FALLBACK_CONFIG = { priceTiers: [], minBalance: 20000, defaultAmountLimit: 100000, idleGraceMinutes: 15, idleFeePerMin: 1000, idleFeeCap: 100000 };
 
 export const findOpenSession = (sessions) => sessions.find((s) => OPEN_STATES.includes(s.state)) ?? null;
+
+// Phản hồi HTTP của /stop có thể tới sau session:update (finished), nên không để bản cũ hơn đè lên
+const STATE_ORDER = { starting: 0, charging: 1, finished: 2, closed: 3, cancelled: 3 };
+export const laterSession = (prev, next) =>
+  prev?.id === next.id && STATE_ORDER[prev.state] > STATE_ORDER[next.state] ? prev : next;
 // Ước tính cho trang sạc: kWh làm tròn xuống 3 số lẻ, phút làm tròn lên
 export const estimateCharge = (amount, pricePerKwh, maxPowerKw) => {
   const kwh = Math.floor((amount / pricePerKwh) * 1000) / 1000;

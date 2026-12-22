@@ -167,7 +167,7 @@ export default function DriverDashboardPage() {
   switch (kind) {
     case 'charging': {
       const starting = open.state === 'starting';
-      title = <>Đang sạc ở <em>{open.portCode}</em></>;
+      title = starting ? <>Đang khởi động trụ <em>{open.portCode}</em></> : <>Đang sạc ở <em>{open.portCode}</em></>;
       hero = (
         <section className="dv-hero dv-hero--charging" aria-labelledby="dv-hero-h">
           <div className="dv-hero__top">

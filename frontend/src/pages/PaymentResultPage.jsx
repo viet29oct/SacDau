@@ -102,47 +102,128 @@ function StatusMark({ tone }) {
 }
 
 const TOPUP_POLL_MS = 2000;
-const TOPUP_POLL_FOR = 10000;
+const TOPUP_POLL_FOR = 30000;
 
-// Kết quả nạp ví: IPN có thể tới sau vài giây nên hỏi lại số dư trong 10 giây đầu
-function TopupResult({ status }) {
-  const ok = status === 'success';
+const TOPUP_COPY = {
+  checking: COPY.checking,
+  waiting: { tone: 'wait', title: 'Đang chờ VNPay xác nhận…', lead: 'Ví sẽ được cộng ngay khi VNPay báo về. Bạn không cần làm gì thêm.' },
+  slow: { tone: 'info', title: 'Chưa nhận được xác nhận từ VNPay.', lead: 'Ví chưa thay đổi. Nếu tiền đã bị trừ, ví vẫn được cộng khi VNPay báo về, bạn có thể xem lại ở trang Ví.' },
+  ok: { tone: 'ok', title: 'Nạp tiền thành công', lead: '' },
+  failed: { tone: 'bad', title: 'Nạp tiền không thành công, ví chưa bị trừ', lead: '' },
+  notfound: { tone: 'info', title: 'Không tra được giao dịch nạp này.', lead: 'Số dư mới nhất luôn có ở trang Ví.' },
+  error: { tone: 'bad', title: 'Chưa tải được trạng thái giao dịch.', lead: '' },
+  login: COPY.login,
+};
+
+// Kết quả nạp ví. status trên URL sửa được nên trạng thái lấy từ /payments/:id (paymentId WalletPage nhớ lúc đi);
+// IPN có thể tới sau khi VNPay chuyển về, nên còn pending thì hỏi lại trong 30 giây và nghe wallet:update
+function TopupResult({ status, txnRef }) {
+  const { user, loading: authLoading } = useAuth();
+  const location = useLocation();
+  // Đọc một lần lúc mở trang: StrictMode chạy cleanup xoá khoá ngay sau mount, đọc lúc render sẽ mất nút quay lại
+  const [back] = useState(() => sessionStorage.getItem('sd_topup_return'));
+  const [paymentId] = useState(() => {
+    const hint = recallPayment();
+    return hint?.purpose === 'wallet_topup' ? hint.paymentId : null;
+  });
+  const [check, setCheck] = useState({ phase: 'idle' });
   const [balance, setBalance] = useState(null);
-  const back = sessionStorage.getItem('sd_topup_return');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (!ok) return undefined;
-    const fetchBalance = () => getWallet().then((w) => setBalance(w.balance)).catch(() => {});
-    fetchBalance();
-    const t = setInterval(fetchBalance, TOPUP_POLL_MS);
-    const stop = setTimeout(() => clearInterval(t), TOPUP_POLL_FOR);
-    return () => {
-      clearInterval(t);
-      clearTimeout(stop);
-    };
-  }, [ok]);
+    if (!user) return undefined;
+    if (!txnRef || !paymentId) {
+      setCheck({ phase: 'notfound' });
+      return undefined;
+    }
+    let stopped = false;
+    let timer = null;
+    const until = Date.now() + TOPUP_POLL_FOR;
 
-  useSocketEvent('wallet:update', (payload) => setBalance(payload.balance));
+    async function run() {
+      try {
+        const payment = await api.get(`/payments/${paymentId}`);
+        if (stopped) return;
+        if (payment.vnpayTxnRef !== txnRef) {
+          setCheck({ phase: 'notfound' });
+          return;
+        }
+        if (payment.status === 'success') {
+          setCheck({ phase: 'ok' });
+          getWallet().then((w) => !stopped && setBalance(w.balance)).catch(() => {});
+          return;
+        }
+        // VNPay đã báo thất bại khi chuyển về thì không chờ IPN nữa; IPN chỉ cộng tiền khi trả thật
+        if (payment.status === 'failed' || status !== 'success') {
+          setCheck({ phase: 'failed' });
+          return;
+        }
+        const gaveUp = Date.now() >= until;
+        setCheck({ phase: 'pending', gaveUp });
+        if (!gaveUp) timer = setTimeout(run, TOPUP_POLL_MS);
+      } catch (err) {
+        if (!stopped) setCheck({ phase: 'error', message: err.message ?? 'Không tải được trạng thái thanh toán.' });
+      }
+    }
+
+    setCheck({ phase: 'loading' });
+    run();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [user, txnRef, paymentId, status, retry]);
+
+  useSocketEvent('wallet:update', ({ balance: next, transaction }) => {
+    setBalance(next);
+    if (transaction?.type === 'topup' && paymentId && transaction.paymentId === paymentId) {
+      setCheck((c) => (c.phase === 'pending' || c.phase === 'loading' ? { phase: 'ok' } : c));
+    }
+  });
 
   useEffect(() => () => {
     sessionStorage.removeItem('sd_topup_started');
     sessionStorage.removeItem('sd_topup_return');
   }, []);
 
-  const tone = ok ? 'ok' : 'bad';
+  let view;
+  if (authLoading) view = 'checking';
+  else if (!user) view = 'login';
+  else if (check.phase === 'idle' || check.phase === 'loading') view = 'checking';
+  else if (check.phase === 'pending') view = check.gaveUp ? 'slow' : 'waiting';
+  else view = check.phase;
+  const copy = TOPUP_COPY[view];
+
+  const backLink = back
+    ? <Link to={back} className="btn btn--primary pr-cta">Quay lại trang sạc</Link>
+    : <Link to="/vi" className="btn btn--primary pr-cta">Về ví</Link>;
+  let primary = backLink;
+  let secondary = null;
+  if (view === 'login') primary = <Link to="/login" state={{ from: location }} className="btn btn--primary pr-cta">Đăng nhập</Link>;
+  else if (view === 'checking' || view === 'waiting') {
+    primary = null;
+    secondary = back ? <Link to={back} className="pr-link">Quay lại trang sạc</Link> : <Link to="/vi" className="pr-link">Về ví</Link>;
+  } else if (view === 'slow' || view === 'error') {
+    primary = <button type="button" className="btn btn--primary pr-cta" onClick={() => setRetry((n) => n + 1)}>Kiểm tra lại</button>;
+    secondary = <Link to="/vi" className="pr-link">Về ví</Link>;
+  }
+
   return (
     <>
       <SiteBar />
       <main id="main" className="pr">
-        <section className={`pr-card pr-card--${tone} keep-motion`} aria-live="polite">
-          <StatusMark tone={tone} />
-          <h1 className="pr-title">{ok ? 'Nạp tiền thành công' : 'Nạp tiền không thành công, ví chưa bị trừ'}</h1>
-          {ok && <p className="pr-lead">Số dư hiện tại: {balance == null ? '—' : vnd(balance)}</p>}
-          <div className="pr-actions">
-            {back
-              ? <Link to={back} className="btn btn--primary pr-cta">Quay lại trang sạc</Link>
-              : <Link to="/vi" className="btn btn--primary pr-cta">Về ví</Link>}
-          </div>
+        <section className={`pr-card pr-card--${copy.tone} keep-motion`} aria-live="polite" aria-busy={copy.tone === 'wait' || undefined}>
+          <StatusMark tone={copy.tone} />
+          <h1 className="pr-title">{copy.title}</h1>
+          {view === 'ok' && <p className="pr-lead">Số dư hiện tại: {balance == null ? '—' : vnd(balance)}</p>}
+          {view === 'error' && <p className="pr-lead">{check.message}</p>}
+          {copy.lead && <p className="pr-lead">{copy.lead}</p>}
+          {(primary || secondary) && (
+            <div className="pr-actions">
+              {primary}
+              {secondary}
+            </div>
+          )}
         </section>
       </main>
     </>
@@ -152,7 +233,9 @@ function TopupResult({ status }) {
 export default function PaymentResultPage() {
   const [params] = useSearchParams();
   const status = params.get('status');
-  if (sessionStorage.getItem('sd_topup_started') && status) return <TopupResult status={status} />;
+  // Đọc một lần như TopupResult: khoá bị xoá khi rời trang (và ngay sau mount trong StrictMode)
+  const [topup] = useState(() => !!sessionStorage.getItem('sd_topup_started'));
+  if (topup && status) return <TopupResult status={status} txnRef={params.get('txnRef') ?? ''} />;
   return <DepositOrSessionResult />;
 }
 

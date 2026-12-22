@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
-import { END_REASON_LABEL, getStationSessions, stopSession } from '../api/charging';
+import { END_REASON_LABEL, getStationSessions, laterSession, stopSession } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import { portState } from '../utils/portState';
 import PageErrorBoundary from '../components/PageErrorBoundary';
@@ -41,20 +41,20 @@ function portMetaText(port) {
   return 'Sẵn sàng';
 }
 
-const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
+// Ngày theo giờ Việt Nam (YYYY-MM-DD) dù máy đặt múi giờ khác, giống cách /reports cắt ngày
+const vnDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+const isToday = (iso) => !!iso && vnDay.format(new Date(iso)) === vnDay.format(new Date());
 
 // Tính từ danh sách phiên + trạng thái cổng đang có, nên cập nhật theo WebSocket như các bảng bên dưới.
-// Doanh thu = tổng cost phiên có chủ đã đóng hôm nay, cùng cách tính totalRevenue của /reports/revenue.
+// Số phiên, kWh, doanh thu cùng một tập với /reports/revenue: phiên closed có startedAt hôm nay.
 function todayStats(station, sessions) {
-  const today = sessions.filter((s) => isToday(s.startedAt));
+  const today = sessions.filter((s) => s.state === 'closed' && isToday(s.startedAt));
   return {
     charging: station.ports.filter((p) => p.online && p.status === 'charging').length,
     ports: station.ports.length,
     sessions: today.length,
     energyKwh: today.reduce((sum, s) => sum + Number(s.energyKwh ?? 0), 0),
-    revenue: sessions
-      .filter((s) => s.cost != null && isToday(s.endedAt))
-      .reduce((sum, s) => sum + Number(s.cost), 0),
+    revenue: today.reduce((sum, s) => sum + Number(s.cost ?? 0), 0),
   };
 }
 
@@ -222,7 +222,7 @@ function StationDashboardPageContent() {
     setStoppingId(s.id);
     try {
       const updated = await stopSession(s.id);
-      setSessions((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+      setSessions((list) => list.map((x) => (x.id === updated.id ? laterSession(x, updated) : x)));
     } catch (err) {
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED') loadStationData(stationId).catch((e) => setLoadError(e.message));
       else setActionError(err.message);
