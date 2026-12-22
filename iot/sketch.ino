@@ -285,7 +285,9 @@ void updateSession(Port &p, unsigned long nowMs, unsigned long deltaMs) {
       p.stopReason = "energy_limit";
       setStatus(p, "finished");
     }
-  } else if (is(p, "idle") && p.waiting && nowMs - p.waitStartMs > PLUG_WAIT_MS) {
+  // waitStartMs lấy millis() trong callback MQTT, có thể lớn hơn nowMs của vòng loop này một chút:
+  // so có dấu, không thì phép trừ unsigned tràn thành số rất lớn và huỷ ngay khi vừa nhận lệnh
+  } else if (is(p, "idle") && p.waiting && (long)(nowMs - p.waitStartMs) > (long)PLUG_WAIT_MS) {
     p.waiting = false;
     p.stopReason = "plug_timeout";
     endSession(p);
