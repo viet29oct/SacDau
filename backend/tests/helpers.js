@@ -101,16 +101,6 @@ const createStationWithPort = async ({ code = 'ST01', portsCount = 1, ownerId, o
   return { stationId, portId: portIds[0], portIds, owner };
 };
 
-// Mốc giờ Việt Nam cụ thể (vd vnTime(1, 10) = 10h sáng mai giờ VN) — để test không phụ thuộc giờ chạy
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const vnTime = (daysAhead, hour, minute = 0) => {
-  const nowVn = new Date(Date.now() + VN_OFFSET_MS);
-  return new Date(
-    Date.UTC(nowVn.getUTCFullYear(), nowVn.getUTCMonth(), nowVn.getUTCDate() + daysAhead, hour, minute) - VN_OFFSET_MS,
-  );
-};
-const minutesFromNow = (minutes) => new Date(Date.now() + minutes * 60 * 1000);
-
 // Ký giống đúng thuật toán của services/vnpay.js để giả lập callback VNPay
 const signVnpay = (params) => {
   const sorted = Object.keys(params)
@@ -139,25 +129,6 @@ const simulateIpn = (txnRef, { amount, responseCode = '00', transactionNo = '142
         vnp_TransactionNo: transactionNo,
       }),
     );
-
-const latestPayment = async ({ bookingId, sessionId }) => {
-  const { rows } = bookingId
-    ? await pool.query(
-        "SELECT * FROM payments WHERE booking_id = $1 AND purpose = 'booking_deposit' ORDER BY id DESC LIMIT 1",
-        [bookingId],
-      )
-    : await pool.query(
-        "SELECT * FROM payments WHERE charging_session_id = $1 AND purpose = 'session' ORDER BY id DESC LIMIT 1",
-        [sessionId],
-      );
-  return rows[0];
-};
-
-// IPN thành công cho giao dịch cọc mới nhất của booking
-const payDeposit = async (bookingId) => {
-  const payment = await latestPayment({ bookingId });
-  return simulateIpn(payment.vnpay_txn_ref, { amount: Number(payment.amount) });
-};
 
 // Chèn lượt giữ trụ thẳng DB (bỏ qua luật giữ) — dùng khi cần lượt ở thời điểm/trạng thái cụ thể.
 const insertBooking = async ({ userId, portId, startOffsetMin = 0, durationMin = 30, status = 'confirmed' }) => {
@@ -205,13 +176,9 @@ module.exports = {
   createAdmin,
   createOwner,
   createStationWithPort,
-  vnTime,
-  minutesFromNow,
   signVnpay,
   withValidSignature,
   simulateIpn,
-  latestPayment,
-  payDeposit,
   insertBooking,
   insertSession,
 };

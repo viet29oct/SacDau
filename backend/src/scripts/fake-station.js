@@ -86,6 +86,7 @@ for (let n = 1; n <= opts.ports; n += 1) {
     waiting: null, // hạn chờ cắm súng (ms) sau khi nhận start lúc chưa cắm
     full: false,
     faulty: false,
+    reserved: false, // đèn xanh dương: đang có người giữ trụ
     clearSession: false, // bản tin kết thúc phiên đã sẵn sàng, gửi xong thì bỏ sessionId
   };
 }
@@ -148,6 +149,7 @@ function printStatus() {
       let s = `cổng ${n}: ${p.status}`;
       if (p.sessionId !== null) s += ` phiên ${p.sessionId}`;
       if (p.waiting) s += ' (chờ cắm)';
+      if (p.reserved) s += ' (đang giữ)';
       if (p.status === 'charging' || p.status === 'finished') s += ` ${p.energyKwh.toFixed(3)}/${p.maxEnergyKwh} kWh`;
       if (p.stopReason) s += ` [${p.stopReason}]`;
       return s;
@@ -283,6 +285,7 @@ function decide(cmd) {
   }
 
   if (cmd.action === 'start') {
+    port.reserved = false;
     if (port.status === 'fault') return ack('rejected', overheated() ? 'over_temp' : 'fault');
     if (port.status === 'charging' || port.waiting) return ack('rejected', 'busy');
     port.energyKwh = 0;
@@ -308,8 +311,9 @@ function decide(cmd) {
     return ack('accepted');
   }
 
-  // reserve/release là mốc B: fake-station chỉ log
-  console.log(`cổng ${cmd.portId}: ${cmd.action} (chỉ log)`);
+  // reserve/release: chỉ bật/tắt đèn xanh dương
+  port.reserved = cmd.action === 'reserve';
+  console.log(`cổng ${cmd.portId}: đèn giữ trụ ${port.reserved ? 'BẬT' : 'tắt'}`);
   return ack('accepted');
 }
 

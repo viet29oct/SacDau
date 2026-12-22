@@ -5,9 +5,12 @@ import {
   END_REASON_TEXT,
   FALLBACK_CONFIG,
   IDLE_FEE_REASONS,
+  cancelBooking,
   estimateCharge,
+  findActiveHold,
   findOpenSession,
   getConfig,
+  getMyBookings,
   getMySessions,
   getPortByCode,
   getWallet,
@@ -17,7 +20,8 @@ import {
   stopSession,
   useLiveSession,
 } from '../api/charging';
-import { portState } from '../utils/portState';
+import { useSocketEvent } from '../api/socket';
+import { isReserved, portState } from '../utils/portState';
 import '../styles/driver.css';
 import '../styles/charge.css';
 
@@ -34,6 +38,10 @@ const mmss = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 };
+const hhmm = (t) => {
+  const d = new Date(t);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now());
@@ -48,6 +56,7 @@ function useNow(active) {
 function startErrorText(err) {
   switch (err.code) {
     case 'PORT_UNAVAILABLE': return 'Trụ đang bận hoặc tạm ngưng, hãy chọn trụ khác';
+    case 'PORT_RESERVED': return 'Trụ đang được người khác giữ, hãy chọn trụ khác';
     case 'STATION_NOT_OPERATIONAL': return 'Trạm đã ngừng hoạt động';
     case 'SESSION_ACTION_NOT_ALLOWED': return 'Bạn đang có phiên sạc khác';
     case 'VALIDATION_ERROR': return err.message;
@@ -163,7 +172,7 @@ export default function ChargePage() {
   const { code: rawCode = '' } = useParams();
   const code = rawCode.toUpperCase();
 
-  const [data, setData] = useState(null); // { port, station, wallet, sessions }
+  const [data, setData] = useState(null); // { port, station, wallet, sessions, bookings }; bookings null là chưa tải được
   const [config, setConfig] = useState(FALLBACK_CONFIG);
   const [loadError, setLoadError] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -172,14 +181,18 @@ export default function ChargePage() {
   const [startError, setStartError] = useState(null); // ApiError
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState('');
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdError, setHoldError] = useState('');
 
   const load = useCallback(async () => {
     setLoadError(null);
     const cfgPromise = getConfig().then((c) => ({ ...FALLBACK_CONFIG, ...c })).catch(() => FALLBACK_CONFIG);
     try {
-      const [byCode, wallet, sessions, cfg] = await Promise.all([getPortByCode(code), getWallet(), getMySessions(), cfgPromise]);
+      const [byCode, wallet, sessions, cfg, bookings] = await Promise.all([
+        getPortByCode(code), getWallet(), getMySessions(), cfgPromise, getMyBookings().catch(() => null),
+      ]);
       setConfig(cfg);
-      setData({ port: byCode.port, station: byCode.station, wallet, sessions });
+      setData({ port: byCode.port, station: byCode.station, wallet, sessions, bookings });
       const current = findOpenSession(sessions);
       setActiveId(current && current.portCode === code ? current.id : null);
       return cfg;
@@ -196,6 +209,12 @@ export default function ChargePage() {
   const { session: live, setSession, refresh } = useLiveSession(activeId);
   const session = live?.id === activeId ? live : null;
 
+  // Trang này không nghe port:update, nhưng lượt giữ đổi thì nút Bắt đầu phải mở/khoá theo ngay
+  useSocketEvent('port:hold', ({ portId }) => {
+    if (!data || activeId) return;
+    if (portId === data.port.id || portId === findActiveHold(data.bookings ?? [])?.portId) load();
+  });
+
   async function reloadSessions() {
     const sessions = await getMySessions().catch(() => null);
     if (sessions) setData((d) => ({ ...d, sessions }));
@@ -211,6 +230,7 @@ export default function ChargePage() {
     } catch (err) {
       setStartError(err);
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED') reloadSessions();
+      if (err.code === 'PORT_RESERVED') load();
     } finally {
       setBusy(false);
     }
@@ -303,13 +323,31 @@ export default function ChargePage() {
     );
   }
 
+  const myHold = findActiveHold(data.bookings ?? []);
+  const mine = myHold?.portId === port.id;
+  // Chưa biết lượt giữ của mình thì không khoá nút: có thể chính mình đang giữ, server vẫn chặn khi bấm
+  const heldByOther = data.bookings !== null && isReserved(port) && !mine;
+
+  async function cancelHold() {
+    setHoldError('');
+    setHoldBusy(true);
+    try {
+      await cancelBooking(myHold.id);
+      await load();
+    } catch (err) {
+      setHoldError(err.message);
+    } finally {
+      setHoldBusy(false);
+    }
+  }
+
   const ps = portState(port);
   const balance = Number(wallet.balance) || 0;
   const amountNum = Number(amount) || 0;
   const tooSmall = amountNum < MIN_AMOUNT;
   const used = Math.min(amountNum, balance);
   const est = estimateCharge(used, port.pricePerKwh, port.maxPowerKw);
-  const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished';
+  const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished' || heldByOther;
   const back = `/sac/${code}`;
   const lowBalance = startError?.code === 'INSUFFICIENT_BALANCE' ? startError.details ?? {} : null;
   // Dưới mức tối thiểu thì server chắc chắn từ chối: báo trước, khoá nút thay vì ước tính theo số dư 0đ
@@ -330,6 +368,16 @@ export default function ChargePage() {
         <p className="dv-hero__note">
           Số dư: {vnd(balance)} · <Link to={`/vi?from=${back}`} className="link">Nạp tiền</Link>
         </p>
+        {heldByOther ? (
+          <p className="dv-hero__heads-up" role="status">Cổng đang được người khác giữ đến {hhmm(port.reservedUntil)}, hãy chọn trụ khác</p>
+        ) : mine ? (
+          <p className="dv-hero__note">
+            Bạn đang giữ trụ này đến {hhmm(myHold.endTime)} · <button type="button" className="dv-textbtn" disabled={holdBusy} onClick={cancelHold}>Huỷ giữ</button>
+          </p>
+        ) : (
+          myHold && <p className="dv-hero__note">Bạn đang giữ trụ {myHold.portCode}. Bắt đầu sạc ở đây thì lượt giữ đó tự huỷ.</p>
+        )}
+        {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
 
         {lowBalance ? (
           <div className="dv-confirm" role="alert">

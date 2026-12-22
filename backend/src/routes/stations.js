@@ -22,10 +22,10 @@ const parseStationId = (raw) => {
   return id;
 };
 
-const RETURNING_STATION = 'RETURNING id, owner_id, name, code, is_active, ST_X(geom) AS lng, ST_Y(geom) AS lat, created_at';
+const RETURNING_STATION = `RETURNING ${STATION_COLUMNS}`;
 
 // Mô hình: admin tạo/sửa/ngừng hoạt động trạm + phân công owner; owner chỉ thao tác vận hành
-// (bảo trì cổng, check-in...) trên trạm được phân công. Xem docs/LUONG_NGHIEP_VU.md mục 3.
+// (bảo trì cổng, dừng phiên) trên trạm được phân công. Xem docs/LUONG_NGHIEP_VU.md mục 3.
 
 // GET /stations?near=lat,lng&radiusKm= — public, chỉ trạm đang hoạt động
 router.get(
@@ -71,7 +71,7 @@ router.get(
         : await query(`SELECT ${STATION_COLUMNS} FROM stations WHERE owner_id = $1 AND is_active ORDER BY id`, [
             req.user.id,
           ]);
-    ok(res, await withPorts(rows));
+    ok(res, await withPorts(rows, { managed: true }));
   }),
 );
 
@@ -87,7 +87,7 @@ router.get(
   }),
 );
 
-// POST /stations (chỉ admin) — body { name, code, lat, lng, ports?: [{ maxPowerKw }], portsCount? }.
+// POST /stations (chỉ admin) — body { name, code, lat, lng, ports?: [{ maxPowerKw }], portsCount?, partnerSharePerKwh? }.
 // Có ports thì cổng thứ n lấy công suất ports[n-1]; không có thì tạo portsCount cổng 22 kW, đánh số 1..N.
 router.post(
   '/stations',
@@ -95,17 +95,17 @@ router.post(
   rbacMiddleware('admin'),
   validateBody(createStationSchema),
   asyncHandler(async (req, res) => {
-    const { name, code, lat, lng, portsCount = 1, ports } = req.body;
+    const { name, code, lat, lng, portsCount = 1, ports, partnerSharePerKwh } = req.body;
     const powers = ports ? ports.map((p) => p.maxPowerKw) : Array(portsCount).fill(rules.DEFAULT_PORT_POWER_KW);
     const client = await pool.connect();
     let station;
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        `INSERT INTO stations (name, code, geom)
-         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326))
+        `INSERT INTO stations (name, code, geom, partner_share_per_kwh)
+         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5)
          ${RETURNING_STATION}`,
-        [name, code, lng, lat],
+        [name, code, lng, lat, partnerSharePerKwh ?? rules.DEFAULT_PARTNER_SHARE_PER_KWH],
       );
       station = rows[0];
       for (let portNumber = 1; portNumber <= powers.length; portNumber += 1) {
@@ -125,8 +125,14 @@ router.post(
     } finally {
       client.release();
     }
-    await logAudit(req.user.id, 'station.create', { stationId: station.id, code, portsCount: powers.length, powers });
-    const [result] = await withPorts([station]);
+    await logAudit(req.user.id, 'station.create', {
+      stationId: station.id,
+      code,
+      portsCount: powers.length,
+      powers,
+      partnerSharePerKwh: station.partner_share_per_kwh,
+    });
+    const [result] = await withPorts([station], { managed: true });
     ok(res, result, 201);
   }),
 );
@@ -141,22 +147,23 @@ router.patch(
     const existing = await findStationRowById(id);
     if (!existing) throw stationNotFoundError();
 
-    const { name, lat, lng } = parseBody(updateStationSchema, req.body);
+    const { name, lat, lng, partnerSharePerKwh } = parseBody(updateStationSchema, req.body);
     const { rows } = await query(
       `UPDATE stations
-       SET name = COALESCE($1, name), geom = ST_SetSRID(ST_MakePoint($2, $3), 4326)
+       SET name = COALESCE($1, name), geom = ST_SetSRID(ST_MakePoint($2, $3), 4326),
+           partner_share_per_kwh = COALESCE($5, partner_share_per_kwh)
        WHERE id = $4
        ${RETURNING_STATION}`,
-      [name ?? null, lng ?? existing.lng, lat ?? existing.lat, id],
+      [name ?? null, lng ?? existing.lng, lat ?? existing.lat, id, partnerSharePerKwh ?? null],
     );
-    await logAudit(req.user.id, 'station.update', { stationId: id, name, lat, lng });
-    const [station] = await withPorts(rows);
+    await logAudit(req.user.id, 'station.update', { stationId: id, name, lat, lng, partnerSharePerKwh });
+    const [station] = await withPorts(rows, { managed: true });
     ok(res, station);
   }),
 );
 
 // DELETE /stations/:id (chỉ admin) — NGỪNG HOẠT ĐỘNG (soft), không xoá cứng: trạm có lịch sử
-// booking/phiên/thanh toán, xoá cứng vừa lỗi khoá ngoại vừa mất dữ liệu tài chính.
+// lượt giữ/phiên/giao dịch ví, xoá cứng vừa lỗi khoá ngoại vừa mất dữ liệu tài chính.
 router.delete(
   '/stations/:id',
   authMiddleware,
@@ -172,7 +179,7 @@ router.delete(
          EXISTS (SELECT 1 FROM charging_sessions cs WHERE cs.port_id = p.id AND cs.ended_at IS NULL)
          OR EXISTS (
            SELECT 1 FROM bookings b
-           WHERE b.port_id = p.id AND b.status IN ('pending', 'confirmed', 'checked_in') AND b.end_time > now()
+           WHERE b.port_id = p.id AND b.status = 'confirmed' AND b.end_time > now()
          )
        )
        LIMIT 1`,
@@ -182,13 +189,13 @@ router.delete(
       throw new AppError(
         409,
         'STATION_IN_USE',
-        'Trạm còn phiên đang sạc hoặc booking sắp tới, hãy huỷ/xử lý trước khi ngừng hoạt động',
+        'Trạm còn phiên đang sạc hoặc lượt giữ trụ, hãy xử lý trước khi ngừng hoạt động',
       );
     }
 
     const { rows } = await query(`UPDATE stations SET is_active = false WHERE id = $1 ${RETURNING_STATION}`, [id]);
     await logAudit(req.user.id, 'station.deactivate', { stationId: id });
-    const [station] = await withPorts(rows);
+    const [station] = await withPorts(rows, { managed: true });
     ok(res, station);
   }),
 );
@@ -219,7 +226,7 @@ router.patch(
     ]);
     if (!rows[0]) throw stationNotFoundError();
     await logAudit(req.user.id, 'station.assign_owner', { stationId: id, ownerId });
-    const [station] = await withPorts(rows);
+    const [station] = await withPorts(rows, { managed: true });
     ok(res, station);
   }),
 );

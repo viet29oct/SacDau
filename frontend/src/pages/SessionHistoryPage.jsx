@@ -4,7 +4,7 @@ import { END_REASON_LABEL, END_REASON_TEXT, OPEN_STATES, getMySessions } from '.
 import { useSocketEvent } from '../api/socket';
 import '../styles/history.css';
 
-// Lịch sử phiên sạc bằng ví (luồng mới); bảng viết theo phần lịch sử của BookingsPage
+// Lịch sử phiên sạc bằng ví (luồng mới)
 
 const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 const money = (n) => (n == null ? '—' : vnd(n));

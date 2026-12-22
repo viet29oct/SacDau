@@ -44,7 +44,7 @@ router.post(
 );
 
 // PATCH /users/:id/status (admin) — khoá/mở tài khoản. Không khoá chính mình (tránh tự khoá admin
-// cuối cùng), không khoá quản lý đang phụ trách trạm (trạm sẽ không còn ai check-in).
+// cuối cùng), không khoá quản lý đang phụ trách trạm (trạm sẽ không còn ai quản lý).
 router.patch(
   '/users/:id/status',
   authMiddleware,

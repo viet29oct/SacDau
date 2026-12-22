@@ -6,11 +6,13 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseBody } = require('../validation/validate');
 const { forceCloseSchema, startSessionSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
+const { logger } = require('../logger');
 const rules = require('../config/rules');
 const { SESSION_SELECT, toChargingSession } = require('../services/chargingSessions');
 const { findStationRowById, isPortOnline, stationNotFoundError } = require('../services/stations');
 const { closeAtLastReading } = require('../services/sessionClose');
 const { startSession, stopSession } = require('../services/sessionActions');
+const { announceHoldClosed, cancelHoldById } = require('../services/bookings');
 const deviceCommands = require('../services/deviceCommands');
 const notify = require('../services/notify');
 
@@ -27,6 +29,16 @@ const notAllowed = (message, details) => new AppError(409, 'SESSION_ACTION_NOT_A
 // Đọc lại phiên kèm tên trạm, mã cổng (dòng RETURNING của INSERT/UPDATE không có các cột này)
 const loadSession = async (id) => (await query(`${SESSION_SELECT} WHERE cs.id = $1`, [id])).rows[0];
 
+// Phiên đã tạo xong nên lỗi ở đây không được làm hỏng response; lượt giữ còn sót thì job hết hạn dọn
+const releaseOtherHold = async (id, userId) => {
+  try {
+    const closed = await cancelHoldById(id, { reason: 'Đã bắt đầu sạc ở cổng khác', closedBy: userId });
+    if (closed) announceHoldClosed(closed);
+  } catch (err) {
+    logger.error({ err, bookingId: id }, 'không huỷ được lượt giữ ở cổng khác');
+  }
+};
+
 // POST /sessions { portCode, amountLimit? } — tài xế quét QR ở cổng rồi bấm Bắt đầu.
 // Tạo phiên starting và gửi lệnh start xuống mạch; điện chỉ có khi mạch nhận lệnh.
 router.post(
@@ -35,8 +47,10 @@ router.post(
   rbacMiddleware('driver'),
   asyncHandler(async (req, res) => {
     const body = parseBody(startSessionSchema, req.body);
-    const { session, command } = await startSession(req.user, body);
+    const { session, command, usedHold, otherHoldId } = await startSession(req.user, body);
     deviceCommands.dispatch([command]);
+    if (usedHold) announceHoldClosed(usedHold);
+    if (otherHoldId) await releaseOtherHold(otherHoldId, req.user.id);
     const result = toChargingSession(await loadSession(session.id));
     notify.sessionUpdated(result);
     ok(res, result, 201);

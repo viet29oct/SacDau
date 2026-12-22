@@ -146,6 +146,10 @@ function ReportsPageContent() {
           </section>
 
           <div className="ops-summary-strip" aria-label="Thông số bổ sung">
+            <span className="ops-chip ops-chip--neutral">Phần đối tác: {formatVnd(revenue.partnerShare)}</span>
+            <span className="ops-chip ops-chip--neutral">
+              Phần công ty: {formatVnd(revenue.companyShare)} (gồm phí chiếm chỗ)
+            </span>
             {revenue.walletTopups != null && (
               <span className="ops-chip ops-chip--neutral">
                 Tiền nạp ví: {formatVnd(revenue.walletTopups)} (không phải doanh thu)
@@ -216,6 +220,12 @@ function ReportsPageContent() {
                       <th scope="col" className="num">
                         Điện năng (kWh)
                       </th>
+                      <th scope="col" className="num">
+                        Phần đối tác
+                      </th>
+                      <th scope="col" className="num">
+                        Phần công ty
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -228,6 +238,8 @@ function ReportsPageContent() {
                         <td className="num">
                           {Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
                         </td>
+                        <td className="num">{formatVnd(s.partnerShare)}</td>
+                        <td className="num">{formatVnd(s.companyShare)}</td>
                       </tr>
                     ))}
                   </tbody>

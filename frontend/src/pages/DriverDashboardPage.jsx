@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { END_REASON_LABEL, END_REASON_TEXT, IDLE_FEE_REASONS, findOpenSession, getMySessions, getWallet, idleGraceLeftMs } from '../api/charging';
+import {
+  END_REASON_LABEL,
+  END_REASON_TEXT,
+  IDLE_FEE_REASONS,
+  cancelBooking,
+  findActiveHold,
+  findOpenSession,
+  getMyBookings,
+  getMySessions,
+  getWallet,
+  idleGraceLeftMs,
+} from '../api/charging';
 import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
 import '../styles/driver.css';
 
 // Trang chủ tài xế (luồng sạc bằng ví): một thẻ lớn nói "việc cần làm lúc này".
-// Thứ tự ưu tiên: đang sạc > chờ rút súng > số dư thấp > chưa có gì.
+// Thứ tự ưu tiên: đang sạc > chờ rút súng > đang giữ trụ > số dư thấp > chưa có gì.
 
 const MIN_BALANCE = 20000;
 const IDLE_GRACE_MINUTES = 15;
@@ -93,14 +104,18 @@ export default function DriverDashboardPage() {
   const { user } = useAuth();
   const [sessions, setSessions] = useState(null);
   const [wallet, setWallet] = useState(null);
+  const [bookings, setBookings] = useState([]);
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdError, setHoldError] = useState('');
   const [alerts, setAlerts] = useState([]);
   const [loadError, setLoadError] = useState('');
   const historyRef = useRef(null);
 
   const load = useCallback(async () => {
-    const [s, w] = await Promise.all([getMySessions(), getWallet()]);
+    const [s, w, b] = await Promise.all([getMySessions(), getWallet(), getMyBookings().catch(() => [])]);
     setSessions(s);
     setWallet(w);
+    setBookings(b);
     setLoadError('');
   }, []);
 
@@ -115,20 +130,38 @@ export default function DriverDashboardPage() {
   useSocketEvent('wallet:update', ({ balance }) => {
     setWallet((w) => (w ? { ...w, balance } : w));
   });
+  useSocketEvent('port:hold', () => {
+    getMyBookings().then(setBookings).catch(() => {});
+  });
   useSocketEvent('alert', (a) => {
     setAlerts((list) => [{ ...a, at: Date.now() }, ...list].slice(0, ALERTS_SHOWN));
   });
 
   const ready = sessions !== null && wallet !== null;
   const open = ready ? findOpenSession(sessions) : null;
+  const hold = findActiveHold(bookings);
   const balance = Number(wallet?.balance) || 0;
   let kind = 'none';
   if (open && (open.state === 'starting' || open.state === 'charging')) kind = 'charging';
   else if (open?.state === 'finished') kind = 'finished';
+  else if (hold) kind = 'held';
   else if (ready && balance < MIN_BALANCE) kind = 'low';
 
-  const now = useNow(kind === 'finished' ? 1000 : 30e3);
+  const now = useNow(kind === 'finished' || kind === 'held' ? 1000 : 30e3);
   useScrollReveal(historyRef, ready ? kind : '');
+
+  async function releaseHold() {
+    setHoldError('');
+    setHoldBusy(true);
+    try {
+      const booking = await cancelBooking(hold.id);
+      setBookings((list) => list.map((b) => (b.id === booking.id ? booking : b)));
+    } catch (err) {
+      setHoldError(err.message);
+    } finally {
+      setHoldBusy(false);
+    }
+  }
 
   if (loadError && !ready) {
     return (
@@ -199,6 +232,21 @@ export default function DriverDashboardPage() {
           <p className="dv-hero__heads-up" role="timer">{idleLine(open, now)}</p>
           <div className="dv-hero__actions">
             <Link to={`/sac/${open.portCode}`} className="btn btn--primary dv-cta">Mở trang sạc</Link>
+          </div>
+        </section>
+      );
+      break;
+    case 'held':
+      title = <>Trụ <em>{hold.portCode}</em> đang giữ cho bạn</>;
+      hero = (
+        <section className="dv-hero dv-hero--ready" aria-labelledby="dv-hero-h">
+          <p id="dv-hero-h" className="dv-hero__lead">{hold.stationName}</p>
+          <p className="dv-hero__heads-up" role="timer">Còn {mmss(new Date(hold.endTime) - now)}</p>
+          <p className="dv-hero__note">Tới nơi, cắm súng rồi bấm Bắt đầu sạc trước khi hết giờ.</p>
+          {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
+          <div className="dv-hero__actions">
+            <Link to={`/sac/${hold.portCode}`} className="btn btn--primary dv-cta">Mở trang sạc</Link>
+            <button type="button" className="dv-textbtn" disabled={holdBusy} onClick={releaseHold}>Huỷ giữ trụ</button>
           </div>
         </section>
       );

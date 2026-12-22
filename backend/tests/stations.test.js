@@ -189,6 +189,70 @@ describe('PATCH /stations/:id và assign-owner (dữ liệu gốc chỉ admin s�
   });
 });
 
+describe('Mức chia cho đối tác (partnerSharePerKwh)', () => {
+  const patchStation = (token, id, body) =>
+    request(app).patch(`/stations/${id}`).set('Authorization', `Bearer ${token}`).send(body);
+
+  it('tạo trạm không gửi mức chia -> 750; gửi 900 -> 900', async () => {
+    const admin = await createAdmin();
+    const byDefault = await createStation(admin.accessToken);
+    expect(byDefault.status).toBe(201);
+    expect(byDefault.body.data.partnerSharePerKwh).toBe(750);
+    const custom = await createStation(admin.accessToken, { code: 'ST02', partnerSharePerKwh: 900 });
+    expect(custom.status).toBe(201);
+    expect(custom.body.data.partnerSharePerKwh).toBe(900);
+  });
+
+  it('sửa mức chia: 0 lưu được; gửi tên không làm đổi mức chia', async () => {
+    const admin = await createAdmin();
+    const { id } = (await createStation(admin.accessToken)).body.data;
+    const zero = await patchStation(admin.accessToken, id, { partnerSharePerKwh: 0 });
+    expect(zero.status).toBe(200);
+    expect(zero.body.data).toMatchObject({ name: 'Trạm Cầu Giấy', partnerSharePerKwh: 0 });
+    const renamed = await patchStation(admin.accessToken, id, { name: 'Tên mới' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data).toMatchObject({ name: 'Tên mới', partnerSharePerKwh: 0 });
+  });
+
+  it('mức chia âm, lẻ, hoặc trên 3.900 -> 400 VALIDATION_ERROR', async () => {
+    const admin = await createAdmin();
+    const { id } = (await createStation(admin.accessToken)).body.data;
+    for (const partnerSharePerKwh of [-1, 750.5, 3901]) {
+      const created = await createStation(admin.accessToken, { code: 'ST02', partnerSharePerKwh });
+      const updated = await patchStation(admin.accessToken, id, { partnerSharePerKwh });
+      for (const res of [created, updated]) {
+        expect(res.status).toBe(400);
+        expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      }
+    }
+  });
+
+  it('mức chia chỉ lộ ở /stations/managed, không lộ ở /stations và /stations/:id', async () => {
+    const admin = await createAdmin();
+    const { id } = (await createStation(admin.accessToken)).body.data;
+    const managed = await request(app).get('/stations/managed').set('Authorization', `Bearer ${admin.accessToken}`);
+    expect('partnerSharePerKwh' in managed.body.data[0]).toBe(true);
+    const list = await request(app).get('/stations');
+    expect('partnerSharePerKwh' in list.body.data[0]).toBe(false);
+    const detail = await request(app).get(`/stations/${id}`);
+    expect('partnerSharePerKwh' in detail.body.data).toBe(false);
+  });
+
+  it('đối tác, tài xế sửa mức chia -> 403', async () => {
+    const admin = await createAdmin();
+    const { id } = (await createStation(admin.accessToken)).body.data;
+    const owner = await registerUser({ email: 'o@example.com', role: 'owner' });
+    const driver = await registerUser();
+    await request(app)
+      .patch(`/stations/${id}/assign-owner`)
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .send({ ownerId: owner.user.id });
+    for (const { accessToken } of [owner, driver]) {
+      expect((await patchStation(accessToken, id, { partnerSharePerKwh: 3900 })).status).toBe(403);
+    }
+  });
+});
+
 describe('DELETE /stations/:id (chỉ admin, ngừng hoạt động - soft)', () => {
   it('admin ngừng hoạt động được; trạm biến khỏi danh sách public nhưng vẫn còn trong DB; driver -> 403', async () => {
     const admin = await createAdmin();
@@ -214,7 +278,7 @@ describe('DELETE /stations/:id (chỉ admin, ngừng hoạt động - soft)', ()
     expect(managed.body.data[0].isActive).toBe(false);
   });
 
-  it('còn lượt giữ trụ -> 409 STATION_IN_USE (trước đây xoá cứng sẽ lỗi khoá ngoại 500)', async () => {
+  it('còn lượt giữ trụ -> 409 STATION_IN_USE; lượt đã huỷ hoặc quá giờ thì ngừng được', async () => {
     const admin = await createAdmin();
     const created = await createStation(admin.accessToken);
     const driver = await registerUser();
@@ -224,11 +288,23 @@ describe('DELETE /stations/:id (chỉ admin, ngừng hoạt động - soft)', ()
        VALUES ($1, $2, now(), now() + interval '30 minutes', 'confirmed')`,
       [driver.user.id, portId],
     );
-    const res = await request(app)
-      .delete(`/stations/${created.body.data.id}`)
-      .set('Authorization', `Bearer ${admin.accessToken}`);
+    const deactivate = (id) =>
+      request(app).delete(`/stations/${id}`).set('Authorization', `Bearer ${admin.accessToken}`);
+    const res = await deactivate(created.body.data.id);
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('STATION_IN_USE');
+
+    await pool.query("UPDATE bookings SET status = 'cancelled' WHERE port_id = $1", [portId]);
+    expect((await deactivate(created.body.data.id)).status).toBe(200);
+
+    // Lượt quá giờ mà job chưa kịp đổi trạng thái vẫn là confirmed
+    const other = await createStation(admin.accessToken, { code: 'ST02' });
+    await pool.query(
+      `INSERT INTO bookings (user_id, port_id, start_time, end_time, status)
+       VALUES ($1, $2, now() - interval '40 minutes', now() - interval '10 minutes', 'confirmed')`,
+      [driver.user.id, other.body.data.ports[0].id],
+    );
+    expect((await deactivate(other.body.data.id)).status).toBe(200);
   });
 });
 

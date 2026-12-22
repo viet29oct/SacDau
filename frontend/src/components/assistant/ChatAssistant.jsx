@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { isReserved } from '../../utils/portState';
 import Button from '../ui/Button';
 import BatteryBuddy from './BatteryBuddy';
 import {
@@ -22,7 +23,7 @@ const STATIONS_SHOWN = 5;
 
 const GREETING = {
   from: 'bot',
-  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, nạp ví và giá sạc trên trang này.',
+  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, giữ trụ, nạp ví và giá sạc trên trang này.',
   chips: STARTERS,
 };
 
@@ -35,14 +36,17 @@ const MIN_THINK_MS = 1100;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function isFree(p) {
-  return p.serviceStatus !== 'maintenance' && p.online && p.status === 'idle';
+  return p.serviceStatus !== 'maintenance' && p.online && p.status === 'idle' && !isReserved(p);
 }
 
 function portText(p) {
   if (p.serviceStatus === 'maintenance') return 'bảo trì';
   if (!p.online) return 'mất kết nối';
   if (p.status === 'fault') return 'lỗi';
-  return p.status === 'charging' ? 'đang sạc' : 'trống';
+  if (p.status === 'charging') return 'đang sạc';
+  if (p.status === 'finished') return 'chờ rút súng';
+  if (isReserved(p)) return 'đang giữ chỗ';
+  return p.status === 'plugged' ? 'đã cắm súng' : 'trống';
 }
 
 // Tên trạm có trong câu hỏi không ("trạm Cầu Giấy còn trống không")

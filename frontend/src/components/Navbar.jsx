@@ -39,7 +39,7 @@ export default function Navbar() {
 
         <div id="app-menu" className="app-nav__menu" data-open={menuOpen}>
           <nav className="app-nav__links" aria-label="Chính">
-            {/* Tài xế: sạc bằng ví, không còn đặt chỗ; route /bookings vẫn giữ */}
+            {/* Tài xế: tìm trạm, quét QR, sạc bằng ví */}
             {user?.role === 'driver' ? (
               <>
                 <NavLink to="/driver-dashboard" className="app-nav__link" onClick={closeMenu}>

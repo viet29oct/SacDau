@@ -28,11 +28,16 @@ function PortQr({ url, code }) {
     </div>
   );
 }
-const EMPTY_FORM = { name: '', code: '', lat: '', lng: '', ports: [DEFAULT_PORT_KW] };
+const EMPTY_FORM = { name: '', code: '', lat: '', lng: '', partnerShare: '750', ports: [DEFAULT_PORT_KW] };
 
 // Form tạo và sửa dùng chung; sửa thì không đổi được mã trạm và cổng (contracts.md mục 4)
 const toBody = (form, { create }) => {
-  const body = { name: form.name.trim(), lat: Number(form.lat), lng: Number(form.lng) };
+  const body = {
+    name: form.name.trim(),
+    lat: Number(form.lat),
+    lng: Number(form.lng),
+    partnerSharePerKwh: Number(form.partnerShare),
+  };
   if (create) {
     body.code = form.code.trim();
     body.ports = form.ports.map((kw) => ({ maxPowerKw: Number(kw) }));
@@ -88,7 +93,14 @@ export default function AdminStationsPage() {
     setFormError('');
     setDone('');
     setEditingId(st.id);
-    setForm({ name: st.name, code: '', lat: String(st.location.lat), lng: String(st.location.lng), ports: [] });
+    setForm({
+      name: st.name,
+      code: '',
+      lat: String(st.location.lat),
+      lng: String(st.location.lng),
+      partnerShare: String(st.partnerSharePerKwh ?? 750),
+      ports: [],
+    });
   }
 
   function resetForm() {
@@ -386,6 +398,19 @@ export default function AdminStationsPage() {
               onChange={(e) => setForm({ ...form, lng: e.target.value })}
             />
           </div>
+          <Input
+            id="station-share"
+            label="Chia cho đối tác (đ/kWh)"
+            type="number"
+            inputMode="numeric"
+            step="1"
+            min="0"
+            max="3900"
+            required
+            value={form.partnerShare}
+            onChange={(e) => setForm({ ...form, partnerShare: e.target.value })}
+          />
+          <p className="form-note">Áp dụng cho phiên bắt đầu sau khi lưu. Phí chiếm chỗ không chia.</p>
           {!editingId && (
             <div className="field">
               <p className="field__label">Cổng</p>
@@ -471,6 +496,11 @@ export default function AdminStationsPage() {
                         </div>
                         <p className="form-note">
                           {st.location.lat.toFixed(4)}, {st.location.lng.toFixed(4)}
+                        </p>
+                        <p className="form-note">
+                          {st.ownerId == null
+                            ? 'Công ty tự vận hành, không chia'
+                            : `Chia đối tác ${formatVnd(st.partnerSharePerKwh)}/kWh`}
                         </p>
                       </td>
                       <td>

@@ -7,7 +7,7 @@ const { vnDayRange } = require('../utils/vnTime');
 const router = Router();
 
 // Báo cáo: admin xem toàn hệ thống, owner chỉ xem các trạm được phân công (docs/contracts.md mục 4).
-// Mọi câu truy vấn dùng chung 3 tham số: $1 from, $2 to (lọc theo thời điểm bắt đầu phiên/booking),
+// Mọi câu truy vấn dùng chung 3 tham số: $1 from, $2 to (lọc theo thời điểm bắt đầu phiên),
 // $3 ownerId (null = admin, không giới hạn trạm).
 
 // YYYY-MM-DD là cả ngày theo giờ VN: from lấy đầu ngày, to lấy hết ngày.
@@ -50,8 +50,16 @@ const SESSIONS_FROM = `
   FROM charging_sessions cs
   JOIN ports p ON p.id = cs.port_id
   JOIN stations s ON s.id = p.station_id`;
+// Phần đối tác = kWh đã bán × mức chia chụp lúc bắt đầu phiên. Làm tròn từng phiên để cộng tay ra đúng số.
+// Phí chiếm chỗ không chia (docs/LUONG_NGHIEP_VU.md mục 3) nên nằm trọn ở phần công ty.
+const PARTNER_SHARE = `COALESCE(sum(ROUND(
+  GREATEST(cs.energy_kwh - cs.energy_start_kwh, 0) * cs.partner_share_per_kwh)), 0)`;
 
 const sumOf = async (sql, params) => Number((await query(sql, params)).rows[0].total ?? 0);
+const splitRevenue = (row) => {
+  const partnerShare = Number(row.partner_share);
+  return { partnerShare, companyShare: Number(row.revenue) - partnerShare };
+};
 const round3 = (value) => Math.round(value * 1000) / 1000;
 
 router.get(
@@ -64,14 +72,16 @@ router.get(
     const closed = `cs.state = 'closed' AND cs.user_id IS NOT NULL AND ${inRange('cs.started_at')} AND ${SCOPE}`;
 
     const { rows: totals } = await query(
-      `SELECT COALESCE(sum(cs.cost), 0) AS revenue, count(*) AS sessions, COALESCE(sum(cs.idle_fee), 0) AS idle_fees
+      `SELECT COALESCE(sum(cs.cost), 0) AS revenue, count(*) AS sessions, COALESCE(sum(cs.idle_fee), 0) AS idle_fees,
+              ${PARTNER_SHARE} AS partner_share
        ${SESSIONS_FROM}
        WHERE ${closed}`,
       params,
     );
     const { rows: byStation } = await query(
       `SELECT p.station_id, COALESCE(sum(cs.cost), 0) AS revenue,
-              COALESCE(sum(GREATEST(cs.energy_kwh - cs.energy_start_kwh, 0)), 0) AS energy
+              COALESCE(sum(GREATEST(cs.energy_kwh - cs.energy_start_kwh, 0)), 0) AS energy,
+              ${PARTNER_SHARE} AS partner_share
        ${SESSIONS_FROM}
        WHERE ${closed}
        GROUP BY p.station_id ORDER BY p.station_id`,
@@ -99,10 +109,12 @@ router.get(
       idleFees: Number(totals[0].idle_fees),
       unbilledEnergyKwh: round3(unbilledEnergyKwh),
       walletTopups,
+      ...splitRevenue(totals[0]),
       byStation: byStation.map((row) => ({
         stationId: row.station_id,
         revenue: Number(row.revenue),
         energyKwh: round3(Number(row.energy)),
+        ...splitRevenue(row),
       })),
     });
   }),

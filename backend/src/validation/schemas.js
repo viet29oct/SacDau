@@ -129,14 +129,6 @@ const topupSchema = z.object({ amount: z.number().int().positive() });
 
 const portPowerSchema = z.object({ maxPowerKw: z.number().positive().max(360) });
 
-const createPaymentSchema = z.object({
-  chargingSessionId: z.number({ error: () => 'chargingSessionId là bắt buộc' }).int().positive(),
-});
-
-const markRefundedSchema = z.object({
-  note: z.string().trim().min(1).max(500).optional(),
-});
-
 const resolveIncidentSchema = z.object({
   note: z.string({ error: () => 'note là bắt buộc' }).trim().min(1, 'note là bắt buộc').max(1000),
 });
@@ -160,7 +152,5 @@ module.exports = {
   startSessionSchema,
   topupSchema,
   portPowerSchema,
-  createPaymentSchema,
-  markRefundedSchema,
   resolveIncidentSchema,
 };

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getMyBookings } from '../api/charging';
 import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
 import StationMap from '../components/stations/StationMap';
-import { freeCount, getStationTone, portState } from '../utils/portState';
+import { freeCount, getStationTone, isReserved, portState } from '../utils/portState';
 import '../styles/stations.css';
 
 // Công thức haversine, đủ chính xác cho vài chục km
@@ -62,6 +63,18 @@ export default function StationsPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
+
+  // Lượt giữ trụ của tài xế. Tải lỗi thì bỏ qua: trang vẫn tìm trạm được, server vẫn chặn khi bấm
+  const [myBookings, setMyBookings] = useState([]);
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdError, setHoldError] = useState(null);
+  const loadMyBookings = useCallback(() => {
+    if (isDriver) getMyBookings().then(setMyBookings).catch(() => {});
+  }, [isDriver]);
+  useEffect(() => {
+    loadMyBookings();
+  }, [loadMyBookings]);
+  const myHold = findActiveHold(myBookings, clockNow);
 
   const [tab, setTab] = useState('all'); // 'free' | 'near' | 'all'
 
@@ -148,6 +161,16 @@ export default function StationsPage() {
   }, []);
   useSocketEvent('port:update', applyUpdate);
 
+  const setReserved = (portId, reservedUntil) =>
+    setStations((list) => list?.map((st) => ({
+      ...st, ports: st.ports?.map((p) => (p.id === portId ? { ...p, reservedUntil } : p)),
+    })));
+  // Sự kiện công khai không nói ai giữ: tải lại lượt của mình để biết có phải mình không
+  useSocketEvent('port:hold', ({ portId, reservedUntil }) => {
+    setReserved(portId, reservedUntil);
+    loadMyBookings();
+  });
+
   // Mỗi cổng gửi heartbeat ≤ 10 giây/lần (contracts.md mục 1a) và backend đẩy port:update theo từng bản tin,
   // nên 30 giây không nhận được gì là đã mất kết nối trực tiếp
   const isLive = lastLiveAt !== null && clockNow - lastLiveAt < 30000;
@@ -159,6 +182,7 @@ export default function StationsPage() {
   );
   async function openStation(id) {
     setDetailError('');
+    setHoldError(null);
     setSelectedId(id);
     setSheetSnap((prev) => (prev === 'low' ? 'half' : prev));
     if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
@@ -176,9 +200,38 @@ export default function StationsPage() {
   function closeStation() {
     setSelectedId(null);
     setDetailError('');
+    setHoldError(null);
     setSheetSnap((prev) => (prev === 'full' ? 'half' : prev));
   }
 
+  async function holdPort(port) {
+    setHoldBusy(true);
+    setHoldError(null);
+    try {
+      const booking = await createBooking(port.id);
+      setMyBookings((list) => [booking, ...list]);
+      setReserved(port.id, booking.endTime);
+    } catch (err) {
+      setHoldError(err);
+    } finally {
+      setHoldBusy(false);
+    }
+  }
+
+  async function releaseHold() {
+    setHoldBusy(true);
+    setHoldError(null);
+    try {
+      const booking = await cancelBooking(myHold.id);
+      setMyBookings((list) => list.map((b) => (b.id === booking.id ? booking : b)));
+      setReserved(booking.portId, null);
+    } catch (err) {
+      setHoldError(err);
+      loadMyBookings();
+    } finally {
+      setHoldBusy(false);
+    }
+  }
 
   function locate() {
     if (!navigator.geolocation) {
@@ -469,6 +522,15 @@ export default function StationsPage() {
               </p>
             )}
 
+            {holdError && (
+              <p className="st-alert st-alert--error" role="alert">
+                {holdError.message}
+                {holdError.code === 'INSUFFICIENT_BALANCE' && (
+                  <Link to={`/vi?amount=${holdError.details?.minTopup ?? ''}`} className="st-alert__link">Nạp tiền</Link>
+                )}
+              </p>
+            )}
+
             <section className="st-step" aria-labelledby="st-step-ports">
               <div className="st-step__head">
                 <h3 id="st-step-ports" className="st-step__title">
@@ -496,7 +558,10 @@ export default function StationsPage() {
                     );
                   }
 
-                  const canCharge = state.tone === 'free' || p.status === 'plugged';
+                  const mine = myHold?.portId === p.id;
+                  const heldByOther = isReserved(p, clockNow) && !mine;
+                  const canCharge = !isDown && !heldByOther && (mine || state.tone === 'free' || p.status === 'plugged');
+                  const canHold = !myHold && state.tone === 'free';
                   return (
                     <div key={p.id} className={`st-port st-port--static st-port--${state.tone}`}>
                       <div className="st-port__top">
@@ -509,9 +574,21 @@ export default function StationsPage() {
                         <i className={`st-dot st-dot--${state.tone}`} aria-hidden="true" />
                         {state.text}
                       </span>
+                      {mine && <small className="num">Bạn đang giữ, đến {hhmm(myHold.endTime)}</small>}
+                      {heldByOther && <small className="num">Đến {hhmm(p.reservedUntil)}</small>}
                       {isDown && <small className="st-port__reason">{disabledReason(p)}</small>}
                       {canCharge && (
                         <Link to={`/sac/${p.code}`} className="btn btn--primary btn--sm">Sạc tại cổng này</Link>
+                      )}
+                      {canHold && (
+                        <button type="button" className="btn btn--sm" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={() => holdPort(p)}>
+                          Giữ {FALLBACK_CONFIG.holdMinutes} phút
+                        </button>
+                      )}
+                      {mine && (
+                        <button type="button" className="btn btn--sm" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={releaseHold}>
+                          Huỷ giữ
+                        </button>
                       )}
                     </div>
                   );
@@ -593,7 +670,7 @@ export default function StationsPage() {
               <div className="st-empty">
                 <p className="st-empty__msg">Không có trạm khớp bộ lọc</p>
                 {hasActiveFilter && (
-                  <button type="button" className="btn btn--secondary keep-motion" onClick={resetFilters}>
+                  <button type="button" className="btn keep-motion" onClick={resetFilters}>
                     Bỏ lọc
                   </button>
                 )}

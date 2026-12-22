@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
 import { END_REASON_LABEL, getStationSessions, laterSession, stopSession } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
-import { portState } from '../utils/portState';
+import { isReserved, portState } from '../utils/portState';
 import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
@@ -36,8 +36,9 @@ function portMetaText(port) {
   if (!port.online) return 'Mất kết nối';
   if (port.status === 'fault') return 'Lỗi thiết bị';
   if (port.status === 'charging') return 'Đang sạc';
-  if (port.status === 'plugged') return 'Đã cắm súng';
   if (port.status === 'finished') return 'Chờ rút súng';
+  if (isReserved(port)) return `Đang giữ chỗ đến ${formatTime(port.reservedUntil)}`;
+  if (port.status === 'plugged') return 'Đã cắm súng';
   return 'Sẵn sàng';
 }
 
@@ -85,7 +86,6 @@ function StationDashboardPageContent() {
   const [incidentView, setIncidentView] = useState('open');
   const [resolving, setResolving] = useState(null); // { id, note }
   const [portBusy, setPortBusy] = useState(null);
-  const [affected, setAffected] = useState(null); // { portId, bookings }
   const [closing, setClosing] = useState(null); // { session, energyKwh, note }
   const [submitting, setSubmitting] = useState(false);
   const [stoppingId, setStoppingId] = useState(null);
@@ -131,6 +131,15 @@ function StationDashboardPageContent() {
     );
   });
 
+  useSocketEvent('port:hold', (p) => {
+    setStations((list) =>
+      list?.map((s) => ({
+        ...s,
+        ports: s.ports.map((port) => (port.id === p.portId ? { ...port, reservedUntil: p.reservedUntil } : port)),
+      })),
+    );
+  });
+
   useSocketEvent('session:update', (session) => {
     if (!station?.ports.some((p) => p.id === session.portId)) return;
     setSessions((list) => {
@@ -157,7 +166,13 @@ function StationDashboardPageContent() {
 
   async function toggleMaintenance(port) {
     const toMaintenance = port.serviceStatus !== 'maintenance';
-    if (toMaintenance && !window.confirm(`Bật bảo trì Cổng ${port.portNumber}? Tài xế sẽ không sạc được ở cổng này.`)) return;
+    if (
+      toMaintenance &&
+      !window.confirm(
+        `Bật bảo trì Cổng ${port.portNumber}? Tài xế sẽ không sạc được ở cổng này, lượt giữ trụ nếu có sẽ bị huỷ.`,
+      )
+    )
+      return;
     startAction();
     setPortBusy(port.id);
     try {
@@ -167,32 +182,13 @@ function StationDashboardPageContent() {
       setStations((list) =>
         list.map((s) => ({ ...s, ports: s.ports.map((p) => (p.id === port.id ? { ...p, ...result.port } : p)) })),
       );
-      setAffected(result.affectedBookings.length ? { portId: port.id, bookings: result.affectedBookings } : null);
       setActionDone(
-        toMaintenance
-          ? `Cổng ${port.portNumber} đang bảo trì.${result.affectedBookings.length ? ` Có ${result.affectedBookings.length} lượt đặt bị ảnh hưởng bên dưới.` : ''}`
-          : `Cổng ${port.portNumber} hoạt động lại.`,
+        toMaintenance ? `Cổng ${port.portNumber} đang bảo trì.` : `Cổng ${port.portNumber} hoạt động lại.`,
       );
     } catch (err) {
       setActionError(err.message);
     } finally {
       setPortBusy(null);
-    }
-  }
-
-  async function cancelAffected(booking) {
-    if (!window.confirm(`Huỷ lượt đặt #${booking.id}? Cọc của tài xế sẽ vào danh sách cần hoàn.`)) return;
-    startAction();
-    try {
-      await api.patch(`/bookings/${booking.id}/cancel`, { reason: 'Cổng bảo trì' });
-      setAffected((a) => {
-        const rest = a.bookings.filter((b) => b.id !== booking.id);
-        return rest.length ? { ...a, bookings: rest } : null;
-      });
-      setActionDone(`Đã huỷ lượt #${booking.id}, cọc chuyển sang danh sách cần hoàn.`);
-      loadStationData(stationId).catch((err) => setLoadError(err.message));
-    } catch (err) {
-      setActionError(err.message);
     }
   }
 
@@ -288,7 +284,6 @@ function StationDashboardPageContent() {
                 onChange={(e) => {
                   // Form đang mở là của trạm cũ, không mang sang trạm mới
                   setStationId(e.target.value);
-                  setAffected(null);
                   setClosing(null);
                   setResolving(null);
                   startAction();
@@ -436,30 +431,6 @@ function StationDashboardPageContent() {
                 })}
               </div>
             </div>
-            {/* Luồng đặt chỗ cũ: mốc B xoá cùng route /bookings */}
-            {affected && (
-              <div className="ops-card__foot">
-                <p className="ops-banner ops-banner--warn">
-                  Lượt đặt sắp tới trên Cổng {portOf(affected.portId)?.portNumber}: huỷ để hoàn cọc, hoặc đổi cổng khi
-                  check-in.
-                </p>
-                <ul className="ops-bookings-list">
-                  {affected.bookings.map((b) => (
-                    <li key={b.id} className="ops-booking-item">
-                      <div className="ops-booking-item__main">
-                        <span className="ops-time-pill">{formatDateTime(b.startTime)}</span>
-                        <span>
-                          lượt #{b.id} · {b.driverName ?? 'Tài xế'}
-                        </span>
-                      </div>
-                      <Button variant="secondary" className="btn--sm" onClick={() => cancelAffected(b)}>
-                        Huỷ, hoàn cọc
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </section>
       )}
 

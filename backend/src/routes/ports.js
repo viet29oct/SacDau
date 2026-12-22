@@ -6,6 +6,7 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseBody } = require('../validation/validate');
 const { portServiceSchema, portPowerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
+const { announceHoldClosed, closeHold, findActiveHold, lockPort } = require('../services/bookings');
 const { PORT_SELECT, findPortWithStation, findStationRowById, toPort } = require('../services/stations');
 
 const router = Router();
@@ -62,7 +63,8 @@ router.patch(
   }),
 );
 
-// PATCH /ports/:id/service (owner của trạm/admin) — bật/tắt bảo trì cổng.
+// PATCH /ports/:id/service (owner của trạm/admin) — bật/tắt bảo trì cổng. Bật bảo trì không cắt
+// phiên đang chạy nhưng huỷ lượt giữ trên cổng, vì người giữ tới nơi cũng không sạc được.
 router.patch(
   '/ports/:id/service',
   authMiddleware,
@@ -75,9 +77,23 @@ router.patch(
     assertOwnerOrAdmin(req.user, port.station_owner_id);
 
     const { serviceStatus, reason } = parseBody(portServiceSchema, req.body);
-    await query('UPDATE ports SET service_status = $1 WHERE id = $2', [serviceStatus, id]);
+    const now = new Date();
+    const closed = await withTransaction(async (client) => {
+      const locked = await lockPort(client, id);
+      await client.query('UPDATE ports SET service_status = $1 WHERE id = $2', [serviceStatus, id]);
+      const hold = serviceStatus === 'maintenance' ? await findActiveHold(client, id, now) : null;
+      return hold
+        ? closeHold(client, { hold, port: locked, status: 'cancelled', reason: 'Cổng chuyển sang bảo trì', closedBy: req.user.id }, now)
+        : null;
+    });
+    if (closed) announceHoldClosed(closed);
 
-    await logAudit(req.user.id, 'port.service', { portId: id, serviceStatus, reason: reason ?? null });
+    await logAudit(req.user.id, 'port.service', {
+      portId: id,
+      serviceStatus,
+      reason: reason ?? null,
+      cancelledBookingId: closed?.hold.id ?? null,
+    });
     ok(res, { port: toPort(await loadPort(id)) });
   }),
 );

@@ -60,7 +60,7 @@ struct Port {
   int ledFaultPin;
   int buttonPin;
   int relayPin;
-  int ledBluePin;              // giữ trụ (mốc B): server gửi reserve/release
+  int ledBluePin;              // giữ trụ: server gửi reserve/release
   const char* status;          // "idle" | "plugged" | "charging" | "finished" | "fault"
   bool plugged;
   long sessionId;              // NO_SESSION = null
@@ -320,6 +320,8 @@ const char* decide(JsonDocument &cmd, Port* p, unsigned long nowMs) {
     if (!cmd["sessionId"].is<long>() || !isNumber(cmd["maxEnergyKwh"]) || !isNumber(cmd["maxPowerKw"])) {
       return "bad_command";
     }
+    // Server chỉ gửi start khi lượt giữ đã xong, nên bị từ chối cũng phải tắt đèn giữ trụ
+    digitalWrite(p->ledBluePin, LOW);
     if (is(*p, "fault")) return overheated() ? "over_temp" : "fault";
     if (is(*p, "charging") || p->waiting) return "busy";
     p->energyKwh = 0;
@@ -354,7 +356,7 @@ const char* decide(JsonDocument &cmd, Port* p, unsigned long nowMs) {
     return nullptr;
   }
 
-  // reserve/release (mốc B): chỉ bật/tắt LED xanh dương
+  // reserve/release: chỉ bật/tắt LED xanh dương
   digitalWrite(p->ledBluePin, strcmp(action, "reserve") == 0);
   return nullptr;
 }

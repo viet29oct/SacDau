@@ -6,19 +6,29 @@ const { createAdmin, createStationWithPort, insertBooking, registerUser, resetDb
 beforeEach(resetDb);
 afterAll(() => pool.end());
 
-const insertSession = async ({ portId, userId = null, bookingId = null, energy, energyCost, idleFee = 0, depositApplied = 0 }) => {
+const insertSession = async ({
+  portId,
+  userId = null,
+  bookingId = null,
+  energy,
+  energyCost,
+  idleFee = 0,
+  depositApplied = 0,
+  partnerShare = 0,
+}) => {
   const { rows } = await pool.query(
     `INSERT INTO charging_sessions
-       (port_id, user_id, booking_id, started_at, ended_at, energy_kwh, unit_price, energy_cost, idle_fee, cost, deposit_applied, end_reason)
-     VALUES ($1, $2, $3, now() - interval '3 hour', now() - interval '2 hour', $4, 3500, $5, $6, $5::numeric + $6::numeric, $7, 'device_idle')
+       (port_id, user_id, booking_id, started_at, ended_at, energy_kwh, unit_price, energy_cost, idle_fee, cost, deposit_applied, end_reason,
+        partner_share_per_kwh)
+     VALUES ($1, $2, $3, now() - interval '3 hour', now() - interval '2 hour', $4, 3500, $5, $6, $5::numeric + $6::numeric, $7, 'device_idle', $8)
      RETURNING id`,
-    [portId, userId, bookingId, energy, energyCost, idleFee, depositApplied],
+    [portId, userId, bookingId, energy, energyCost, idleFee, depositApplied, partnerShare],
   );
   return rows[0].id;
 };
 
-// ST01 (quản lý A): 1 phiên đã trả đủ có phí chiếm chỗ, 1 phiên trái phép, 1 no-show, 1 cọc cần hoàn.
-// ST02 (quản lý B): 1 phiên còn nợ.
+// ST01 (quản lý A): 1 phiên có phí chiếm chỗ (chia 750đ/kWh), 1 phiên không có chủ, 1 lượt giữ quá giờ.
+// ST02 (quản lý B): 1 phiên không có phí chiếm chỗ (chia 500đ/kWh).
 const seed = async () => {
   const st1 = await createStationWithPort({ code: 'ST01' });
   const st2 = await createStationWithPort({ code: 'ST02' });
@@ -34,16 +44,15 @@ const seed = async () => {
     energyCost: 35000,
     idleFee: 15000,
     depositApplied: 20000,
+    partnerShare: 750,
   });
   await pool.query(
     `INSERT INTO payments (purpose, charging_session_id, user_id, amount, status, vnpay_txn_ref, paid_at)
      VALUES ('session', $1, $2, 30000, 'success', 'S1', now())`,
     [s1, driver.user.id],
   );
-  await insertSession({ portId: st1.portId, energy: 2, energyCost: 7000 }); // trái phép
+  await insertSession({ portId: st1.portId, energy: 2, energyCost: 7000, partnerShare: 750 }); // không có chủ
   await insertBooking({ userId: driver.user.id, portId: st1.portId, startOffsetMin: -100, durationMin: 30, status: 'no_show' });
-  const refunded = await insertBooking({ userId: driver.user.id, portId: st1.portId, startOffsetMin: 300, status: 'cancelled' });
-  await pool.query("UPDATE payments SET refund_status = 'due' WHERE booking_id = $1", [refunded.id]);
 
   const done2 = await insertBooking({ userId: driver2.user.id, portId: st2.portId, startOffsetMin: -200, status: 'completed' });
   await insertSession({
@@ -53,6 +62,7 @@ const seed = async () => {
     energy: 10,
     energyCost: 35000,
     depositApplied: 20000,
+    partnerShare: 500,
   });
   return { st1, st2, driver };
 };
@@ -68,7 +78,11 @@ describe('GET /reports/revenue', () => {
       idleFees: 15000,
       unbilledEnergyKwh: 0,
       walletTopups: null,
-      byStation: [{ stationId: st1.stationId, revenue: 50000, energyKwh: 10 }],
+      partnerShare: 7500,
+      companyShare: 42500,
+      byStation: [
+        { stationId: st1.stationId, revenue: 50000, energyKwh: 10, partnerShare: 7500, companyShare: 42500 },
+      ],
     });
   });
 
@@ -76,9 +90,44 @@ describe('GET /reports/revenue', () => {
     const { driver } = await seed();
     const admin = await createAdmin();
     const res = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${admin.accessToken}`);
-    expect(res.body.data).toMatchObject({ totalRevenue: 85000, totalSessions: 2, walletTopups: 0 });
+    expect(res.body.data).toMatchObject({
+      totalRevenue: 85000,
+      totalSessions: 2,
+      walletTopups: 0,
+      partnerShare: 12500,
+      companyShare: 72500,
+    });
     const forbidden = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${driver.accessToken}`);
     expect(forbidden.status).toBe(403);
+  });
+
+  it('phần đối tác làm tròn từng phiên rồi mới cộng', async () => {
+    const { portId, stationId, owner } = await createStationWithPort();
+    const driver = await registerUser();
+    for (let i = 0; i < 2; i += 1) {
+      await insertSession({ portId, userId: driver.user.id, energy: 1.234, energyCost: 4319, partnerShare: 750 });
+    }
+    const res = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${owner.accessToken}`);
+    // 1,234 × 750 = 925,5 -> 926 mỗi phiên; cộng trước rồi mới làm tròn sẽ ra 1851
+    expect(res.body.data).toMatchObject({ totalRevenue: 8638, partnerShare: 1852, companyShare: 6786 });
+    expect(res.body.data.byStation).toEqual([
+      { stationId, revenue: 8638, energyKwh: 2.468, partnerShare: 1852, companyShare: 6786 },
+    ]);
+  });
+
+  it('phí chiếm chỗ không chia cho đối tác', async () => {
+    const { portId, owner } = await createStationWithPort();
+    const driver = await registerUser();
+    await insertSession({ portId, userId: driver.user.id, energy: 0, energyCost: 0, idleFee: 10000, partnerShare: 750 });
+    const res = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${owner.accessToken}`);
+    expect(res.body.data).toMatchObject({ idleFees: 10000, partnerShare: 0, companyShare: 10000 });
+  });
+
+  it('không có phiên nào -> hai phần bằng 0', async () => {
+    const admin = await createAdmin();
+    const res = await request(app).get('/reports/revenue').set('Authorization', `Bearer ${admin.accessToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ totalRevenue: 0, partnerShare: 0, companyShare: 0, byStation: [] });
   });
 
   it('from/to sai định dạng -> 400', async () => {
