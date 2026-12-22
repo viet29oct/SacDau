@@ -4,10 +4,10 @@ Broker **không cho kết nối ẩn danh** (từ 2026-11-18). Lý do: server ti
 
 | Tài khoản | Quyền (file `acl`) | Dùng ở đâu |
 |---|---|---|
-| `sacdau_backend` | chỉ **đọc** `stations/+/status` | `backend/.env`: `MQTT_USERNAME`, `MQTT_PASSWORD` |
-| `<mã trạm>` (vd `ST01`) | chỉ **ghi** `stations/<mã trạm>/status` | ESP32 / mock publisher của đúng trạm đó |
+| `sacdau_backend` | **đọc** `stations/+/status`, `stations/+/ack`; **ghi** `stations/+/cmd` | `backend/.env`: `MQTT_USERNAME`, `MQTT_PASSWORD` |
+| `<mã trạm>` (vd `ST01`) | **ghi** `stations/<mã trạm>/status`, `stations/<mã trạm>/ack`; **đọc** `stations/<mã trạm>/cmd` | ESP32 / `fake-station` của đúng trạm đó |
 
-Username của trạm **phải trùng mã trạm** (`stations.code`) — ACL dùng `pattern write stations/%u/status`, nên trạm `ST01` không thể giả bản tin của `ST02`. Backend kiểm tra thêm `stationId` trong payload phải trùng mã trên topic.
+Username của trạm **phải trùng mã trạm** (`stations.code`) — ACL dùng `pattern … stations/%u/…`, nên trạm `ST01` không thể giả bản tin của `ST02`, cũng không đọc được lệnh gửi cho `ST02`. Backend kiểm tra thêm `stationId` trong payload phải trùng mã trên topic.
 
 ## Tạo file mật khẩu (làm 1 lần trên mỗi máy)
 

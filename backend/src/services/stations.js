@@ -1,16 +1,25 @@
 const { query } = require('../db');
 const { AppError } = require('../utils/http');
 const { OFFLINE_AFTER_SECONDS } = require('../config/rules');
+const { PORT_PRICE_SQL } = require('./pricing');
 
 // online = có bản tin MQTT trong OFFLINE_AFTER_SECONDS gần nhất (giờ server); chưa từng gửi -> false
 const isPortOnline = (lastSeenAt, now = Date.now()) =>
   Boolean(lastSeenAt) && now - new Date(lastSeenAt).getTime() <= OFFLINE_AFTER_SECONDS * 1000;
+
+// Cổng kèm mã trạm (để ghép mã cổng ST01-1) và giá 1 kWh theo bậc công suất hiện tại
+const PORT_SELECT = `
+  SELECT p.*, s.code AS station_code, ${PORT_PRICE_SQL} AS price_per_kwh
+  FROM ports p JOIN stations s ON s.id = p.station_id`;
 
 // Object Station/Port chuẩn theo docs/contracts.md mục 3
 const toPort = (row) => ({
   id: row.id,
   stationId: row.station_id,
   portNumber: row.port_number,
+  code: row.station_code ? `${row.station_code}-${row.port_number}` : null,
+  maxPowerKw: Number(row.max_power_kw),
+  pricePerKwh: row.price_per_kwh == null ? null : Number(row.price_per_kwh),
   status: row.status,
   serviceStatus: row.service_status,
   online: isPortOnline(row.last_seen_at),
@@ -37,7 +46,7 @@ const findStationRowById = async (id) => {
 
 const findPortsByStationIds = async (stationIds) => {
   if (stationIds.length === 0) return new Map();
-  const { rows } = await query('SELECT * FROM ports WHERE station_id = ANY($1::int[]) ORDER BY port_number', [
+  const { rows } = await query(`${PORT_SELECT} WHERE p.station_id = ANY($1::int[]) ORDER BY p.port_number`, [
     stationIds,
   ]);
   const map = new Map();
@@ -72,6 +81,7 @@ module.exports = {
   isPortOnline,
   toStation,
   toPort,
+  PORT_SELECT,
   STATION_COLUMNS,
   findStationRowById,
   findPortsByStationIds,

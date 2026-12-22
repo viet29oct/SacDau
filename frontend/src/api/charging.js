@@ -1,0 +1,109 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, apiRequest } from './client';
+import { useSocketEvent, useSocketStatus } from './socket';
+
+// Mọi lời gọi API của luồng sạc bằng ví (docs/LUONG_NGHIEP_VU.md); trang chỉ import từ đây
+export const getPortByCode = (code) => api.get(`/ports/by-code/${encodeURIComponent(code)}`);
+export const getConfig = () => api.get('/config');
+export const startSession = (portCode, amountLimit) => api.post('/sessions', { portCode, amountLimit });
+export const stopSession = (id) => api.post(`/sessions/${id}/stop`);
+export const getSession = (id) => api.get(`/sessions/${id}`);
+export const getMySessions = () => api.get('/sessions/me');
+export const getWallet = () => api.get('/wallet');
+export const topupWallet = (amount) => api.post('/wallet/topup', { amount });
+export const getCheckoutUrl = (paymentId) => api.get(`/payments/${paymentId}/checkout`);
+export const getPriceTiers = () => api.get('/price-tiers');
+// client.js chưa có api.put nên gọi thẳng apiRequest với PUT
+export const savePriceTiers = (tiers) => apiRequest('/price-tiers', { method: 'PUT', body: JSON.stringify(tiers) });
+export const updatePortPower = (portId, maxPowerKw) => api.patch(`/ports/${portId}`, { maxPowerKw });
+export const getStationSessions = (stationId) => api.get(`/stations/${stationId}/sessions`);
+export const getRevenueReport = (qs) => api.get(`/reports/revenue?${qs}`);
+export const getUsageReport = (qs) => api.get(`/reports/usage?${qs}`);
+
+export const OPEN_STATES = ['starting', 'charging', 'finished'];
+export const CANCEL_REASONS = ['no_response', 'start_rejected', 'plug_timeout'];
+export const IDLE_FEE_REASONS = ['energy_limit', 'user_stop', 'vehicle_full'];
+export const END_REASON_TEXT = {
+  no_response: 'Trụ không phản hồi, hãy thử lại hoặc đổi trụ khác',
+  start_rejected: 'Trụ đang gặp sự cố, hãy đổi trụ khác',
+  plug_timeout: 'Bạn chưa cắm súng trong 2 phút nên phiên đã huỷ',
+  energy_limit: 'Đã sạc đủ số tiền bạn chọn',
+  user_stop: 'Bạn đã dừng sạc',
+  staff_stop: 'Trạm đã dừng phiên sạc',
+  vehicle_full: 'Xe đã đầy pin',
+  unplugged: 'Bạn đã rút súng',
+  offline_timeout: 'Trụ mất kết nối quá 10 phút nên đã tự dừng',
+  over_temp: 'Trụ quá nóng nên đã tự ngắt, hãy rút súng và đổi trụ khác',
+  device_fault: 'Trụ gặp lỗi nên đã dừng, bạn chỉ trả phần điện đã sạc',
+  device_restart: 'Trụ khởi động lại nên phiên đã dừng, bạn chỉ trả phần điện đã ghi nhận',
+  lost_signal: 'Trụ mất kết nối, phiên được chốt theo số đo cuối',
+  manual_close: 'Phiên được nhân viên đóng',
+  device_idle: 'Phiên theo luồng cũ',
+};
+export const END_REASON_LABEL = {
+  energy_limit: 'Đủ số tiền', user_stop: 'Bạn dừng', staff_stop: 'Trạm dừng', vehicle_full: 'Đầy pin',
+  unplugged: 'Rút súng', offline_timeout: 'Mất kết nối', over_temp: 'Quá nhiệt', device_fault: 'Lỗi trụ',
+  device_restart: 'Trụ khởi động lại', lost_signal: 'Mất tín hiệu', manual_close: 'Nhân viên đóng',
+  no_response: 'Trụ không phản hồi', start_rejected: 'Trụ từ chối', plug_timeout: 'Chưa cắm súng', device_idle: 'Phiên cũ',
+};
+export const TX_TYPE_LABEL = { topup: 'Nạp ví', charge: 'Tiền điện', idle_fee: 'Phí chiếm chỗ', adjustment: 'Điều chỉnh' };
+export const FALLBACK_CONFIG = { priceTiers: [], minBalance: 20000, defaultAmountLimit: 100000, idleGraceMinutes: 15, idleFeePerMin: 1000, idleFeeCap: 100000 };
+
+export const findOpenSession = (sessions) => sessions.find((s) => OPEN_STATES.includes(s.state)) ?? null;
+// Ước tính cho trang sạc: kWh làm tròn xuống 3 số lẻ, phút làm tròn lên
+export const estimateCharge = (amount, pricePerKwh, maxPowerKw) => {
+  const kwh = Math.floor((amount / pricePerKwh) * 1000) / 1000;
+  return { kwh, minutes: Math.ceil((kwh / maxPowerKw) * 60) };
+};
+export const priceForPower = (tiers, maxPowerKw) =>
+  [...tiers].sort((a, b) => b.minPowerKw - a.minPowerKw).find((t) => t.minPowerKw <= maxPowerKw)?.pricePerKwh ?? null;
+// Phút còn lại trước khi tính phí chiếm chỗ; âm là đã bắt đầu tính
+export const idleGraceLeftMs = (session, now, graceMinutes = 15) =>
+  new Date(session.finishedAt).getTime() + graceMinutes * 60000 - now;
+
+const POLL_MS = 5000;
+
+// Theo dõi một phiên: WebSocket là chính, hỏi lại khi kết nối lại, khi quay lại tab,
+// và poll khi phiên đang chờ trụ trả lời (lúc khởi động hoặc lúc đang dừng)
+export function useLiveSession(sessionId) {
+  const [session, setSession] = useState(null);
+
+  const refresh = useCallback(() => {
+    if (!sessionId) return Promise.resolve();
+    return getSession(sessionId).then(setSession).catch(() => {});
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) {
+      setSession(null);
+      return;
+    }
+    refresh();
+  }, [sessionId, refresh]);
+
+  useSocketEvent('session:update', (s) => {
+    if (s.id === sessionId) setSession(s);
+  });
+
+  const socketStatus = useSocketStatus();
+  useEffect(() => {
+    if (socketStatus === 'open') refresh();
+  }, [socketStatus, refresh]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refresh]);
+
+  const waiting = session?.state === 'starting' || (session?.state === 'charging' && !!session.stopRequestedAt);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const t = setInterval(refresh, POLL_MS);
+    return () => clearInterval(t);
+  }, [waiting, refresh]);
+
+  return { session, setSession, refresh };
+}

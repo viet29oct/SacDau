@@ -39,16 +39,22 @@ export default function Navbar() {
 
         <div id="app-menu" className="app-nav__menu" data-open={menuOpen}>
           <nav className="app-nav__links" aria-label="Chính">
-            {/* Tài xế chỉ cần 3 mục; /bookings là lịch sử đặt chỗ của họ */}
+            {/* Tài xế: sạc bằng ví, không còn đặt chỗ; route /bookings vẫn giữ */}
             {user?.role === 'driver' ? (
               <>
                 <NavLink to="/driver-dashboard" className="app-nav__link" onClick={closeMenu}>
-                  Trang chủ
+                  Trang của tôi
                 </NavLink>
                 <NavLink to="/stations" className="app-nav__link" onClick={closeMenu}>
                   Tìm trạm
                 </NavLink>
-                <NavLink to="/bookings" className="app-nav__link" onClick={closeMenu}>
+                <NavLink to="/sac" className="app-nav__link" onClick={closeMenu}>
+                  Sạc
+                </NavLink>
+                <NavLink to="/vi" className="app-nav__link" onClick={closeMenu}>
+                  Ví
+                </NavLink>
+                <NavLink to="/lich-su" className="app-nav__link" onClick={closeMenu}>
                   Lịch sử
                 </NavLink>
               </>
@@ -69,9 +75,6 @@ export default function Navbar() {
                 </NavLink>
                 <NavLink to="/admin/users" className="app-nav__link" onClick={closeMenu}>
                   Tài khoản
-                </NavLink>
-                <NavLink to="/admin/refunds" className="app-nav__link" onClick={closeMenu}>
-                  Hoàn cọc
                 </NavLink>
               </>
             )}

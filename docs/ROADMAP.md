@@ -38,7 +38,7 @@ Cập nhật: 2026-11-23.
 - [x] Sự cố, báo cáo doanh thu/sử dụng theo phạm vi owner
 - [x] WebSocket có xác thực (`port:update` công khai; `session:update`, `alert` theo quyền)
 - [x] Mosquitto bắt buộc đăng nhập + ACL theo trạm
-- [x] Script `create-admin`, `e2e:demo` (chạy thử toàn luồng rồi tự dọn)
+- [x] Script `create-admin`, `e2e:demo` (chạy thử toàn luồng; từ 21/12 đi theo luồng ví + fake-station)
 
 Còn lại:
 

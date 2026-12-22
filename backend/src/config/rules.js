@@ -15,7 +15,6 @@ module.exports = {
   MINUTE_MS,
 
   // Tiền (VNĐ)
-  UNIT_PRICE_PER_KWH: fromEnv('UNIT_PRICE_PER_KWH', 3500),
   BOOKING_DEPOSIT_VND: fromEnv('BOOKING_DEPOSIT_VND', 20000),
   IDLE_FEE_PER_MIN: fromEnv('IDLE_FEE_PER_MIN', 1000),
   IDLE_FEE_CAP: fromEnv('IDLE_FEE_CAP', 100000),
@@ -46,7 +45,6 @@ module.exports = {
   CHECKIN_LOCK_MINUTES: 10,
 
   // Phiên sạc / thiết bị
-  MAX_PORT_POWER_KW: 22,
   ENERGY_TOLERANCE_KWH: 0.05, // sai số làm tròn khi kiểm tra điện năng tăng vô lý
   ENERGY_BASELINE_THRESHOLD_KWH: 0.5, // energyKwh đầu tiên lớn hơn mức này -> lấy làm mốc
   DEVICE_CLOCK_SKEW_MINUTES: 5,
@@ -66,6 +64,21 @@ module.exports = {
   OFFLINE_AFTER_SECONDS: 60,
   WATCHDOG_GRACE_SECONDS: 90,
   WATCHDOG_INTERVAL_SECONDS: 30,
+
+  // Ví và luồng sạc 2 chiều (bản 20/12/2026)
+  MIN_BALANCE_VND: fromEnv('MIN_BALANCE_VND', 20000), // dưới mức này không bắt đầu sạc được
+  DEFAULT_AMOUNT_LIMIT_VND: fromEnv('DEFAULT_AMOUNT_LIMIT_VND', 100000), // tài xế không chọn số tiền
+  MIN_AMOUNT_LIMIT_VND: 1000,
+  TOPUP_MIN_VND: 20000,
+  TOPUP_MAX_PER_TX_VND: 5000000,
+  WALLET_MAX_BALANCE_VND: 10000000, // trần số dư sau khi nạp, kiểm lúc tạo giao dịch
+  DEFAULT_PORT_POWER_KW: 22,
+  MAX_DEVICE_POWER_KW: 360, // trần powerKw mạch gửi lên (contract mục 1.1)
+  POWER_SWING_RATIO: 0.15, // bước công suất = max(POWER_SWING_KW, 15% công suất cổng)
+  COMMAND_TIMEOUT_SECONDS: 10, // lệnh không có ack/status khớp sau 10s -> hết hạn
+  COMMAND_SCAN_SECONDS: 2,
+  START_STALE_SECONDS: 150, // phiên starting quá 120s chờ cắm + 30s dư mà mạch im -> huỷ
+  LOST_SIGNAL_CLOSE_MINUTES: 30,
 
   // Thanh toán
   PAYMENT_EXPIRE_MINUTES: 15,

@@ -1,11 +1,13 @@
 const mqtt = require('mqtt');
 const { logger } = require('../logger');
 const engine = require('./sessionEngine');
+const deviceCommands = require('./deviceCommands');
+const publisher = require('./mqttPublisher');
 
-// Kết nối broker MQTT (bắt buộc đăng nhập — mosquitto/README.md) và chuyển bản tin cho
-// sessionEngine. IoT -> Server 1 chiều: server chỉ subscribe, không publish lệnh xuống thiết bị.
+// Kết nối broker MQTT (bắt buộc đăng nhập — mosquitto/README.md). Nhận status/ack của mạch và
+// chuyển cho sessionEngine / deviceCommands; lệnh xuống mạch gửi qua mqttPublisher.
 
-const TOPIC_PATTERN = 'stations/+/status';
+const TOPIC_PATTERNS = ['stations/+/status', 'stations/+/ack'];
 
 let client;
 // connectedSince: thời điểm kết nối broker gần nhất (null khi đang mất kết nối) — watchdog dùng
@@ -33,8 +35,11 @@ const onMessage = (topic, raw) => {
     logger.warn({ topic }, 'MQTT: payload không phải JSON hợp lệ');
     return;
   }
-  const key = `${topic}#${payload?.portId}`;
-  enqueue(key, () => engine.handleMessage(topic, payload));
+  // Khoá theo trạm + cổng (không theo topic) để status và ack của cùng cổng xử lý lần lượt
+  const code = topic.split('/')[1];
+  const key = `${code}#${payload?.portId}`;
+  if (topic.endsWith('/status')) enqueue(key, () => engine.handleMessage(topic, payload));
+  else if (topic.endsWith('/ack')) enqueue(key, () => deviceCommands.handleAck(topic, payload));
 };
 
 const start = () => {
@@ -44,11 +49,12 @@ const start = () => {
     password: process.env.MQTT_PASSWORD || undefined,
     reconnectPeriod: 5000,
   });
+  publisher.setClient(client);
 
   client.on('connect', () => {
     state.connectedSince = Date.now();
     logger.info({ brokerUrl }, 'MQTT connected');
-    client.subscribe(TOPIC_PATTERN, { qos: 0 });
+    client.subscribe(TOPIC_PATTERNS, { qos: 0 });
   });
   client.on('close', () => {
     if (state.connectedSince) logger.warn('MQTT mất kết nối broker');
@@ -61,6 +67,7 @@ const start = () => {
 };
 
 const stop = () => {
+  publisher.setClient(null);
   client?.end();
   state.connectedSince = null;
 };

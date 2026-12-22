@@ -10,11 +10,15 @@ const { toUser } = require('../src/services/users');
 // mọi bảng + index (nhiều bảng/index sau migration business-flows) -> chậm, hay timeout trên Docker Desktop.
 const resetDb = () =>
   pool.query(`
+    DELETE FROM device_commands; DELETE FROM wallet_transactions;
     DELETE FROM payments; DELETE FROM incidents; DELETE FROM telemetry; DELETE FROM charging_sessions;
     DELETE FROM bookings; DELETE FROM ports; DELETE FROM stations; DELETE FROM audit_logs; DELETE FROM users;
+    DELETE FROM price_tiers;
+    INSERT INTO price_tiers (min_power_kw, price_per_kwh) VALUES (0, 3900), (22, 4200), (60, 4800), (120, 5400);
     ALTER SEQUENCE users_id_seq RESTART; ALTER SEQUENCE stations_id_seq RESTART; ALTER SEQUENCE ports_id_seq RESTART;
     ALTER SEQUENCE bookings_id_seq RESTART; ALTER SEQUENCE charging_sessions_id_seq RESTART;
     ALTER SEQUENCE payments_id_seq RESTART; ALTER SEQUENCE incidents_id_seq RESTART;
+    ALTER SEQUENCE wallet_transactions_id_seq RESTART;
   `);
 
 // Chèn user thẳng vào DB rồi ký token qua services/token.js — không gọi /auth/login
@@ -67,8 +71,9 @@ const createOwner = (overrides = {}) =>
 
 // Tạo trực tiếp 1 trạm + cổng bằng SQL (quyền tạo trạm đã test riêng ở stations.test.js).
 // Mặc định trạm có quản lý (tạo mới nếu không truyền ownerId) và cổng đang online — đủ điều
-// kiện nhận đặt chỗ. Truyền ownerId: null để có trạm chưa phân công.
-const createStationWithPort = async ({ code = 'ST01', portsCount = 1, ownerId, online = true } = {}) => {
+// kiện nhận đặt chỗ. Truyền ownerId: null để có trạm chưa phân công. powers[n - 1] là công suất
+// cổng thứ n (thiếu thì 22 kW); mảng dài hơn portsCount thì tạo thêm cổng cho đủ.
+const createStationWithPort = async ({ code = 'ST01', portsCount = 1, ownerId, online = true, powers = [] } = {}) => {
   let owner = null;
   let resolvedOwnerId = ownerId;
   if (ownerId === undefined) {
@@ -83,11 +88,13 @@ const createStationWithPort = async ({ code = 'ST01', portsCount = 1, ownerId, o
   );
   const stationId = rows[0].id;
   const portIds = [];
-  for (let n = 1; n <= portsCount; n += 1) {
+  const count = Math.max(portsCount, powers.length);
+  for (let n = 1; n <= count; n += 1) {
     const { rows: portRows } = await pool.query(
-      `INSERT INTO ports (station_id, port_number, last_seen_at) VALUES ($1, $2, ${online ? 'now()' : 'NULL'})
+      `INSERT INTO ports (station_id, port_number, last_seen_at, max_power_kw)
+       VALUES ($1, $2, ${online ? 'now()' : 'NULL'}, $3)
        RETURNING id`,
-      [stationId, n],
+      [stationId, n, powers[n - 1] ?? 22],
     );
     portIds.push(portRows[0].id);
   }
@@ -180,6 +187,33 @@ const insertBooking = async ({
   return booking;
 };
 
+// Chèn phiên luồng 2 chiều thẳng DB (bỏ qua POST /sessions) — dùng khi cần phiên ở state cụ thể.
+const insertSession = async ({
+  portId,
+  userId,
+  state = 'starting',
+  startedAt = new Date(),
+  energyKwh = 0,
+  unitPrice = 4200,
+  amountLimit = 100000,
+  maxEnergyKwh = 23.809,
+  finishedAt = null,
+  endReason = null,
+  energyCost = null,
+  stopRequestedAt = null,
+}) => {
+  const { rows } = await pool.query(
+    `INSERT INTO charging_sessions
+       (port_id, user_id, state, started_at, energy_kwh, energy_start_kwh, unit_price, amount_limit, max_energy_kwh,
+        finished_at, end_reason, energy_cost, stop_requested_at)
+     VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12)
+     RETURNING *`,
+    [portId, userId, state, startedAt, energyKwh, unitPrice, amountLimit, maxEnergyKwh, finishedAt, endReason, energyCost,
+      stopRequestedAt],
+  );
+  return rows[0];
+};
+
 module.exports = {
   resetDb,
   createUser,
@@ -196,4 +230,5 @@ module.exports = {
   latestPayment,
   payDeposit,
   insertBooking,
+  insertSession,
 };

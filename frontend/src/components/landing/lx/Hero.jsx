@@ -112,15 +112,15 @@ export default function Hero({ live }) {
             <span className="lx-line l-g2"><span>đúng giờ.</span></span>
           </h1>
           <p className="lx-hero__lead">
-            Xem trạm nào còn cổng trống, giữ chỗ với 20.000đ tiền cọc, tới nơi là cắm sạc. Trả tiền theo đúng số kWh xe nhận được.
+            Xem trạm nào còn cổng trống, nạp ví từ 20.000đ, quét mã QR trên trụ là sạc. Trả tiền theo đúng số kWh xe nhận được.
           </p>
           <div className="lx-hero__cta">
             {user ? (
-              <Link to="/stations" className="lx-btn lx-btn--lime">Tìm trạm và đặt chỗ</Link>
+              <Link to="/stations" className="lx-btn lx-btn--lime">Tìm trạm và sạc</Link>
             ) : (
               <>
                 <a href="#ban-do" className="lx-btn lx-btn--lime">Xem trạm còn trống</a>
-                <Link to="/register" className="lx-btn lx-btn--ghost">Đăng ký để đặt chỗ</Link>
+                <Link to="/register" className="lx-btn lx-btn--ghost">Đăng ký để sạc</Link>
               </>
             )}
           </div>

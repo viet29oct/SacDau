@@ -69,6 +69,7 @@ const createStationSchema = z.object({
   lat: latField,
   lng: lngField,
   portsCount: z.number().int().min(1).max(50).optional(),
+  ports: z.array(z.object({ maxPowerKw: z.number().positive().max(360) })).min(1).max(50).optional(),
 });
 
 const updateStationSchema = z
@@ -130,6 +131,16 @@ const forceCloseSchema = z.object({
   note: z.string({ error: () => 'note là bắt buộc' }).trim().min(1, 'note là bắt buộc').max(500),
 });
 
+// Luồng sạc 2 chiều (bản 20/12/2026): portCode dạng <mã trạm>-<số cổng>, vd ST01-1
+const startSessionSchema = z.object({
+  portCode: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9_]+-\d+$/),
+  amountLimit: z.number().int().min(1000).max(10000000).optional(),
+});
+
+const topupSchema = z.object({ amount: z.number().int().positive() });
+
+const portPowerSchema = z.object({ maxPowerKw: z.number().positive().max(360) });
+
 const createPaymentSchema = z.object({
   chargingSessionId: z.number({ error: () => 'chargingSessionId là bắt buộc' }).int().positive(),
 });
@@ -159,6 +170,9 @@ module.exports = {
   cancelBookingSchema,
   checkInSchema,
   forceCloseSchema,
+  startSessionSchema,
+  topupSchema,
+  portPowerSchema,
   createPaymentSchema,
   markRefundedSchema,
   resolveIncidentSchema,

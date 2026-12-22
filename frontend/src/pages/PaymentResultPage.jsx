@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { getWallet } from '../api/charging';
+import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import SiteBar from '../components/SiteBar';
 import { recallPayment } from '../utils/lastPayment';
@@ -99,7 +101,62 @@ function StatusMark({ tone }) {
   );
 }
 
+const TOPUP_POLL_MS = 2000;
+const TOPUP_POLL_FOR = 10000;
+
+// Kết quả nạp ví: IPN có thể tới sau vài giây nên hỏi lại số dư trong 10 giây đầu
+function TopupResult({ status }) {
+  const ok = status === 'success';
+  const [balance, setBalance] = useState(null);
+  const back = sessionStorage.getItem('sd_topup_return');
+
+  useEffect(() => {
+    if (!ok) return undefined;
+    const fetchBalance = () => getWallet().then((w) => setBalance(w.balance)).catch(() => {});
+    fetchBalance();
+    const t = setInterval(fetchBalance, TOPUP_POLL_MS);
+    const stop = setTimeout(() => clearInterval(t), TOPUP_POLL_FOR);
+    return () => {
+      clearInterval(t);
+      clearTimeout(stop);
+    };
+  }, [ok]);
+
+  useSocketEvent('wallet:update', (payload) => setBalance(payload.balance));
+
+  useEffect(() => () => {
+    sessionStorage.removeItem('sd_topup_started');
+    sessionStorage.removeItem('sd_topup_return');
+  }, []);
+
+  const tone = ok ? 'ok' : 'bad';
+  return (
+    <>
+      <SiteBar />
+      <main id="main" className="pr">
+        <section className={`pr-card pr-card--${tone} keep-motion`} aria-live="polite">
+          <StatusMark tone={tone} />
+          <h1 className="pr-title">{ok ? 'Nạp tiền thành công' : 'Nạp tiền không thành công, ví chưa bị trừ'}</h1>
+          {ok && <p className="pr-lead">Số dư hiện tại: {balance == null ? '—' : vnd(balance)}</p>}
+          <div className="pr-actions">
+            {back
+              ? <Link to={back} className="btn btn--primary pr-cta">Quay lại trang sạc</Link>
+              : <Link to="/vi" className="btn btn--primary pr-cta">Về ví</Link>}
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}
+
 export default function PaymentResultPage() {
+  const [params] = useSearchParams();
+  const status = params.get('status');
+  if (sessionStorage.getItem('sd_topup_started') && status) return <TopupResult status={status} />;
+  return <DepositOrSessionResult />;
+}
+
+function DepositOrSessionResult() {
   const [params] = useSearchParams();
   const location = useLocation();
   const { user, loading: authLoading } = useAuth();

@@ -5,12 +5,13 @@
 #include <DHT.h>
 #include <time.h>
 
-// Mô phỏng 1 trạm sạc 2 cổng, gửi trạng thái lên server qua MQTT (1 chiều: mạch -> server).
+// Mô phỏng 1 trạm sạc 2 cổng, nói chuyện 2 chiều với server qua MQTT.
 // Hợp đồng bản tin: docs/contracts.md mục 1. Luồng nghiệp vụ: docs/LUONG_NGHIEP_VU.md.
-//   - Nút bấm  = cắm / rút súng sạc (nhấn giữ 2s = giả lập lỗi fault, nhấn ngắn lúc fault = reset)
-//   - Biến trở = công suất sạc; vặn về 0 = xe đã đầy pin nhưng chưa rút súng (vẫn "charging")
-//     vặn qua lại liên tục khi đang sạc = công suất không ổn định (backend mở sự cố power_unstable)
-//   - DHT22 = nhiệt độ + độ ẩm; kéo nhiệt độ >= 60°C / độ ẩm >= 85% để backend cảnh báo
+// Cùng máy trạng thái với backend/src/scripts/fake-station.js.
+//   - Server gửi start/stop vào stations/<mã>/cmd, mạch trả ack và đóng/ngắt relay
+//   - Nút bấm ngắn = cắm / rút súng sạc; nhấn giữ 2s = bật/tắt lỗi thiết bị (fault)
+//   - Biến trở = công suất sạc trong giới hạn của phiên; vặn về 0 = xe đầy pin (vẫn "charging")
+//   - DHT22 = nhiệt độ + độ ẩm; nhiệt độ >= 80°C thì mọi cổng vào fault
 
 // ===== Cấu hình =====
 // WiFi, broker, mật khẩu trạm nằm trong secrets.h (không commit).
@@ -19,22 +20,30 @@
 // (vd broker.hivemq.com): ai cũng gửi được bản tin giả.
 #include "secrets.h"
 
-const char* STATION_ID = MQTT_USER;   // mã trạm = username MQTT (ACL stations/%u/status)
+const char* STATION_ID = MQTT_USER;   // mã trạm = username MQTT (ACL stations/%u/...)
 
 #define DHT_PIN   4
 #define DHT_TYPE  DHT22
-#define POT_PIN   34        // giả lập powerKw khi cổng đang charging (dùng chung 2 cổng)
+#define POT_PIN   34        // công suất khi cổng đang charging (dùng chung 2 cổng)
 
-#define HEARTBEAT_MS         5000UL   // contract: heartbeat <= 10s, server coi offline sau 60s im lặng
+// Build env offline_test ghi đè bằng -D OFFLINE_CUTOFF_MS=60000UL để thử nhanh
+#ifndef OFFLINE_CUTOFF_MS
+#define OFFLINE_CUTOFF_MS 600000UL
+#endif
+
+#define HEARTBEAT_MS         5000UL
+#define PLUG_WAIT_MS       120000UL   // start lúc chưa cắm: chờ cắm tối đa 2 phút
 #define LONG_PRESS_MS        2000UL
 #define DEBOUNCE_MS            30UL
 #define DHT_READ_MS          2000UL   // DHT22 đọc tối đa ~0.5Hz
 #define RECONNECT_MS         3000UL
 #define OVERHEAT_C           80.0f
-#define MAX_POWER_KW         22.0f
+#define MAX_POWER_KW         22.0f    // công suất tối đa của mỗi cổng trên mạch
 #define POWER_PUBLISH_KW      1.0f    // công suất đổi >= 1 kW -> gửi sớm, không chờ heartbeat
 #define MIN_PUBLISH_GAP_MS  1000UL    // gửi sớm tối đa 1 bản tin/giây mỗi cổng
 #define VALID_EPOCH  1700000000UL     // trước mốc này coi như chưa đồng bộ NTP
+#define RECENT_COMMANDS         8
+#define NO_SESSION            -1L
 
 DHT dht(DHT_PIN, DHT_TYPE);
 #if MQTT_USE_TLS
@@ -50,8 +59,19 @@ struct Port {
   int ledChargingPin;
   int ledFaultPin;
   int buttonPin;
-  const char* status;          // "idle" | "charging" | "fault"
+  int relayPin;
+  int ledBluePin;              // giữ trụ (mốc B): server gửi reserve/release
+  const char* status;          // "idle" | "plugged" | "charging" | "finished" | "fault"
+  bool plugged;
+  long sessionId;              // NO_SESSION = null
+  const char* stopReason;      // nullptr = null
   float energyKwh;
+  float maxEnergyKwh;
+  float chargeKw;              // min(maxPowerKw của lệnh, MAX_POWER_KW)
+  bool waiting;                // đã nhận start nhưng chưa cắm súng
+  unsigned long waitStartMs;
+  bool faulty;                 // lỗi thiết bị bật bằng nhấn giữ nút
+  bool clearSession;           // gửi xong bản tin kết thúc phiên thì bỏ sessionId
   // Chống dội nút bấm
   bool stablePressed;
   bool lastRawPressed;
@@ -64,9 +84,19 @@ struct Port {
 };
 
 Port ports[2] = {
-  { 1, 16, 17, 18, 32, "idle", 0.0f, false, false, 0, 0, true, 0, 0.0f },
-  { 2, 19, 21, 22, 33, "idle", 0.0f, false, false, 0, 0, true, 0, 0.0f },
+  { 1, 16, 17, 18, 32, 25, 27, "idle", false, NO_SESSION, nullptr, 0, 0, 0, false, 0, false, false,
+    false, false, 0, 0, true, 0, 0.0f },
+  { 2, 19, 21, 22, 33, 26, 14, "idle", false, NO_SESSION, nullptr, 0, 0, 0, false, 0, false, false,
+    false, false, 0, 0, true, 0, 0.0f },
 };
+
+// Nhớ ack của các lệnh gần nhất: broker gửi lặp (QoS 1) thì trả lại đúng ack cũ, không chạy lại
+struct RecentAck {
+  char commandId[48];
+  char ack[160];
+};
+RecentAck recentAcks[RECENT_COMMANDS];
+int recentNext = 0;
 
 float temperature = NAN;
 float humidity = NAN;
@@ -74,13 +104,28 @@ unsigned long lastDhtMs = 0;
 unsigned long lastLoopMs = 0;
 unsigned long lastWifiTryMs = 0;
 unsigned long lastMqttTryMs = 0;
+unsigned long mqttLostMs = 0;   // 0 = đang nối broker
+bool mqttLost = true;
+
+bool is(const Port &p, const char* s) {
+  return strcmp(p.status, s) == 0;
+}
+
+bool overheated() {
+  return !isnan(temperature) && temperature >= OVERHEAT_C;
+}
 
 void setStatus(Port &p, const char* newStatus) {
   if (strcmp(p.status, newStatus) == 0) return;
   Serial.printf("[port %d] %s -> %s\n", p.portId, p.status, newStatus);
-  if (strcmp(newStatus, "charging") == 0) p.energyKwh = 0.0f;   // phiên mới: bộ đếm về 0
   p.status = newStatus;
-  p.dirty = true;   // publish ngay, không chờ heartbeat (cắm/rút nhanh không bị mất phiên)
+  p.dirty = true;   // publish ngay, không chờ heartbeat
+}
+
+// Rút súng hoặc hết hạn chờ cắm: bản tin idle mang sessionId lần cuối rồi bỏ
+void endSession(Port &p) {
+  if (p.sessionId != NO_SESSION) p.clearSession = true;
+  p.dirty = true;
 }
 
 // ===== Kết nối (không chặn loop: nút bấm vẫn hoạt động khi mất mạng) =====
@@ -94,13 +139,26 @@ void ensureWifi(unsigned long nowMs) {
 }
 
 void ensureMqtt(unsigned long nowMs) {
-  if (WiFi.status() != WL_CONNECTED || mqtt.connected()) return;
+  if (mqtt.connected()) {
+    mqttLost = false;
+    return;
+  }
+  if (!mqttLost) {
+    mqttLost = true;
+    mqttLostMs = nowMs;
+    Serial.println("[mqtt] mat ket noi");
+  }
+  if (WiFi.status() != WL_CONNECTED) return;
   if (nowMs - lastMqttTryMs < RECONNECT_MS && lastMqttTryMs != 0) return;
   lastMqttTryMs = nowMs;
   String clientId = String("esp32-") + STATION_ID;
   Serial.print("[mqtt] dang ket noi... ");
+  // clean session: broker không giữ subscription cũ nên phải subscribe lại mỗi lần nối
   if (mqtt.connect(clientId.c_str(), MQTT_USER, MQTT_PASS)) {
     Serial.println("OK");
+    mqttLost = false;
+    String cmdTopic = String("stations/") + STATION_ID + "/cmd";
+    mqtt.subscribe(cmdTopic.c_str(), 1);
     for (auto &p : ports) p.dirty = true;   // vừa kết nối lại: gửi ngay trạng thái hiện tại
   } else {
     // rc=5: sai user/password hoặc không có quyền (ACL)
@@ -123,9 +181,9 @@ String isoTimestamp() {
 }
 
 float currentPowerKw(const Port &p) {
-  if (strcmp(p.status, "charging") != 0) return 0.0f;
+  if (!is(p, "charging")) return 0.0f;
   int raw = analogRead(POT_PIN);                 // 0..4095
-  return (raw / 4095.0f) * MAX_POWER_KW;         // 0..22 kW
+  return (raw / 4095.0f) * p.chargeKw;
 }
 
 bool publishStatus(Port &p) {
@@ -135,6 +193,10 @@ bool publishStatus(Port &p) {
   doc["stationId"] = STATION_ID;
   doc["portId"] = p.portId;
   doc["status"] = p.status;
+  if (p.sessionId == NO_SESSION) doc["sessionId"] = nullptr;
+  else doc["sessionId"] = p.sessionId;
+  if (p.stopReason) doc["stopReason"] = p.stopReason;
+  else doc["stopReason"] = nullptr;
   float kw = currentPowerKw(p);
   doc["powerKw"] = roundf(kw * 100) / 100;
   doc["energyKwh"] = roundf(p.energyKwh * 1000) / 1000;
@@ -146,26 +208,200 @@ bool publishStatus(Port &p) {
   if (clockSynced()) doc["timestamp"] = isoTimestamp();
   else doc["timestamp"] = nullptr;
 
-  char payload[256];
+  char payload[512];
   serializeJson(doc, payload, sizeof(payload));
   String topic = String("stations/") + STATION_ID + "/status";
   bool ok = mqtt.publish(topic.c_str(), payload);
   Serial.printf("[pub] %s -> %s : %s\n", topic.c_str(), ok ? "OK" : "FAIL", payload);
-  if (ok) p.lastPublishedKw = kw;
+  if (ok) {
+    p.lastPublishedKw = kw;
+    if (p.clearSession) {
+      p.sessionId = NO_SESSION;
+      p.clearSession = false;
+    }
+  }
   return ok;
+}
+
+void publishAck(const char* ack) {
+  String topic = String("stations/") + STATION_ID + "/ack";
+  bool ok = mqtt.publish(topic.c_str(), ack);
+  Serial.printf("[ack] %s : %s\n", ok ? "OK" : "FAIL", ack);
+}
+
+// ===== Máy trạng thái =====
+void plug(Port &p) {
+  if (p.plugged) return;
+  p.plugged = true;
+  if (!is(p, "idle")) return;   // đang fault: chỉ nhớ là đã cắm
+  if (p.waiting) {
+    p.waiting = false;
+    setStatus(p, "charging");
+  } else {
+    setStatus(p, "plugged");
+  }
+}
+
+void unplug(Port &p) {
+  if (!p.plugged) return;
+  p.plugged = false;
+  if (is(p, "plugged")) {
+    setStatus(p, "idle");
+  } else if (is(p, "charging")) {
+    p.stopReason = "unplugged";
+    setStatus(p, "idle");
+    endSession(p);
+  } else if (is(p, "finished")) {
+    setStatus(p, "idle");
+    endSession(p);
+  }
+}
+
+void checkFault(Port &p) {
+  bool bad = overheated() || p.faulty;
+  if (bad && !is(p, "fault")) {
+    if (is(p, "charging")) p.stopReason = overheated() ? "over_temp" : "fault";
+    if (p.waiting) {
+      // TODO(spec): phiếu không nói phiên đang chờ cắm gặp fault; tạm huỷ chờ, ghi stopReason như đang sạc
+      p.waiting = false;
+      p.stopReason = overheated() ? "over_temp" : "fault";
+    }
+    setStatus(p, "fault");
+  } else if (!bad && is(p, "fault")) {
+    setStatus(p, p.plugged ? "plugged" : "idle");
+  }
+}
+
+void updateSession(Port &p, unsigned long nowMs, unsigned long deltaMs) {
+  if (is(p, "charging")) {
+    if (mqttLost && nowMs - mqttLostMs > OFFLINE_CUTOFF_MS) {
+      p.stopReason = "offline_timeout";   // gửi khi nối lại (dirty)
+      setStatus(p, "finished");
+      return;
+    }
+    p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0f);   // chỉ tăng trong phiên
+    if (p.energyKwh >= p.maxEnergyKwh) {
+      p.energyKwh = p.maxEnergyKwh;
+      p.stopReason = "energy_limit";
+      setStatus(p, "finished");
+    }
+  } else if (is(p, "idle") && p.waiting && nowMs - p.waitStartMs > PLUG_WAIT_MS) {
+    p.waiting = false;
+    p.stopReason = "plug_timeout";
+    endSession(p);
+    // Mất broker thì không gửi được bản tin kèm sessionId, vẫn bỏ phiên để nhận start mới
+    if (!mqtt.connected()) {
+      p.sessionId = NO_SESSION;
+      p.clearSession = false;
+    }
+  }
+}
+
+// ===== Lệnh từ server =====
+Port* findPort(int portId) {
+  for (auto &p : ports) if (p.portId == portId) return &p;
+  return nullptr;
+}
+
+bool isNumber(JsonVariantConst v) {
+  return v.is<long>() || v.is<float>();
+}
+
+// Trả reason khi từ chối, nullptr khi nhận lệnh
+const char* decide(JsonDocument &cmd, Port* p, unsigned long nowMs) {
+  const char* action = cmd["action"] | "";
+  bool known = strcmp(action, "start") == 0 || strcmp(action, "stop") == 0
+               || strcmp(action, "reserve") == 0 || strcmp(action, "release") == 0;
+  if (!p || !known) return "bad_command";
+
+  if (strcmp(action, "start") == 0) {
+    if (!cmd["sessionId"].is<long>() || !isNumber(cmd["maxEnergyKwh"]) || !isNumber(cmd["maxPowerKw"])) {
+      return "bad_command";
+    }
+    if (is(*p, "fault")) return overheated() ? "over_temp" : "fault";
+    if (is(*p, "charging") || p->waiting) return "busy";
+    p->energyKwh = 0;
+    p->sessionId = cmd["sessionId"].as<long>();
+    p->stopReason = nullptr;
+    p->maxEnergyKwh = cmd["maxEnergyKwh"].as<float>();
+    p->chargeKw = min(cmd["maxPowerKw"].as<float>(), MAX_POWER_KW);
+    p->clearSession = false;
+    if (is(*p, "idle")) {
+      p->waiting = true;
+      p->waitStartMs = nowMs;
+      p->dirty = true;
+    } else {
+      setStatus(*p, "charging");
+    }
+    return nullptr;
+  }
+
+  if (strcmp(action, "stop") == 0) {
+    bool running = is(*p, "charging") || p->waiting;
+    if (!running || !cmd["sessionId"].is<long>() || cmd["sessionId"].as<long>() != p->sessionId) {
+      return "wrong_session";
+    }
+    p->stopReason = "remote_stop";
+    if (p->waiting) {
+      // TODO(spec): phiếu không nói khi nào bỏ sessionId sau stop lúc chờ cắm; tạm bỏ sau bản tin này như plug_timeout
+      p->waiting = false;
+      endSession(*p);
+    } else {
+      setStatus(*p, "finished");
+    }
+    return nullptr;
+  }
+
+  // reserve/release (mốc B): chỉ bật/tắt LED xanh dương
+  digitalWrite(p->ledBluePin, strcmp(action, "reserve") == 0);
+  return nullptr;
+}
+
+void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  JsonDocument cmd;
+  // Ép kiểu const char* để ArduinoJson chép chuỗi: buffer nhận sẽ bị ghi đè khi publish ack
+  DeserializationError err = deserializeJson(cmd, (const char*)payload, length);
+  if (err || !cmd["commandId"].is<const char*>() || cmd["portId"].isNull()) {
+    Serial.println("[cmd] JSON hong hoac thieu commandId/portId, bo qua");
+    return;
+  }
+  const char* commandId = cmd["commandId"];
+  Serial.printf("[cmd] %s cong %d phien %ld\n", (const char*)(cmd["action"] | "?"),
+                cmd["portId"].as<int>(), cmd["sessionId"] | NO_SESSION);
+
+  for (auto &r : recentAcks) {
+    if (r.commandId[0] && strcmp(r.commandId, commandId) == 0) {
+      publishAck(r.ack);
+      return;
+    }
+  }
+
+  Port* p = cmd["portId"].is<int>() ? findPort(cmd["portId"].as<int>()) : nullptr;
+  const char* reason = decide(cmd, p, millis());
+
+  JsonDocument ack;
+  ack["commandId"] = commandId;
+  ack["portId"] = cmd["portId"];
+  ack["result"] = reason ? "rejected" : "accepted";
+  if (reason) ack["reason"] = reason;
+  else ack["reason"] = nullptr;
+
+  RecentAck &slot = recentAcks[recentNext];
+  recentNext = (recentNext + 1) % RECENT_COMMANDS;
+  strlcpy(slot.commandId, commandId, sizeof(slot.commandId));
+  serializeJson(ack, slot.ack, sizeof(slot.ack));
+  publishAck(slot.ack);
 }
 
 // ===== Nút bấm (có chống dội) =====
 void onRelease(Port &p, unsigned long heldMs) {
-  bool safeTemp = isnan(temperature) || temperature < OVERHEAT_C;
   if (heldMs >= LONG_PRESS_MS) {
-    setStatus(p, "fault");                                   // giả lập lỗi thiết bị
-  } else if (strcmp(p.status, "idle") == 0 && safeTemp) {
-    setStatus(p, "charging");                                // cắm súng
-  } else if (strcmp(p.status, "charging") == 0) {
-    setStatus(p, "idle");                                    // rút súng
-  } else if (strcmp(p.status, "fault") == 0 && safeTemp) {
-    setStatus(p, "idle");                                    // reset lỗi khi đã hết nóng
+    p.faulty = !p.faulty;                  // bật/tắt lỗi thiết bị
+    checkFault(p);
+  } else if (p.plugged) {
+    unplug(p);
+  } else {
+    plug(p);
   }
 }
 
@@ -185,20 +421,28 @@ void updateButton(Port &p, unsigned long nowMs) {
   }
 }
 
-void updateLed(const Port &p) {
-  digitalWrite(p.ledIdlePin,     strcmp(p.status, "idle") == 0);
-  digitalWrite(p.ledChargingPin, strcmp(p.status, "charging") == 0);
-  digitalWrite(p.ledFaultPin,    strcmp(p.status, "fault") == 0);
+void updateOutputs(const Port &p, unsigned long nowMs) {
+  bool blink = (nowMs / 500) % 2;   // 1 Hz
+  digitalWrite(p.ledIdlePin,     is(p, "idle") || (is(p, "plugged") && blink));
+  digitalWrite(p.ledChargingPin, is(p, "charging") || (is(p, "finished") && blink));
+  digitalWrite(p.ledFaultPin,    is(p, "fault"));
+  // An toàn điện: chỉ đóng relay khi đang sạc, mọi trạng thái khác đều ngắt
+  digitalWrite(p.relayPin,       is(p, "charging") ? HIGH : LOW);
 }
 
 void setup() {
   Serial.begin(115200);
+  Serial.printf("OFFLINE_CUTOFF_MS=%lu\n", (unsigned long)OFFLINE_CUTOFF_MS);
   dht.begin();
 
   for (auto &p : ports) {
     pinMode(p.ledIdlePin, OUTPUT);
     pinMode(p.ledChargingPin, OUTPUT);
     pinMode(p.ledFaultPin, OUTPUT);
+    pinMode(p.relayPin, OUTPUT);
+    digitalWrite(p.relayPin, LOW);
+    pinMode(p.ledBluePin, OUTPUT);
+    digitalWrite(p.ledBluePin, LOW);
     pinMode(p.buttonPin, INPUT_PULLUP);
   }
 
@@ -212,8 +456,11 @@ void setup() {
   netClient.setInsecure();
 #endif
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setBufferSize(512);
+  mqtt.setCallback(onMqttMessage);
   mqtt.setKeepAlive(15);
   lastLoopMs = millis();
+  mqttLostMs = lastLoopMs;
 }
 
 void loop() {
@@ -234,16 +481,10 @@ void loop() {
   }
 
   for (auto &p : ports) {
-    if (!isnan(temperature) && temperature >= OVERHEAT_C) {
-      setStatus(p, "fault");   // quá nhiệt: báo lỗi mọi cổng, kể cả đang sạc
-    }
-
+    checkFault(p);
     updateButton(p, nowMs);
-    updateLed(p);
-
-    if (strcmp(p.status, "charging") == 0) {
-      p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0f);   // chỉ tăng trong phiên
-    }
+    updateSession(p, nowMs, deltaMs);
+    updateOutputs(p, nowMs);
 
     // Gửi ngay khi đổi trạng thái hoặc công suất đổi rõ; ngoài ra gửi heartbeat định kỳ
     bool powerMoved = fabsf(currentPowerKw(p) - p.lastPublishedKw) >= POWER_PUBLISH_KW

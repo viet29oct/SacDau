@@ -5,6 +5,8 @@
 Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `stations`, `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`). Lý do đằng sau từng luật: `docs/LUONG_NGHIEP_VU.md`.
 
 > **Bản 20/12/2026 (mạch 2 chiều, ví, QR)** thay luồng cọc + check-in. Code làm trên nhánh `feature/sac-2-chieu` theo 2 mốc: mốc A là bản demo lại, mốc B làm sau. Chỗ nào thuộc mốc B có ghi rõ. Bảng thêm: `device_commands`, `wallet_transactions`, `price_tiers`.
+>
+> Số dư ví nằm ở `users.wallet_balance` (số nguyên VNĐ). Sổ `wallet_transactions` chỉ thêm, không sửa/xoá, mỗi dòng có `balance_after`. Đổi số dư phải khoá dòng user (`SELECT … FOR UPDATE`). Mọi transaction khoá theo thứ tự cổng → phiên → user.
 
 ---
 
@@ -152,6 +154,8 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `wallet:update` | `{ balance, transaction: WalletTransaction }` | Chính tài xế |
 | `alert` | `{ type, stationId, portId, sessionId?, message }` — `type` ∈ `unexpected_charging` \| `vehicle_full` \| `idle_fee_started` \| `port_offline` \| `port_fault` \| `port_overheat` \| `port_high_humidity` \| `port_power_unstable` | Đối tác của trạm + admin; `vehicle_full`/`idle_fee_started` gửi thêm cho tài xế của phiên |
 
+`alert` loại `unexpected_charging` phát khi mạch báo `charging` với `sessionId` server không có.
+
 ---
 
 ## 2. REST API — response envelope (bắt buộc cho mọi endpoint)
@@ -284,6 +288,7 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 - `cost` = `energyCost + idleFee`. `energyCost` chốt lúc dừng sạc; `idleFee`, `endedAt` chốt lúc rút súng. Chưa chốt thì `null`.
 - `idleMinutes` = số phút bị tính phí, đã trừ 15 phút ân hạn. Chỉ khác 0 khi `endReason` là `energy_limit`, `user_stop` hoặc `vehicle_full`.
 - `endReason` ∈ `energy_limit` \| `user_stop` \| `staff_stop` \| `vehicle_full` \| `unplugged` \| `offline_timeout` \| `over_temp` \| `device_fault` \| `device_restart` \| `lost_signal` \| `manual_close` \| `no_response` \| `start_rejected` \| `plug_timeout`. Câu hiện cho tài xế: `LUONG_NGHIEP_VU.md` mục 5, 6. Phiên trước 20/12/2026 có thể mang `device_idle`.
+- Kèm `stationId`, `stationName`, `portCode` (để hiện lịch sử không cần gọi thêm) và `stopRequestedAt` (`null` khi chưa bấm Dừng).
 
 ### WalletTransaction
 

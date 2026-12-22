@@ -23,7 +23,15 @@
     { "type": "wokwi-pushbutton", "id": "btn1", "top": 440, "left": 420, "attrs": { "color": "blue" } },
     { "type": "wokwi-pushbutton", "id": "btn2", "top": 440, "left": 520, "attrs": { "color": "blue" } },
 
-    { "type": "wokwi-potentiometer", "id": "pot1", "top": 540, "left": 460, "attrs": {} }
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": 540, "left": 460, "attrs": {} },
+
+    { "type": "wokwi-led", "id": "ledb1", "top": 190, "left": 460, "attrs": { "color": "blue" } },
+    { "type": "wokwi-resistor", "id": "rb1", "top": 190, "left": 420, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "ledb2", "top": 390, "left": 460, "attrs": { "color": "blue" } },
+    { "type": "wokwi-resistor", "id": "rb2", "top": 390, "left": 420, "attrs": { "value": "220" } },
+
+    { "type": "wokwi-relay-module", "id": "relay1", "top": 640, "left": 420, "attrs": {} },
+    { "type": "wokwi-relay-module", "id": "relay2", "top": 720, "left": 420, "attrs": {} }
   ],
   "connections": [
     ["dht1:VCC", "esp:3V3", "red", []],
@@ -62,6 +70,22 @@
 
     ["pot1:VCC", "esp:3V3", "red", []],
     ["pot1:GND", "esp:GND.2", "black", []],
-    ["pot1:SIG", "esp:D34", "purple", []]
+    ["pot1:SIG", "esp:D34", "purple", []],
+
+    ["esp:D27", "rb1:1", "blue", []],
+    ["rb1:2", "ledb1:A", "blue", []],
+    ["ledb1:C", "esp:GND.1", "black", []],
+
+    ["esp:D14", "rb2:1", "blue", []],
+    ["rb2:2", "ledb2:A", "blue", []],
+    ["ledb2:C", "esp:GND.2", "black", []],
+
+    ["relay1:IN", "esp:D25", "orange", []],
+    ["relay1:VCC", "esp:3V3", "red", []],
+    ["relay1:GND", "esp:GND.1", "black", []],
+
+    ["relay2:IN", "esp:D26", "orange", []],
+    ["relay2:VCC", "esp:3V3", "red", []],
+    ["relay2:GND", "esp:GND.2", "black", []]
   ]
 }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useSocketEvent } from '../api/socket';
+import { END_REASON_LABEL, getStationSessions, stopSession } from '../api/charging';
+import { useAuth } from '../context/AuthContext';
+import { portState } from '../utils/portState';
 import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
@@ -8,7 +11,6 @@ import '../styles/ops.css';
 
 const SESSIONS_SHOWN = 10;
 const ALERTS_SHOWN = 5;
-const BOOKINGS_REFRESH_MS = 10000;
 const MAX_PORT_POWER_KW = 22; // contracts.md mục 4, giới hạn kWh khi đóng tay
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
@@ -29,37 +31,13 @@ function incidentState(i) {
   return { text: 'Đang xảy ra', tone: 'down' };
 }
 
-const bookingLabel = {
-  pending: 'Chờ cọc',
-  confirmed: 'Đã cọc',
-  checked_in: 'Đã check-in',
-  completed: 'Đã hoàn thành',
-  cancelled: 'Đã huỷ',
-  no_show: 'Không đến',
-};
-
-const bookingTone = {
-  pending: 'warn',
-  confirmed: 'free',
-  checked_in: 'busy',
-  completed: 'neutral',
-  cancelled: 'down',
-  no_show: 'down',
-};
-
-function portState(port) {
-  if (port.serviceStatus === 'maintenance') return { text: 'Bảo trì', tone: 'down' };
-  if (!port.online) return { text: 'Mất kết nối', tone: 'down' };
-  if (port.status === 'fault') return { text: 'Lỗi thiết bị', tone: 'down' };
-  if (port.status === 'charging') return { text: 'Đang sạc', tone: 'busy' };
-  return { text: 'Đang trống', tone: 'free' };
-}
-
 function portMetaText(port) {
   if (port.serviceStatus === 'maintenance') return 'Bảo trì';
   if (!port.online) return 'Mất kết nối';
   if (port.status === 'fault') return 'Lỗi thiết bị';
   if (port.status === 'charging') return 'Đang sạc';
+  if (port.status === 'plugged') return 'Đã cắm súng';
+  if (port.status === 'finished') return 'Chờ rút súng';
   return 'Sẵn sàng';
 }
 
@@ -75,38 +53,33 @@ function todayStats(station, sessions) {
     sessions: today.length,
     energyKwh: today.reduce((sum, s) => sum + Number(s.energyKwh ?? 0), 0),
     revenue: sessions
-      .filter((s) => !s.unauthorized && s.cost != null && isToday(s.endedAt))
+      .filter((s) => s.cost != null && isToday(s.endedAt))
       .reduce((sum, s) => sum + Number(s.cost), 0),
   };
 }
 
-function sessionState(s) {
-  if (!s.endedAt) return s.unauthorized ? 'Đang sạc, chưa check-in' : 'Đang sạc';
-  if (s.unauthorized) return 'Trái phép, đã kết thúc';
-  if (s.paymentStatus === 'unpaid') return 'Chờ thanh toán';
-  return 'Đã thanh toán';
-}
+const SESSION_STATE = {
+  starting: { text: 'Đang khởi động', tone: 'busy' },
+  charging: { text: 'Đang sạc', tone: 'busy' },
+  finished: { text: 'Chờ rút súng', tone: 'warn' },
+  closed: { text: 'Đã xong', tone: 'free' },
+  cancelled: { text: 'Không bắt đầu được', tone: 'neutral' },
+};
 
-function sessionTone(s) {
-  if (!s.endedAt) return s.unauthorized ? 'down' : 'busy';
-  if (s.unauthorized) return 'down';
-  if (s.paymentStatus === 'unpaid') return 'warn';
-  return 'free';
-}
+// Câu hiện cho loại cảnh báo trang tự đặt; loại khác dùng message backend gửi
+const ALERT_TEXT = {
+  unexpected_charging: 'Cổng báo đang sạc mà không có phiên hợp lệ, đã gửi lệnh dừng',
+};
+
+const formatPrice = (n) => (n == null ? '—' : `${formatVnd(n)}/kWh`);
 
 function StationDashboardPageContent() {
+  const { user } = useAuth();
   const [stations, setStations] = useState(null);
   const [stationId, setStationId] = useState('');
-  const [bookings, setBookings] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loadError, setLoadError] = useState('');
-
-  const [checkIn, setCheckIn] = useState({ bookingId: '', code: '' });
-  const [pendingAttach, setPendingAttach] = useState(null);
-  const [checkInError, setCheckInError] = useState('');
-  const [checkInDone, setCheckInDone] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const [incidents, setIncidents] = useState([]);
   const [incidentView, setIncidentView] = useState('open');
@@ -114,15 +87,12 @@ function StationDashboardPageContent() {
   const [portBusy, setPortBusy] = useState(null);
   const [affected, setAffected] = useState(null); // { portId, bookings }
   const [closing, setClosing] = useState(null); // { session, energyKwh, note }
+  const [submitting, setSubmitting] = useState(false);
+  const [stoppingId, setStoppingId] = useState(null);
   const [actionError, setActionError] = useState('');
   const [actionDone, setActionDone] = useState('');
 
   const station = stations?.find((s) => String(s.id) === stationId) ?? null;
-  const portLabel = (portId) => {
-    const port = station?.ports.find((p) => p.id === portId);
-    return port ? `Cổng ${port.portNumber}` : `Cổng #${portId}`;
-  };
-
   const loadStations = useCallback(async () => {
     const list = await api.get('/stations/managed');
     setStations(list);
@@ -130,9 +100,7 @@ function StationDashboardPageContent() {
   }, []);
 
   const loadStationData = useCallback(async (id) => {
-    const [b, s] = await Promise.all([api.get(`/stations/${id}/bookings`), api.get(`/stations/${id}/sessions`)]);
-    setBookings(b);
-    setSessions(s);
+    setSessions(await getStationSessions(id));
   }, []);
 
   const loadIncidents = useCallback(async (view) => {
@@ -151,16 +119,6 @@ function StationDashboardPageContent() {
     if (!stationId) return;
     setLoadError('');
     loadStationData(stationId).catch((err) => setLoadError(err.message));
-  }, [stationId, loadStationData]);
-
-  // Trả cọc xong không có sự kiện WebSocket nào báo về trang này, nên tải lại định kỳ để lượt vừa cọc
-  // hiện ngay trong ô check-in mà không phải F5. Tab ẩn thì không gọi.
-  useEffect(() => {
-    if (!stationId) return undefined;
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') loadStationData(stationId).catch(() => {});
-    }, BOOKINGS_REFRESH_MS);
-    return () => clearInterval(timer);
   }, [stationId, loadStationData]);
 
   // port:update phát cho mọi trạm, chỉ lấy cổng thuộc trạm đang xem
@@ -185,7 +143,8 @@ function StationDashboardPageContent() {
   // nên cảnh báo của trạm khác trạm đang xem phải kèm tên trạm. portId trong alert là id cổng.
   useSocketEvent('alert', (a) => {
     const from = stations?.find((s) => s.ports.some((p) => p.id === a.portId));
-    const message = from?.id === station?.id ? a.message : `${from?.name ?? a.stationId}: ${a.message}`;
+    const text = ALERT_TEXT[a.type] ?? a.message;
+    const message = from?.id === station?.id ? text : `${from?.name ?? a.stationId}: ${text}`;
     setAlerts((list) => [{ ...a, message, at: new Date().toISOString() }, ...list].slice(0, ALERTS_SHOWN));
     // Cảnh báo cổng thường đi kèm sự cố mới mở hoặc mở lại -> tải lại bảng sự cố
     if (a.type?.startsWith('port_')) loadIncidents(incidentView).catch(() => {});
@@ -198,7 +157,7 @@ function StationDashboardPageContent() {
 
   async function toggleMaintenance(port) {
     const toMaintenance = port.serviceStatus !== 'maintenance';
-    if (toMaintenance && !window.confirm(`Bật bảo trì Cổng ${port.portNumber}? Tài xế sẽ không đặt được cổng này.`)) return;
+    if (toMaintenance && !window.confirm(`Bật bảo trì Cổng ${port.portNumber}? Tài xế sẽ không sạc được ở cổng này.`)) return;
     startAction();
     setPortBusy(port.id);
     try {
@@ -250,9 +209,25 @@ function StationDashboardPageContent() {
       setClosing(null);
       setActionDone(`Đã đóng phiên #${closed.id}: ${closed.energyKwh} kWh, ${formatVnd(closed.cost ?? 0)}.`);
     } catch (err) {
-      setActionError(err.message);
+      const { minEnergyKwh, maxEnergyKwh } = err.details ?? {};
+      setActionError(minEnergyKwh != null && maxEnergyKwh != null ? `${err.message} (${minEnergyKwh}–${maxEnergyKwh} kWh)` : err.message);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function stop(s) {
+    if (!window.confirm(`Dừng phiên #${s.id}? Tài xế chỉ trả phần điện đã sạc.`)) return;
+    startAction();
+    setStoppingId(s.id);
+    try {
+      const updated = await stopSession(s.id);
+      setSessions((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+    } catch (err) {
+      if (err.code === 'SESSION_ACTION_NOT_ALLOWED') loadStationData(stationId).catch((e) => setLoadError(e.message));
+      else setActionError(err.message);
+    } finally {
+      setStoppingId(null);
     }
   }
 
@@ -272,36 +247,6 @@ function StationDashboardPageContent() {
     }
   }
 
-  async function submitCheckIn(e, attachSessionId) {
-    e?.preventDefault();
-    setCheckInError('');
-    setCheckInDone('');
-    setSubmitting(true);
-    try {
-      const body = { code: checkIn.code.trim() };
-      if (attachSessionId) body.attachSessionId = attachSessionId;
-      const result = await api.post(`/bookings/${checkIn.bookingId}/check-in`, body);
-      setPendingAttach(null);
-      setCheckIn({ bookingId: '', code: '' });
-      setCheckInDone(
-        result.session
-          ? `Đã check-in lượt #${result.booking.id} và gắn phiên #${result.session.id}.`
-          : `Đã check-in lượt #${result.booking.id}. Tài xế cắm sạc là phiên bắt đầu.`,
-      );
-      // Check-in đã xong; tải lại lỗi thì báo lỗi tải, không báo như check-in thất bại
-      loadStationData(stationId).catch((err) => setLoadError(err.message));
-    } catch (err) {
-      // Cổng đang có phiên chưa gắn ai: hỏi quản lý xác nhận rồi gửi lại kèm attachSessionId
-      if (err.code === 'SESSION_ACTION_NOT_ALLOWED' && err.details?.session) {
-        setPendingAttach(err.details.session);
-      } else {
-        setCheckInError(err.message ?? 'Check-in thất bại');
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   if (stations === null && !loadError) {
     return (
       <div className="ops-page">
@@ -312,12 +257,13 @@ function StationDashboardPageContent() {
     );
   }
 
-  const waiting = bookings.filter((b) => b.status === 'confirmed');
   const stats = station ? todayStats(station, sessions) : null;
   const stationIncidents = incidents.filter((i) => i.stationId === station?.id);
   const portOf = (portId) => station?.ports.find((p) => p.id === portId);
-  // force-close chỉ khi phiên đang mở và (cổng offline hoặc phiên needsReview) — contracts.md mục 4
-  const canForceClose = (s) => !s.endedAt && (s.needsReview || portOf(s.portId)?.online === false);
+  // force-close chỉ admin gọi được, khi phiên đang sạc và (cổng offline hoặc phiên needsReview)
+  const canForceClose = (s) =>
+    user?.role === 'admin' && s.state === 'charging' && (s.needsReview || portOf(s.portId)?.online === false);
+  const canStop = (s) => (s.state === 'starting' || s.state === 'charging') && !s.stopRequestedAt;
 
   return (
     <div className="ops-page">
@@ -326,7 +272,7 @@ function StationDashboardPageContent() {
           <div>
             <h1 className="ops-title">{station ? station.name : 'Quản lý trạm'}</h1>
             <p className="ops-lead">
-              Check-in tài xế bằng mã, theo dõi cổng, phiên sạc và sự cố của trạm theo thời gian thực.
+              Theo dõi cổng, phiên sạc và sự cố của trạm theo thời gian thực.
             </p>
           </div>
           {stations?.length > 1 && (
@@ -340,12 +286,8 @@ function StationDashboardPageContent() {
                 className="field__input"
                 value={stationId}
                 onChange={(e) => {
-                  // Lượt đặt chỗ và phiên chờ gắn là của trạm cũ, không mang sang trạm mới
+                  // Form đang mở là của trạm cũ, không mang sang trạm mới
                   setStationId(e.target.value);
-                  setCheckIn({ bookingId: '', code: '' });
-                  setPendingAttach(null);
-                  setCheckInError('');
-                  setCheckInDone('');
                   setAffected(null);
                   setClosing(null);
                   setResolving(null);
@@ -436,7 +378,6 @@ function StationDashboardPageContent() {
       )}
 
       {station && (
-        <div className="ops-station-stage">
           <section className="ops-card" aria-label="Cổng sạc">
             <div className="ops-card__head">
               <h2 className="ops-card__title">Cổng sạc</h2>
@@ -450,11 +391,11 @@ function StationDashboardPageContent() {
                 {station.ports.map((port) => {
                   const state = portState(port);
                   const inMaintenance = port.serviceStatus === 'maintenance';
-                  const activeSession = sessions.find((s) => !s.endedAt && s.portId === port.id);
+                  const activeSession = sessions.find((s) => (s.state === 'starting' || s.state === 'charging') && s.portId === port.id);
                   return (
                     <article key={port.id} className={`ops-port ops-port--${state.tone}`}>
                       <div className="ops-port__top">
-                        <span className="ops-port__name">Cổng {port.portNumber}</span>
+                        <span className="ops-port__name">{port.code ?? `Cổng ${port.portNumber}`}</span>
                         <span className={`ops-chip ops-chip--${state.tone}`}>
                           <span
                             className={`ops-dot${state.tone === 'busy' ? ' ops-dot--pulse keep-motion' : ''}`}
@@ -463,6 +404,9 @@ function StationDashboardPageContent() {
                           {state.text}
                         </span>
                       </div>
+                      <p className="ops-port__meta">
+                        {port.maxPowerKw ?? '—'} kW · {formatPrice(port.pricePerKwh)}
+                      </p>
                       {activeSession ? (
                         <>
                           <div className="ops-port__metric">
@@ -492,6 +436,7 @@ function StationDashboardPageContent() {
                 })}
               </div>
             </div>
+            {/* Luồng đặt chỗ cũ: mốc B xoá cùng route /bookings */}
             {affected && (
               <div className="ops-card__foot">
                 <p className="ops-banner ops-banner--warn">
@@ -516,111 +461,6 @@ function StationDashboardPageContent() {
               </div>
             )}
           </section>
-
-          <form onSubmit={submitCheckIn} className="ops-checkin">
-            <div className="ops-port__top">
-              <h2 className="ops-card__title">Check-in</h2>
-              {waiting.length > 0 && <span className="ops-chip ops-chip--free">{waiting.length} lượt chờ</span>}
-            </div>
-            <div className="field">
-              <label htmlFor="booking" className="field__label">
-                Lượt đặt chỗ
-              </label>
-              <select
-                id="booking"
-                name="booking"
-                className="field__input"
-                required
-                value={checkIn.bookingId}
-                onChange={(e) => {
-                  setPendingAttach(null);
-                  setCheckIn({ ...checkIn, bookingId: e.target.value });
-                }}
-              >
-                <option value="">Chọn lượt đã cọc</option>
-                {waiting.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {formatTime(b.startTime)} · {b.driverName} · {portLabel(b.portId)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="ops-checkin__code">
-              <Input
-                id="code"
-                label="Mã check-in"
-                inputMode="numeric"
-                autoComplete="off"
-                required
-                value={checkIn.code}
-                onChange={(e) => setCheckIn({ ...checkIn, code: e.target.value })}
-              />
-            </div>
-            {checkInError && (
-              <p className="ops-banner ops-banner--err" role="alert">
-                {checkInError}
-              </p>
-            )}
-            {checkInDone && (
-              <p className="ops-banner ops-banner--ok" role="status">
-                {checkInDone}
-              </p>
-            )}
-            {pendingAttach ? (
-              <>
-                <p className="ops-banner ops-banner--warn" role="alert">
-                  {portLabel(pendingAttach.portId)} đang có phiên #{pendingAttach.id} chưa gắn tài xế (bắt đầu{' '}
-                  {formatTime(pendingAttach.startedAt)}, {pendingAttach.energyKwh} kWh). Gắn phiên này cho lượt đặt chỗ?
-                </p>
-                <Button
-                  type="button"
-                  className="btn--block"
-                  disabled={submitting}
-                  aria-busy={submitting || undefined}
-                  onClick={() => submitCheckIn(null, pendingAttach.id)}
-                >
-                  {submitting ? 'Đang check-in…' : `Gắn phiên #${pendingAttach.id} và check-in`}
-                </Button>
-              </>
-            ) : (
-              <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
-                {submitting ? 'Đang check-in…' : 'Check-in'}
-              </Button>
-            )}
-            {waiting.length === 0 && (
-              <p className="form-note">Hôm nay chưa có lượt nào đã cọc đang chờ check-in.</p>
-            )}
-          </form>
-        </div>
-      )}
-
-      {station && (
-        <section className="ops-card" aria-label="Lịch đặt chỗ hôm nay">
-          <div className="ops-card__head">
-            <h2 className="ops-card__title">Lịch đặt chỗ hôm nay</h2>
-            <span className="ops-chip ops-chip--neutral">{bookings.length} lượt</span>
-          </div>
-          {bookings.length === 0 ? (
-            <p className="ops-empty">Hôm nay chưa có lượt đặt chỗ nào.</p>
-          ) : (
-            <ul className="ops-bookings-list">
-              {bookings.map((b) => (
-                <li key={b.id} className="ops-booking-item">
-                  <div className="ops-booking-item__main">
-                    <span className="ops-time-pill">
-                      {formatTime(b.startTime)}–{formatTime(b.endTime)}
-                    </span>
-                    <strong>{b.driverName}</strong>
-                    <span className="ops-chip ops-chip--neutral">{portLabel(b.portId)}</span>
-                  </div>
-                  <span className={`ops-chip ops-chip--${bookingTone[b.status] ?? 'neutral'}`}>
-                    {bookingLabel[b.status] ?? b.status}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
       )}
 
       {station && (
@@ -639,49 +479,68 @@ function StationDashboardPageContent() {
               <table className="ops-table">
                 <thead>
                   <tr>
-                    <th scope="col">Phiên</th>
+                    <th scope="col">Mã phiên</th>
+                    <th scope="col">Tài xế</th>
                     <th scope="col">Cổng</th>
-                    <th scope="col">Bắt đầu</th>
+                    <th scope="col">Trạng thái</th>
                     <th scope="col" className="num">
                       Điện năng
                     </th>
                     <th scope="col" className="num">
                       Tiền
                     </th>
-                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Lý do</th>
                     <th scope="col" className="num">
                       <span className="visually-hidden">Thao tác</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.slice(0, SESSIONS_SHOWN).map((s) => (
-                    <tr key={s.id} className={s.unauthorized ? 'ops-row--down' : undefined}>
-                      <td>#{s.id}</td>
-                      <td>{portLabel(s.portId)}</td>
-                      <td>{formatTime(s.startedAt)}</td>
-                      <td className="num">{Number(s.energyKwh).toLocaleString('vi-VN')} kWh</td>
-                      <td className="num">{s.endedAt ? formatVnd(s.cost ?? 0) : '—'}</td>
-                      <td>
-                        <span className={`ops-chip ops-chip--${sessionTone(s)}`}>{sessionState(s)}</span>
-                        {s.needsReview && <p className="form-note">Cần kiểm tra số điện</p>}
-                      </td>
-                      <td className="num">
-                        {canForceClose(s) && (
-                          <Button
-                            variant="secondary"
-                            className="btn--sm"
-                            onClick={() => {
-                              startAction();
-                              setClosing({ session: s, energyKwh: String(s.energyKwh), note: '' });
-                            }}
-                          >
-                            Đóng tay
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {sessions.slice(0, SESSIONS_SHOWN).map((s) => {
+                    const st = SESSION_STATE[s.state] ?? { text: s.state ?? '—', tone: 'neutral' };
+                    const money = s.cost ?? s.energyCost;
+                    return (
+                      <tr key={s.id} className={s.needsReview ? 'ops-row--down' : undefined}>
+                        <td>#{s.id}</td>
+                        <td>#{s.userId ?? '—'}</td>
+                        <td>{s.portCode ?? '—'}</td>
+                        <td>
+                          <span className={`ops-chip ops-chip--${st.tone}`}>{st.text}</span>
+                          {s.needsReview && <p className="form-note">Cần kiểm tra</p>}
+                        </td>
+                        <td className="num">{Number(s.energyKwh ?? 0).toLocaleString('vi-VN')} kWh</td>
+                        <td className="num">{money == null ? '—' : formatVnd(money)}</td>
+                        <td>{END_REASON_LABEL[s.endReason] ?? '—'}</td>
+                        <td className="num">
+                          <div className="ops-actions">
+                            {canStop(s) && (
+                              <Button
+                                variant="secondary"
+                                className="btn--sm"
+                                disabled={stoppingId === s.id}
+                                aria-busy={stoppingId === s.id || undefined}
+                                onClick={() => stop(s)}
+                              >
+                                Dừng phiên
+                              </Button>
+                            )}
+                            {canForceClose(s) && (
+                              <Button
+                                variant="secondary"
+                                className="btn--sm"
+                                onClick={() => {
+                                  startAction();
+                                  setClosing({ session: s, energyKwh: String(s.energyKwh), note: '' });
+                                }}
+                              >
+                                Đóng tay
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

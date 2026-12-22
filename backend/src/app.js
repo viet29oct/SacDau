@@ -11,6 +11,7 @@ const portsRouter = require('./routes/ports');
 const bookingsRouter = require('./routes/bookings');
 const reportsRouter = require('./routes/reports');
 const sessionsRouter = require('./routes/sessions');
+const walletRouter = require('./routes/wallet');
 const paymentsRouter = require('./routes/payments');
 const incidentsRouter = require('./routes/incidents');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
@@ -42,6 +43,7 @@ app.use(portsRouter);
 app.use(bookingsRouter);
 app.use(reportsRouter);
 app.use(sessionsRouter);
+app.use(walletRouter);
 app.use(paymentsRouter);
 app.use(incidentsRouter);
 

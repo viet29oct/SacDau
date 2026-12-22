@@ -72,8 +72,8 @@ Field/endpoint/payload trong `docs/contracts.md` là thoả thuận giữa IoT, 
 
 ## 7. Không chờ nhau — giả lập
 
-- **Thiếu mạch ESP32:** publish bằng `mosquitto_pub` với tài khoản trạm (lệnh mẫu ở `mosquitto/README.md`), hoặc chạy `npm run e2e:demo` trong `backend/`.
-- **Thiếu backend cho frontend:** chạy backend thật trên máy (xem `README.md`), `npm run e2e:demo -- --keep` để có sẵn trạm/booking/phiên mẫu. Cần mock thuần frontend thì dùng `msw`, dữ liệu theo đúng object ở `contracts.md` mục 3.
+- **Thiếu mạch ESP32:** publish bằng `mosquitto_pub` với tài khoản trạm (lệnh mẫu ở `mosquitto/README.md`), hoặc chạy `npm run fake-station -- --station <mã>` trong `backend/` (mạch giả nhận lệnh start/stop, cách dùng ở đầu file script).
+- **Thiếu backend cho frontend:** chạy backend thật trên máy (xem `README.md`), `npm run fake-station` + `npm run e2e:demo` để có ví và phiên mẫu (README.md, mục chạy thử toàn luồng). Cần mock thuần frontend thì dùng `msw`, dữ liệu theo đúng object ở `contracts.md` mục 3.
 
 ## 8. Style code
 

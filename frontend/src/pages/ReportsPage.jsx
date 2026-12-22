@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { getRevenueReport, getUsageReport } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
@@ -37,8 +38,8 @@ function ReportsPageContent() {
   const load = useCallback(async ({ from, to }) => {
     const qs = `from=${from}&to=${to}`;
     const [r, u, stations] = await Promise.all([
-      api.get(`/reports/revenue?${qs}`),
-      api.get(`/reports/usage?${qs}`),
+      getRevenueReport(qs),
+      getUsageReport(qs),
       api.get('/stations/managed'),
     ]);
     setRevenue(r);
@@ -81,7 +82,7 @@ function ReportsPageContent() {
           <h1 className="ops-title">Báo cáo</h1>
           <p className="ops-lead">
             {isAdmin
-              ? 'Doanh thu, tiền đã thu, còn nợ, cọc bị mất, thất thoát do phiên trái phép và giờ cao điểm của toàn hệ thống.'
+              ? 'Doanh thu, phí chiếm chỗ, tiền nạp ví và giờ cao điểm của toàn hệ thống.'
               : 'Doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
           </p>
         </div>
@@ -128,28 +129,28 @@ function ReportsPageContent() {
               <span className="ops-kpi__value">{formatVnd(revenue.totalRevenue)}</span>
             </div>
             <div className="ops-kpi">
-              <span className="ops-kpi__label">Đã thu qua VNPay</span>
-              <span className="ops-kpi__value">{formatVnd(revenue.collectedRevenue)}</span>
+              <span className="ops-kpi__label">Số phiên</span>
+              <span className="ops-kpi__value">{revenue.totalSessions}</span>
             </div>
-            <div className={`ops-kpi${revenue.refundsDue > 0 ? ' ops-kpi--warn' : ''}`}>
-              <span className="ops-kpi__label">Cần hoàn</span>
-              <span className="ops-kpi__value">{formatVnd(revenue.refundsDue)}</span>
+            <div className="ops-kpi">
+              <span className="ops-kpi__label">Phí chiếm chỗ</span>
+              <span className="ops-kpi__value">{formatVnd(revenue.idleFees)}</span>
             </div>
-            <div className={`ops-kpi${revenue.unauthorized.amount > 0 ? ' ops-kpi--danger' : ''}`}>
-              <span className="ops-kpi__label">Thất thoát</span>
-              <span className="ops-kpi__value">{formatVnd(revenue.unauthorized.amount)}</span>
-              <span className="ops-kpi__sub">
-                {revenue.unauthorized.sessions} phiên ·{' '}
-                {Number(revenue.unauthorized.energyKwh).toLocaleString('vi-VN')} kWh
+            <div className={`ops-kpi${revenue.unbilledEnergyKwh > 0 ? ' ops-kpi--warn' : ''}`}>
+              <span className="ops-kpi__label">Điện công ty chịu</span>
+              <span className="ops-kpi__value">
+                {Number(revenue.unbilledEnergyKwh ?? 0).toLocaleString('vi-VN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                <span className="ops-kpi__unit"> kWh</span>
               </span>
             </div>
           </section>
 
           <div className="ops-summary-strip" aria-label="Thông số bổ sung">
-            <span className="ops-chip ops-chip--neutral">Phiên sạc: {revenue.totalSessions}</span>
-            <span className={`ops-chip ${revenue.outstandingRevenue > 0 ? 'ops-chip--warn' : 'ops-chip--neutral'}`}>
-              Còn nợ: {formatVnd(revenue.outstandingRevenue)}
-            </span>
+            {revenue.walletTopups != null && (
+              <span className="ops-chip ops-chip--neutral">
+                Tiền nạp ví: {formatVnd(revenue.walletTopups)} (không phải doanh thu)
+              </span>
+            )}
             <span className="ops-chip ops-chip--neutral">
               {viDate(applied.from)} → {viDate(applied.to)}
             </span>
@@ -197,45 +198,6 @@ function ReportsPageContent() {
         </section>
       )}
 
-      {revenue && (
-        <section className="ops-card" aria-label="Chi tiết tiền">
-          <div className="ops-card__head">
-            <h2 className="ops-card__title">Chi tiết tiền</h2>
-            <span className="ops-chip ops-chip--neutral">
-              {viDate(applied.from)} → {viDate(applied.to)}
-            </span>
-          </div>
-          <div className="ops-table-wrap">
-            <table className="ops-table">
-              <tbody>
-                <tr>
-                  <td>Phí chiếm chỗ (đã gồm trong doanh thu)</td>
-                  <td className="num">{formatVnd(revenue.idleFees)}</td>
-                </tr>
-                <tr>
-                  <td>Cọc bị mất (không đến, huỷ sát giờ)</td>
-                  <td className="num">{formatVnd(revenue.forfeitedDeposits)}</td>
-                </tr>
-                <tr>
-                  <td>Đang cần hoàn cho khách</td>
-                  <td className="num">{formatVnd(revenue.refundsDue)}</td>
-                </tr>
-                <tr className={revenue.unauthorized.sessions > 0 ? 'ops-row--down' : undefined}>
-                  <td>
-                    Thất thoát do phiên trái phép
-                    <p className="form-note">
-                      {revenue.unauthorized.sessions} phiên ·{' '}
-                      {Number(revenue.unauthorized.energyKwh).toLocaleString('vi-VN')} kWh
-                    </p>
-                  </td>
-                  <td className="num">{formatVnd(revenue.unauthorized.amount)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
       {revenue && usage && (
         <div className="ops-split-even">
           <section className="ops-card" aria-label="Doanh thu theo trạm">
@@ -251,6 +213,9 @@ function ReportsPageContent() {
                     <tr>
                       <th scope="col">Trạm</th>
                       <th scope="col">Doanh thu</th>
+                      <th scope="col" className="num">
+                        Điện năng (kWh)
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -259,6 +224,9 @@ function ReportsPageContent() {
                         <td>{nameOf(s.stationId)}</td>
                         <td className="bar-td">
                           <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
+                        </td>
+                        <td className="num">
+                          {Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
                         </td>
                       </tr>
                     ))}

@@ -1,9 +1,14 @@
 # ACL Mosquitto — có file ACL thì mặc định CẤM mọi topic, chỉ cho những gì khai báo dưới đây.
+# Mạch 2 chiều (bản 20/12/2026): trạm gửi status/ack lên, backend gửi lệnh xuống cmd.
 
-# Backend: chỉ đọc bản tin trạng thái của mọi trạm, không publish gì (IoT -> server 1 chiều)
+# Backend: đọc trạng thái và trả lời lệnh của mọi trạm, gửi lệnh xuống mọi trạm
 user sacdau_backend
 topic read stations/+/status
+topic read stations/+/ack
+topic write stations/+/cmd
 
-# Mỗi trạm đăng nhập bằng username = mã trạm (vd ST01) và CHỈ được publish vào topic của chính mình.
+# Mỗi trạm đăng nhập bằng username = mã trạm (vd ST01), chỉ đụng được topic của chính mình.
 # %u = username -> thêm trạm mới chỉ cần thêm tài khoản vào passwd, không sửa file này.
 pattern write stations/%u/status
+pattern write stations/%u/ack
+pattern read stations/%u/cmd

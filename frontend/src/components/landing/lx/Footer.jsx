@@ -28,7 +28,7 @@ export default function Footer() {
         <div className="lx-foot__mid">
           <p className="lx-foot__about">
             <span className="lx-brand lx-brand--light">SạcĐâu</span>
-            Hệ thống tìm trạm và đặt chỗ sạc xe điện. Đồ án môn Ngôn ngữ kịch bản.
+            Hệ thống tìm trạm và sạc xe điện bằng ví trả trước. Đồ án môn Ngôn ngữ kịch bản.
           </p>
           {COLS.map((c) => (
             <nav key={c.title} aria-label={c.title} className="lx-foot__col">

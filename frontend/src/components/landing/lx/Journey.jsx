@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import useInView from './useInView';
 import CountUp from './CountUp';
 import { FARE, fmtVnd } from './data';
@@ -7,18 +6,6 @@ import { FARE, fmtVnd } from './data';
 const WAVE = [14, 18, 11, 22, 19, 25, 16, 21, 12, 17, 23, 19, 26, 20, 15, 22, 18, 24, 19];
 const wavePath = WAVE.map((v, i) => `${i ? 'L' : 'M'}${(i / (WAVE.length - 1)) * 300},${60 - v * 2}`).join(' ');
 const CHARGE = 'M0,70 C40,66 70,52 110,42 S180,22 220,18 S280,12 300,10';
-
-function Countdown({ run }) {
-  const [left, setLeft] = useState(FARE.holdMin * 60);
-  useEffect(() => {
-    if (!run) return undefined;
-    const t = setInterval(() => setLeft((s) => (s <= 1 ? FARE.holdMin * 60 : s - 1)), 1000);
-    return () => clearInterval(t);
-  }, [run]);
-  const mm = String(Math.floor(left / 60)).padStart(2, '0');
-  const ss = String(left % 60).padStart(2, '0');
-  return <span className="lx-num lx-bento__big">{mm}:{ss}</span>;
-}
 
 function Step({ n, label }) {
   return (
@@ -59,16 +46,16 @@ export default function Journey() {
           </article>
 
           <article className="lx-card lx-card--b lx-reveal" style={{ '--k': 1 }}>
-            <img className="lx-deco lx-deco--cal" src="/images/3d/calendar.webp" width="760" height="547" alt="" loading="lazy" decoding="async" />
-            <Step n={2} label="Giữ chỗ" />
-            <h3>Giữ cổng trong lúc bạn đặt cọc</h3>
+            <img className="lx-deco lx-deco--cal" src="/images/3d/coin.webp" width="760" height="730" alt="" loading="lazy" decoding="async" />
+            <Step n={2} label="Nạp ví" />
+            <h3>Nạp ví trước, không cần đặt chỗ</h3>
             <div className="lx-card__row">
-              <Countdown run={inView} />
-              <span className="lx-card__unit">thời gian giữ<br />chỗ còn lại</span>
+              <span className="lx-num lx-bento__big">{fmtVnd(FARE.minBalance)}</span>
+              <span className="lx-card__unit">số dư tối thiểu<br />để bắt đầu sạc</span>
             </div>
             <ul className="lx-ticks">
-              <li><span>Tiền cọc</span><b>{fmtVnd(FARE.deposit)}</b></li>
-              <li><span>Huỷ trước 2 giờ</span><b>Hoàn cọc</b></li>
+              <li><span>Nạp qua</span><b>VNPay</b></li>
+              <li><span>Tiền chưa dùng</span><b>Giữ trong ví</b></li>
             </ul>
           </article>
 
@@ -77,10 +64,10 @@ export default function Journey() {
               <circle cx="60" cy="60" r="50" />
               <circle cx="60" cy="60" r="50" pathLength="1" className="lx-ring__val" />
             </svg>
-            <span className="lx-ring__code lx-num">A7K2</span>
-            <Step n={3} label="Check-in" />
-            <h3>Đưa mã cho quản lý trạm</h3>
-            <p className="lx-card__text">Tới sớm hoặc trễ tối đa 15 phút so với giờ đã đặt.</p>
+            <span className="lx-ring__code lx-num">QR</span>
+            <Step n={3} label="Quét QR" />
+            <h3>Quét mã trên trụ, chọn số tiền</h3>
+            <p className="lx-card__text">Cắm súng vào xe trong vòng {FARE.plugWaitMin} phút sau khi bấm Bắt đầu sạc.</p>
           </article>
 
           <article className="lx-card lx-card--d lx-reveal" style={{ '--k': 3 }}>
@@ -90,19 +77,19 @@ export default function Journey() {
               <path d={CHARGE} pathLength="1" />
               <circle cx="220" cy="18" r="5" />
             </svg>
-            <h3>Cắm sạc, theo dõi từng kWh</h3>
+            <h3>Theo dõi từng kWh, trụ tự dừng khi đủ tiền</h3>
           </article>
 
           <article className="lx-card lx-card--e lx-reveal" style={{ '--k': 4 }}>
             <div className="lx-pay" aria-hidden="true">
-              <span className="lx-pay__row"><span>Tiền điện 18,4 kWh</span><b>64.400đ</b></span>
-              <span className="lx-pay__row"><span>Đã cọc</span><b>−20.000đ</b></span>
-              <span className="lx-pay__row lx-pay__total"><span>Còn lại</span><b>44.400đ</b></span>
-              <span className="lx-pay__ok">Đã thanh toán qua VNPay</span>
+              <span className="lx-pay__row"><span>Số dư trước</span><b>100.000đ</b></span>
+              <span className="lx-pay__row"><span>Tiền điện 18,4 kWh</span><b>−77.280đ</b></span>
+              <span className="lx-pay__row lx-pay__total"><span>Số dư còn</span><b>22.720đ</b></span>
+              <span className="lx-pay__ok">Đã trừ vào ví</span>
             </div>
             <Step n={4} label="Thanh toán" />
-            <h3>Trả phần còn lại qua VNPay</h3>
-            <p className="lx-card__text">Tiền điện tính theo kWh, trừ đi tiền cọc đã trả.</p>
+            <h3>Tự trừ vào ví khi dừng sạc</h3>
+            <p className="lx-card__text">Tiền điện tính theo số kWh và giá của cổng, không phải thanh toán lại.</p>
           </article>
         </div>
         </div>

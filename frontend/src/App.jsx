@@ -15,6 +15,10 @@ import PaymentResultPage from './pages/PaymentResultPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import AdminStationsPage from './pages/AdminStationsPage';
 import AdminRefundsPage from './pages/AdminRefundsPage';
+import ChargeCodePage from './pages/ChargeCodePage';
+import ChargePage from './pages/ChargePage';
+import WalletPage from './pages/WalletPage';
+import SessionHistoryPage from './pages/SessionHistoryPage';
 
 export default function App() {
   return (
@@ -30,6 +34,10 @@ export default function App() {
       <Route element={<Layout />}>
         <Route element={<ProtectedRoute allowedRoles={['driver']} />}>
           <Route path="/driver-dashboard" element={<DriverDashboardPage />} />
+          <Route path="/sac" element={<ChargeCodePage />} />
+          <Route path="/sac/:code" element={<ChargePage />} />
+          <Route path="/vi" element={<WalletPage />} />
+          <Route path="/lich-su" element={<SessionHistoryPage />} />
         </Route>
         <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
           <Route path="/station-dashboard" element={<StationDashboardPage />} />

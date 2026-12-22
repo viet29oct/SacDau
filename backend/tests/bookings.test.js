@@ -447,23 +447,6 @@ describe('POST /bookings/:id/check-in — check-in bằng mã', () => {
     }
   });
 
-  it('cổng đang có phiên chưa gắn ai -> không tự gán (409 kèm phiên), gửi lại kèm attachSessionId thì gắn', async () => {
-    const { portId, owner } = await createStationWithPort();
-    const driver = await registerUser();
-    const booking = await insertBooking({ userId: driver.user.id, portId, startOffsetMin: 5 });
-    const session = await openSession(portId);
-
-    const first = await checkIn(owner.accessToken, booking.id, { code: '123456' });
-    expect(first.status).toBe(409);
-    expect(first.body.error.code).toBe('SESSION_ACTION_NOT_ALLOWED');
-    expect(first.body.error.details.session.id).toBe(session.id);
-    expect(await bookingStatus(booking.id)).toBe('confirmed');
-
-    const second = await checkIn(owner.accessToken, booking.id, { code: '123456', attachSessionId: session.id });
-    expect(second.status).toBe(200);
-    expect(second.body.data.session).toMatchObject({ id: session.id, userId: driver.user.id, bookingId: booking.id });
-  });
-
   it('cổng đã đặt bị xe khác chiếm -> đổi sang cổng trống cùng trạm bằng portId; cổng trạm khác -> 400', async () => {
     const { portIds, owner } = await createStationWithPort({ portsCount: 2 });
     const otherStation = await createStationWithPort({ code: 'ST02' });

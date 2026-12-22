@@ -1,0 +1,371 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import Input from '../components/ui/Input';
+import {
+  END_REASON_TEXT,
+  FALLBACK_CONFIG,
+  IDLE_FEE_REASONS,
+  estimateCharge,
+  findOpenSession,
+  getConfig,
+  getMySessions,
+  getPortByCode,
+  getWallet,
+  idleGraceLeftMs,
+  startSession,
+  stopSession,
+  useLiveSession,
+} from '../api/charging';
+import { portState } from '../utils/portState';
+import '../styles/driver.css';
+import '../styles/charge.css';
+
+// Trang sạc mở từ QR trên trụ: chọn số tiền, bắt đầu, theo dõi tới khi xong (docs/LUONG_NGHIEP_VU.md mục 5, 6)
+
+const MIN_AMOUNT = 1000;
+const QUICK_AMOUNTS = [20000, 50000, 100000, 200000];
+
+const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
+const money = (n) => (n == null ? '—' : vnd(n));
+const kwh3 = (n) => (n == null ? '—' : Number(n).toLocaleString('vi-VN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
+const pad = (n) => String(n).padStart(2, '0');
+const mmss = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+};
+
+function useNow(active) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+function startErrorText(err) {
+  switch (err.code) {
+    case 'PORT_UNAVAILABLE': return 'Trụ đang bận hoặc tạm ngưng, hãy chọn trụ khác';
+    case 'STATION_NOT_OPERATIONAL': return 'Trạm đã ngừng hoạt động';
+    case 'SESSION_ACTION_NOT_ALLOWED': return 'Bạn đang có phiên sạc khác';
+    case 'VALIDATION_ERROR': return err.message;
+    default: return 'Không bắt đầu được, hãy thử lại';
+  }
+}
+
+function SessionCard({ session, config, onStop, stopping, stopError, onReset }) {
+  const now = useNow(session.state === 'finished');
+  const reason = END_REASON_TEXT[session.endReason] ?? '—';
+
+  switch (session.state) {
+    case 'starting':
+      return (
+        <section className="dv-hero dv-hero--charging" aria-live="polite">
+          <p className="dv-hero__lead">Đang khởi động trụ…</p>
+          <p className="dv-hero__note">Hãy cắm súng nếu chưa cắm</p>
+          {stopError && <p className="form-error dv-error" role="alert">{stopError}</p>}
+          <div className="dv-hero__actions">
+            <button type="button" className="btn btn--primary dv-cta" disabled={stopping} aria-busy={stopping || undefined} onClick={onStop}>Dừng</button>
+          </div>
+        </section>
+      );
+    case 'charging': {
+      const pct = session.maxEnergyKwh ? Math.min(100, (session.energyKwh / session.maxEnergyKwh) * 100) : 0;
+      const stopRequested = !!session.stopRequestedAt;
+      return (
+        <section className="dv-hero dv-hero--charging" aria-live="polite">
+          <div className="dv-figure">
+            <span className="dv-figure__num">{kwh3(session.energyKwh)}</span>
+            <span className="dv-figure__unit">/ {kwh3(session.maxEnergyKwh)} kWh</span>
+          </div>
+          <p className="dv-hero__lead">
+            Tạm tính {vnd((Number(session.energyKwh) || 0) * session.unitPrice)} / {money(session.amountLimit)}
+          </p>
+          <div className="ch-bar" role="img" aria-label={`${Math.round(pct)}%`}>
+            <i style={{ width: `${pct}%` }} />
+          </div>
+          {stopError && <p className="form-error dv-error" role="alert">{stopError}</p>}
+          <div className="dv-hero__actions">
+            <button
+              type="button"
+              className="btn btn--primary dv-cta"
+              disabled={stopRequested || stopping}
+              aria-busy={stopping || undefined}
+              onClick={onStop}
+            >
+              {stopRequested ? 'Đang dừng…' : 'Dừng'}
+            </button>
+          </div>
+        </section>
+      );
+    }
+    case 'finished': {
+      const grace = config.idleGraceMinutes;
+      let idleLine = 'Không tính phí chiếm chỗ';
+      if (IDLE_FEE_REASONS.includes(session.endReason) && session.finishedAt) {
+        const left = idleGraceLeftMs(session, now, grace);
+        if (left > 0) {
+          idleLine = `Sau ${mmss(left)} sẽ tính phí chiếm chỗ ${vnd(config.idleFeePerMin)}/phút`;
+        } else {
+          const fee = Math.min(Math.floor(-left / 60000) * config.idleFeePerMin, config.idleFeeCap);
+          idleLine = `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(config.idleFeeCap)})`;
+        }
+      }
+      return (
+        <section className="dv-hero dv-hero--ready" aria-live="polite">
+          <p className="dv-hero__lead">Đã dừng sạc</p>
+          <p className="dv-hero__note">{reason}</p>
+          <p className="dv-hero__lead">Đã trừ {money(session.energyCost)}</p>
+          <p className="dv-hero__note">Hãy rút súng khỏi xe</p>
+          <p className="dv-hero__heads-up" role="timer">{idleLine}</p>
+        </section>
+      );
+    }
+    case 'cancelled':
+      return (
+        <section className="dv-hero dv-hero--debt" aria-live="polite">
+          <p className="dv-hero__lead">Chưa sạc được</p>
+          <p className="dv-hero__note">{reason}</p>
+          <p className="dv-hero__note">Không trừ tiền.</p>
+          <div className="dv-hero__actions">
+            <button type="button" className="btn btn--primary dv-cta" onClick={onReset}>Thử lại</button>
+            <Link to="/sac" className="link">Chọn trụ khác</Link>
+          </div>
+        </section>
+      );
+    case 'closed':
+      return (
+        <section className="dv-hero dv-hero--ready" aria-live="polite">
+          <p className="dv-hero__lead">Hoàn tất</p>
+          <p className="dv-hero__note">{reason}</p>
+          <dl className="dv-facts">
+            <div><dt>Điện năng</dt><dd>{kwh3(session.energyKwh)} kWh</dd></div>
+            <div><dt>Tiền điện</dt><dd>{money(session.energyCost)}</dd></div>
+            {Number(session.idleFee) > 0 && (
+              <div><dt>Phí chiếm chỗ ({session.idleMinutes ?? '—'} phút)</dt><dd>{vnd(session.idleFee)}</dd></div>
+            )}
+            <div><dt>Tổng</dt><dd>{money(session.cost)}</dd></div>
+          </dl>
+          <div className="dv-hero__actions">
+            <button type="button" className="btn btn--primary dv-cta" onClick={onReset}>Xong</button>
+            <Link to="/lich-su" className="link">Xem lịch sử</Link>
+          </div>
+        </section>
+      );
+    default:
+      return null;
+  }
+}
+
+export default function ChargePage() {
+  const { code: rawCode = '' } = useParams();
+  const code = rawCode.toUpperCase();
+
+  const [data, setData] = useState(null); // { port, station, wallet, sessions }
+  const [config, setConfig] = useState(FALLBACK_CONFIG);
+  const [loadError, setLoadError] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const [amount, setAmount] = useState(String(FALLBACK_CONFIG.defaultAmountLimit));
+  const [busy, setBusy] = useState(false);
+  const [startError, setStartError] = useState(null); // ApiError
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    const cfgPromise = getConfig().then((c) => ({ ...FALLBACK_CONFIG, ...c })).catch(() => FALLBACK_CONFIG);
+    try {
+      const [byCode, wallet, sessions, cfg] = await Promise.all([getPortByCode(code), getWallet(), getMySessions(), cfgPromise]);
+      setConfig(cfg);
+      setData({ port: byCode.port, station: byCode.station, wallet, sessions });
+      const current = findOpenSession(sessions);
+      setActiveId(current && current.portCode === code ? current.id : null);
+      return cfg;
+    } catch (err) {
+      setLoadError(err);
+      return null;
+    }
+  }, [code]);
+
+  useEffect(() => {
+    load().then((cfg) => cfg && setAmount(String(cfg.defaultAmountLimit)));
+  }, [load]);
+
+  const { session: live, setSession, refresh } = useLiveSession(activeId);
+  const session = live?.id === activeId ? live : null;
+
+  async function reloadSessions() {
+    const sessions = await getMySessions().catch(() => null);
+    if (sessions) setData((d) => ({ ...d, sessions }));
+  }
+
+  async function start() {
+    setStartError(null);
+    setBusy(true);
+    try {
+      const s = await startSession(code, Number(amount));
+      setActiveId(s.id);
+      setSession(s);
+    } catch (err) {
+      setStartError(err);
+      if (err.code === 'SESSION_ACTION_NOT_ALLOWED') reloadSessions();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    setStopError('');
+    setStopping(true);
+    try {
+      setSession(await stopSession(activeId));
+    } catch (err) {
+      if (err.code === 'SESSION_ACTION_NOT_ALLOWED') refresh();
+      else setStopError(err.message);
+    } finally {
+      setStopping(false);
+    }
+  }
+
+  // "Thử lại" / "Xong": quay về form với số dư và trạng thái cổng mới
+  function reset() {
+    setActiveId(null);
+    setStartError(null);
+    load();
+  }
+
+  if (loadError?.code === 'NOT_FOUND') {
+    return (
+      <div className="dv">
+        <section className="dv-hero dv-hero--light" role="alert">
+          <p className="dv-hero__lead">Không tìm thấy mã cổng {code}.</p>
+          <div className="dv-hero__actions">
+            <Link to="/sac" className="link">Nhập lại mã</Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="dv">
+        <section className="dv-hero dv-hero--light" role="alert">
+          <p className="dv-eyebrow">Không tải được dữ liệu</p>
+          <p className="dv-hero__lead">{loadError.message}</p>
+          <button type="button" className="btn btn--primary" onClick={load}>Thử lại</button>
+        </section>
+      </div>
+    );
+  }
+
+  if (!data || (activeId && !session)) {
+    return (
+      <div className="dv" aria-busy="true">
+        <p className="visually-hidden" role="status">Đang tải trang sạc…</p>
+        <div className="dv-skel dv-skel--hero" />
+      </div>
+    );
+  }
+
+  const { port, station, wallet, sessions } = data;
+  const current = findOpenSession(sessions);
+  const head = (
+    <header className="dv-head">
+      <p className="dv-hello">{port.code}</p>
+      <h1 className="dv-title">{station?.name ?? '—'}</h1>
+    </header>
+  );
+
+  if (session) {
+    return (
+      <div className="dv">
+        {head}
+        <SessionCard session={session} config={config} onStop={stop} stopping={stopping} stopError={stopError} onReset={reset} />
+      </div>
+    );
+  }
+
+  if (current && current.portCode !== code) {
+    return (
+      <div className="dv">
+        {head}
+        <section className="dv-hero dv-hero--light" role="status">
+          <p className="dv-hero__lead">Bạn đang có phiên ở trụ {current.portCode}</p>
+          <div className="dv-hero__actions">
+            <Link to={`/sac/${current.portCode}`} className="btn btn--primary dv-cta">{current.portCode}</Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  const ps = portState(port);
+  const balance = Number(wallet.balance) || 0;
+  const amountNum = Number(amount) || 0;
+  const tooSmall = amountNum < MIN_AMOUNT;
+  const used = Math.min(amountNum, balance);
+  const est = estimateCharge(used, port.pricePerKwh, port.maxPowerKw);
+  const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished';
+  const back = `/sac/${code}`;
+  const lowBalance = startError?.code === 'INSUFFICIENT_BALANCE' ? startError.details ?? {} : null;
+
+  return (
+    <div className="dv">
+      {head}
+      <section className="dv-hero dv-hero--light" aria-labelledby="ch-port-h">
+        <div className="dv-hero__top">
+          <p id="ch-port-h" className="dv-eyebrow">
+            Công suất tối đa {port.maxPowerKw ?? '—'} kW · {port.pricePerKwh == null ? '—' : vnd(port.pricePerKwh)}/kWh
+          </p>
+          <p className={`dv-chip${ps.tone === 'down' ? ' dv-chip--warn' : ''}`}>{ps.text}</p>
+        </div>
+        <p className="dv-hero__note">
+          Số dư: {vnd(balance)} · <Link to={`/vi?from=${back}`} className="link">Nạp tiền</Link>
+        </p>
+
+        {lowBalance ? (
+          <div className="dv-confirm" role="alert">
+            <p className="dv-hero__lead">Số dư dưới {vnd(lowBalance.minBalance ?? config.minBalance)}</p>
+            <p className="dv-hero__note">Cần nạp ít nhất {money(lowBalance.minTopup)}</p>
+            <div className="dv-confirm__actions">
+              <Link to={`/vi?amount=${lowBalance.minTopup ?? ''}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
+            </div>
+          </div>
+        ) : (
+          startError && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
+        )}
+
+        <div className="ch-quick">
+          {QUICK_AMOUNTS.map((v) => (
+            <button key={v} type="button" className={`btn btn--sm${amountNum === v ? ' btn--primary' : ''}`} aria-pressed={amountNum === v} onClick={() => setAmount(String(v))}>
+              {vnd(v)}
+            </button>
+          ))}
+        </div>
+        <Input
+          id="charge-amount"
+          label="Số tiền sạc (đ)"
+          type="number"
+          inputMode="numeric"
+          min={MIN_AMOUNT}
+          step={1000}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          error={tooSmall ? 'Tối thiểu 1.000đ' : ''}
+        />
+        <p className="dv-hero__note">
+          ≈ {kwh3(est.kwh)} kWh, khoảng {Number.isFinite(est.minutes) ? est.minutes : '—'} phút (ước tính: xe có thể nhận ít hơn công suất trụ, gần đầy pin sẽ chậm lại)
+        </p>
+        {amountNum > balance && <p className="dv-hero__heads-up">Số dư chỉ đủ {vnd(used)}, trụ sẽ dừng ở mức này</p>}
+        <p className="dv-hero__note">Cắm súng vào xe trước, hoặc trong vòng 2 phút sau khi bấm</p>
+        <div className="dv-hero__actions">
+          <button type="button" className="btn btn--primary dv-cta" disabled={portBlocked || tooSmall || busy} aria-busy={busy || undefined} onClick={start}>
+            Bắt đầu sạc
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

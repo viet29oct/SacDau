@@ -51,7 +51,11 @@ router.post(
       }
       if (!session.ended_at) throw new AppError(400, 'VALIDATION_ERROR', 'Phiên sạc chưa kết thúc');
 
-      const amountDue = Number(session.cost) - Number(session.deposit_applied);
+      // Phiên đã trừ vào ví thì không trả thêm qua VNPay
+      const { rows: walletRows } = await client.query('SELECT 1 FROM wallet_transactions WHERE session_id = $1 LIMIT 1', [
+        chargingSessionId,
+      ]);
+      const amountDue = walletRows.length ? 0 : Number(session.cost) - Number(session.deposit_applied);
       const { rows: existing } = await client.query(
         `SELECT id, status, expires_at FROM payments
          WHERE charging_session_id = $1 AND purpose = 'session'

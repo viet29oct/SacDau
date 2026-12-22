@@ -1,0 +1,7 @@
+/* Trang sạc /sac/:code: chỉ phần driver.css chưa có */
+
+/* Thanh tiến độ liền theo %, dv-meter là các vạch rời nên không dùng được cho số kWh */
+.ch-bar { height: 12px; border-radius: 999px; background: var(--color-line); overflow: hidden; }
+.ch-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width 0.4s ease; }
+
+.ch-quick { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -1,12 +1,30 @@
 const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
+const { withTransaction } = require('../src/db/transaction');
 const engine = require('../src/services/sessionEngine');
+const deviceCommands = require('../src/services/deviceCommands');
+const publisher = require('../src/services/mqttPublisher');
+const { applyTransaction } = require('../src/services/wallet');
 const { runWatchdog } = require('../src/services/watchdog');
+const { runSessionJobs } = require('../src/services/sessionJobs');
 const notify = require('../src/services/notify');
-const { createStationWithPort, insertBooking, registerUser, resetDb } = require('./helpers');
+const {
+  createAdmin,
+  createStationWithPort,
+  insertBooking,
+  insertSession,
+  registerUser,
+  resetDb,
+} = require('./helpers');
 
-beforeEach(resetDb);
+let publishSpy;
+beforeEach(async () => {
+  await resetDb();
+  // Lệnh xuống mạch không gửi thật, chỉ ghi nhận lời gọi
+  publishSpy = jest.spyOn(publisher, 'publish').mockReturnValue(true);
+});
+afterEach(() => jest.restoreAllMocks());
 afterAll(() => pool.end());
 
 const MIN = 60 * 1000;
@@ -18,6 +36,8 @@ const send = (overrides = {}, minutes = 0, topic) => {
     stationId: 'ST01',
     portId: 1,
     status: 'charging',
+    sessionId: null,
+    stopReason: null,
     powerKw: 7.4,
     energyKwh: 0,
     temperature: 30,
@@ -45,72 +65,47 @@ const setupCheckedIn = async ({ checkedInAt = T0 } = {}) => {
   return { ...station, driver, booking };
 };
 
-describe('Gán phiên cho tài xế', () => {
-  it('phiên mở trong 15 phút sau check-in -> gắn booking; rút súng -> chốt tiền, trừ cọc, booking completed', async () => {
-    const { portId, driver, booking } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ energyKwh: 5 }, 30);
-    await send({ status: 'idle', powerKw: 0, energyKwh: 10 }, 60);
+const sessionById = async (id) => (await pool.query('SELECT * FROM charging_sessions WHERE id = $1', [id])).rows[0];
+const balanceOf = async (userId) =>
+  (await pool.query('SELECT wallet_balance FROM users WHERE id = $1', [userId])).rows[0].wallet_balance;
+const walletRows = async (userId) =>
+  (await pool.query('SELECT * FROM wallet_transactions WHERE user_id = $1 ORDER BY id', [userId])).rows;
+const commandsOf = async (portId) =>
+  (await pool.query('SELECT * FROM device_commands WHERE port_id = $1 ORDER BY created_at, id', [portId])).rows;
+const portRow = async (portId) =>
+  (
+    await pool.query(
+      'SELECT p.id, p.port_number, s.code AS station_code FROM ports p JOIN stations s ON s.id = p.station_id WHERE p.id = $1',
+      [portId],
+    )
+  ).rows[0];
 
-    const [session] = await sessionsOf(portId);
-    expect(session).toMatchObject({ booking_id: booking.id, user_id: driver.user.id, end_reason: 'device_idle' });
-    expect(Number(session.cost)).toBe(35000); // 10 kWh x 3500
-    expect(Number(session.deposit_applied)).toBe(20000);
+const setBalance = (userId, amount) =>
+  withTransaction((client) => applyTransaction(client, { userId, type: 'adjustment', amount }));
 
-    const res = await request(app).get('/sessions/me').set('Authorization', `Bearer ${driver.accessToken}`);
-    expect(res.body.data[0]).toMatchObject({ amountDue: 15000, paymentStatus: 'unpaid', unauthorized: false });
-    const { rows } = await pool.query('SELECT status FROM bookings WHERE id = $1', [booking.id]);
-    expect(rows[0].status).toBe('completed');
+const createCmd = async (portId, sessionId, action, { stopCause = null, now = at(0) } = {}) =>
+  withTransaction(async (client) =>
+    deviceCommands.createCommand(client, { port: await portRow(portId), sessionId, action, stopCause }, now),
+  );
+
+// Trạm ST01 chưa có bản tin nào (5.3 tính thời gian từ started_at) + tài xế + phiên bắt đầu lúc T0
+const setupSession = async ({ powers, portsCount = 1, balance = 0, email, ...sessionFields } = {}) => {
+  const station = await createStationWithPort({ online: false, portsCount, ...(powers ? { powers } : {}) });
+  const driver = await registerUser(email ? { email } : {});
+  if (balance) await setBalance(driver.user.id, balance);
+  const session = await insertSession({
+    portId: station.portId,
+    userId: driver.user.id,
+    state: 'charging',
+    startedAt: at(0),
+    ...sessionFields,
   });
+  return { ...station, driver, session };
+};
 
-  it('không check-in, hoặc cắm quá 15 phút sau check-in -> phiên trái phép, không ai bị tính tiền', async () => {
-    const { portId } = await setupCheckedIn({ checkedInAt: at(-20) });
-    await send({ energyKwh: 0 }, 0);
-    await send({ status: 'idle', energyKwh: 2 }, 10);
-    const [session] = await sessionsOf(portId);
-    expect(session.user_id).toBeNull();
-    expect(session.booking_id).toBeNull();
-    expect(Number(session.cost)).toBe(7000); // vẫn tính để báo cáo thất thoát
-  });
-});
+const afterSeconds = (date, seconds) => new Date(date.getTime() + seconds * 1000);
 
 describe('Bản tin xấu / thiết bị trục trặc', () => {
-  it('ESP32 khởi động lại gửi idle với energyKwh = 0 -> không mất tiền điện đã sạc', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ energyKwh: 5 }, 30);
-    await send({ status: 'idle', powerKw: 0, energyKwh: 0 }, 31);
-    const [session] = await sessionsOf(portId);
-    expect(Number(session.energy_kwh)).toBe(5);
-    expect(Number(session.cost)).toBe(17500);
-  });
-
-  it('điện năng tăng vô lý (vượt 22 kW x thời gian) -> không nhận, gắn needsReview', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ energyKwh: 50 }, 2); // 50 kWh trong 1 phút
-    const [session] = await sessionsOf(portId);
-    expect(Number(session.energy_kwh)).toBe(0);
-    expect(session.needs_review).toBe(true);
-  });
-
-  it('thiết bị online lại sau khi phiên đã đóng tay, gửi bộ đếm cũ 7 kWh -> phiên mới lấy 7 làm mốc, không tính lại', async () => {
-    const { portId } = await setupCheckedIn({ checkedInAt: at(-60) });
-    await send({ energyKwh: 7 }, 0);
-    await send({ energyKwh: 8 }, 5);
-    await send({ status: 'idle', powerKw: 0, energyKwh: 8 }, 6);
-    const [session] = await sessionsOf(portId);
-    expect(Number(session.energy_start_kwh)).toBe(7);
-    expect(session.needs_review).toBe(true);
-    expect(Number(session.cost)).toBe(3500); // chỉ 1 kWh chênh lệch
-  });
-
-  it('2 bản tin charging đến cùng lúc -> chỉ mở 1 phiên', async () => {
-    const { portId } = await setupCheckedIn();
-    await Promise.all([send({ energyKwh: 0 }, 1), send({ energyKwh: 0.01 }, 1)]);
-    expect(await sessionsOf(portId)).toHaveLength(1);
-  });
-
   it('topic khác stationId, payload sai, cổng lạ -> bỏ qua, không ghi gì', async () => {
     const { portId } = await setupCheckedIn();
     expect(await send({}, 1, 'stations/ST99/status')).toEqual({ ignored: 'topic_mismatch' });
@@ -126,18 +121,6 @@ describe('Bản tin xấu / thiết bị trục trặc', () => {
     await send({ timestamp: '1970-01-01T00:00:00Z' }, 1);
     const { rows } = await pool.query('SELECT recorded_at FROM telemetry WHERE port_id = $1', [portId]);
     expect(new Date(rows[0].recorded_at).getTime()).toBe(at(1).getTime());
-  });
-
-  it('thiết bị báo fault giữa phiên -> đóng phiên (device_fault), không tính phí chiếm chỗ, mở sự cố', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ powerKw: 0, energyKwh: 0.3 }, 2);
-    await send({ status: 'fault', powerKw: 0, energyKwh: 0.3 }, 60);
-    const [session] = await sessionsOf(portId);
-    expect(session.end_reason).toBe('device_fault');
-    expect(Number(session.idle_fee)).toBe(0);
-    const { rows } = await pool.query("SELECT * FROM incidents WHERE port_id = $1 AND type = 'fault'", [portId]);
-    expect(rows).toHaveLength(1);
   });
 });
 
@@ -224,131 +207,406 @@ describe('Sự cố theo điều kiện vận hành (nhiệt độ, độ ẩm, 
   });
 });
 
-describe('Phí chiếm chỗ (xe đầy pin mà chưa rút súng)', () => {
-  it('công suất ≈ 0 liên tục: 5 phút phát hiện + 15 phút ân hạn, sau đó 1.000đ/phút', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ powerKw: 0, energyKwh: 10 }, 40); // bắt đầu công suất thấp
-    await send({ powerKw: 0, energyKwh: 10 }, 46);
-    await send({ status: 'idle', powerKw: 0, energyKwh: 10 }, 70); // 30 phút thấp -> 10 phút tính phí
-    const [session] = await sessionsOf(portId);
-    expect(session.idle_minutes).toBe(10);
-    expect(Number(session.idle_fee)).toBe(10000);
-    expect(Number(session.cost)).toBe(35000 + 10000);
+describe('Bắt đầu phiên theo lệnh start', () => {
+  it('phiên starting nhận charging kèm sessionId -> charging, lệnh start accepted', async () => {
+    const { portId, session } = await setupSession({ state: 'starting' });
+    const cmd = await createCmd(portId, session.id, 'start');
+    await send({ sessionId: session.id, energyKwh: 0 }, 0.1);
+    expect((await sessionById(session.id)).state).toBe('charging');
+    const [row] = await commandsOf(portId);
+    expect(row).toMatchObject({ id: cmd.id, status: 'accepted' });
   });
 
-  it('có trần 100.000đ', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ powerKw: 0, energyKwh: 10 }, 40);
-    await send({ status: 'idle', powerKw: 0, energyKwh: 10 }, 40 + 500);
-    const [session] = await sessionsOf(portId);
-    expect(Number(session.idle_fee)).toBe(100000);
+  it('phiên starting nhận idle/plugged -> bỏ qua nhưng ghi bằng chứng', async () => {
+    const { portId, session } = await setupSession({ state: 'starting' });
+    await createCmd(portId, session.id, 'start');
+    await send({ status: 'plugged', sessionId: session.id, powerKw: 0 }, 0.1);
+    expect((await sessionById(session.id)).state).toBe('starting');
+    expect((await commandsOf(portId))[0].status).toBe('accepted');
   });
 
-  it('xe sạc tiếp -> dừng đếm, phút đã tính vẫn giữ', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
-    await send({ powerKw: 0, energyKwh: 5 }, 30); // thấp từ phút 30
-    await send({ powerKw: 7, energyKwh: 5 }, 55); // 25 phút thấp -> 5 phút tính phí, rồi sạc tiếp
-    await send({ status: 'idle', powerKw: 0, energyKwh: 6 }, 70);
-    const [session] = await sessionsOf(portId);
-    expect(session.idle_minutes).toBe(5);
-    expect(Number(session.idle_fee)).toBe(5000);
+  it('plug_timeout -> huỷ, không trừ tiền', async () => {
+    const { session, driver } = await setupSession({ state: 'starting' });
+    await send({ status: 'idle', sessionId: session.id, stopReason: 'plug_timeout', powerKw: 0 }, 2);
+    const row = await sessionById(session.id);
+    expect(row).toMatchObject({ state: 'cancelled', end_reason: 'plug_timeout' });
+    expect(Number(row.cost)).toBe(0);
+    expect(await walletRows(driver.user.id)).toHaveLength(0);
   });
-});
 
-describe('Cọc trừ dần qua nhiều phiên của cùng booking', () => {
-  it('rút ra cắm lại: phiên 2 gắn bằng check-in lại (cần mã), chỉ trừ phần cọc còn lại', async () => {
-    const realNow = Date.now();
-    const { portId, owner, booking } = await setupCheckedIn({ checkedInAt: new Date(realNow - 14 * MIN) });
-    const call = (overrides, minutesFromNow) =>
-      engine.handleMessage(
-        'stations/ST01/status',
-        { stationId: 'ST01', portId: 1, status: 'charging', powerKw: 7, energyKwh: 0, ...overrides },
-        { now: new Date(realNow + minutesFromNow * MIN) },
-      );
-    await call({ energyKwh: 0 }, -13);
-    await call({ status: 'idle', powerKw: 0, energyKwh: 2 }, -7); // phiên 1: 7.000đ
-    await call({ energyKwh: 0 }, -6); // cắm lại -> phiên trái phép (booking đã completed)
-
-    const second = (await sessionsOf(portId))[1];
-    expect(second.user_id).toBeNull();
-    const res = await request(app)
-      .post(`/bookings/${booking.id}/check-in`)
-      .set('Authorization', `Bearer ${owner.accessToken}`)
-      .send({ code: '123456', attachSessionId: second.id });
-    expect(res.status).toBe(200);
-
-    await call({ status: 'idle', powerKw: 0, energyKwh: 5 }, 10); // phiên 2: 17.500đ
-    const [s1, s2] = await sessionsOf(portId);
-    expect(Number(s1.deposit_applied)).toBe(7000);
-    expect(Number(s2.deposit_applied)).toBe(13000); // phần cọc còn lại, không phải 17.500
+  it('charging thiếu sessionId không mở phiên', async () => {
+    const { portId } = await createStationWithPort({ online: false });
+    const result = await send({ status: 'charging' }, 0);
+    expect(result.sessionIds).toEqual([]);
+    expect(await sessionsOf(portId)).toHaveLength(0);
   });
 });
 
-describe('POST /sessions/:id/force-close — quản lý đóng phiên khi thiết bị mất kết nối', () => {
+describe('Điện năng và chốt tiền vào ví', () => {
+  it('điện năng tăng vượt công suất cổng x thời gian -> không nhận, needsReview', async () => {
+    const { session } = await setupSession();
+    await send({ sessionId: session.id, energyKwh: 5 }, 1);
+    const row = await sessionById(session.id);
+    expect(Number(row.energy_kwh)).toBe(0);
+    expect(row.needs_review).toBe(true);
+  });
+
+  it('cổng 60 kW nhận được mức tăng mà cổng 22 kW không nhận', async () => {
+    const { session } = await setupSession({ powers: [60] });
+    await send({ sessionId: session.id, energyKwh: 0.9 }, 1);
+    expect(Number((await sessionById(session.id)).energy_kwh)).toBe(0.9);
+  });
+
+  it('mạch khởi động lại (bản tin không sessionId) -> device_restart, trừ phần đã ghi nhận', async () => {
+    const { session, driver } = await setupSession({ energyKwh: 2, balance: 50000 });
+    await send({ status: 'plugged', sessionId: null, powerKw: 0, energyKwh: 0 }, 30);
+    const row = await sessionById(session.id);
+    expect(row).toMatchObject({ state: 'finished', end_reason: 'device_restart' });
+    expect(Number(row.energy_cost)).toBe(8400);
+    expect(await balanceOf(driver.user.id)).toBe(41600);
+  });
+
+  it('finished/energy_limit -> trừ tiền điện vào ví, phiên finished', async () => {
+    const { session, driver } = await setupSession({ balance: 30000, maxEnergyKwh: 7.142 });
+    await send({ sessionId: session.id, energyKwh: 0 }, 0);
+    await send({ sessionId: session.id, energyKwh: 3.5 }, 15);
+    await send({ sessionId: session.id, energyKwh: 7 }, 30);
+    await send({ status: 'finished', sessionId: session.id, stopReason: 'energy_limit', powerKw: 0, energyKwh: 7.142 }, 31);
+
+    const row = await sessionById(session.id);
+    expect(row.state).toBe('finished');
+    expect(Number(row.energy_cost)).toBe(29996);
+    expect(await balanceOf(driver.user.id)).toBe(4);
+    const charges = (await walletRows(driver.user.id)).filter((t) => t.type === 'charge');
+    expect(charges.map((t) => t.amount)).toEqual([-29996]);
+  });
+
+  it('fault/over_temp giữa phiên -> finished over_temp; rút súng không tính phí', async () => {
+    const { session } = await setupSession();
+    await send({ sessionId: session.id, energyKwh: 1 }, 5);
+    await send({ status: 'fault', sessionId: session.id, stopReason: 'over_temp', powerKw: 0, energyKwh: 1 }, 10);
+    let row = await sessionById(session.id);
+    expect(row).toMatchObject({ state: 'finished', end_reason: 'over_temp' });
+
+    await send({ status: 'idle', sessionId: session.id, powerKw: 0, energyKwh: 1 }, 40);
+    row = await sessionById(session.id);
+    expect(row.state).toBe('closed');
+    expect(Number(row.idle_fee)).toBe(0);
+  });
+
+  it('mỗi stopReason ra đúng endReason', async () => {
+    // Mỗi cổng chỉ có 1 phiên mở -> mỗi ca dùng 1 cổng riêng
+    const { portIds } = await createStationWithPort({ online: false, portsCount: 12 });
+    let next = 0;
+    const newSession = () => insertSession({ portId: portIds[next++], userId: null, state: 'charging', startedAt: at(0) });
+    const cases = [
+      ['energy_limit', 'finished', 'energy_limit', false],
+      ['offline_timeout', 'finished', 'offline_timeout', false],
+      ['unplugged', 'idle', 'unplugged', false],
+      ['over_temp', 'fault', 'over_temp', false],
+      ['fault', 'fault', 'device_fault', false],
+      [null, 'fault', 'device_fault', false],
+      [null, 'finished', 'device_fault', true],
+    ];
+    for (const [stopReason, status, endReason, needsReview] of cases) {
+      expect(await engine.mapStopReason(pool, await newSession(), stopReason, status)).toEqual({ endReason, needsReview });
+    }
+
+    const remote = [
+      ['user', 'user_stop'],
+      ['staff', 'staff_stop'],
+      ['vehicle_full', 'vehicle_full'],
+      ['energy_limit', 'energy_limit'],
+    ];
+    for (const [stopCause, endReason] of remote) {
+      const session = await newSession();
+      await createCmd(session.port_id, session.id, 'stop', { stopCause: 'reconcile', now: at(2) }); // reconcile không tính
+      await createCmd(session.port_id, session.id, 'stop', { stopCause, now: at(1) });
+      expect(await engine.mapStopReason(pool, session, 'remote_stop', 'finished')).toEqual({ endReason, needsReview: false });
+    }
+    expect(await engine.mapStopReason(pool, await newSession(), 'remote_stop', 'finished')).toEqual({
+      endReason: 'staff_stop',
+      needsReview: true,
+    });
+  });
+
+  it('rút súng khi đang sạc -> closed unplugged, không phí chiếm chỗ', async () => {
+    const { session } = await setupSession();
+    await send({ sessionId: session.id, energyKwh: 1 }, 5);
+    await send({ status: 'idle', sessionId: session.id, stopReason: 'unplugged', powerKw: 0, energyKwh: 1 }, 10);
+    const row = await sessionById(session.id);
+    expect(row).toMatchObject({ state: 'closed', end_reason: 'unplugged' });
+    expect(row.ended_at).not.toBeNull();
+    expect(Number(row.idle_fee)).toBe(0);
+  });
+
+  it('rút súng sau finished không ghi đè lý do', async () => {
+    const { session } = await setupSession({ state: 'finished', finishedAt: at(0), endReason: 'user_stop', energyCost: 0 });
+    await send({ status: 'idle', sessionId: session.id, powerKw: 0 }, 5);
+    expect(await sessionById(session.id)).toMatchObject({ state: 'closed', end_reason: 'user_stop' });
+  });
+});
+
+describe('Phí chiếm chỗ và lệnh server tự gửi', () => {
+  it('phí chiếm chỗ: 15 phút ân hạn rồi 1.000đ/phút', async () => {
+    const { session, driver } = await setupSession({
+      state: 'finished',
+      finishedAt: at(0),
+      endReason: 'energy_limit',
+      energyCost: 0,
+    });
+    await send({ status: 'idle', sessionId: session.id, powerKw: 0 }, 25.67);
+    const row = await sessionById(session.id);
+    expect(row.idle_minutes).toBe(10);
+    expect(Number(row.idle_fee)).toBe(10000);
+    const fees = (await walletRows(driver.user.id)).filter((t) => t.type === 'idle_fee');
+    expect(fees.map((t) => t.amount)).toEqual([-10000]);
+  });
+
+  it('phí chiếm chỗ có trần 100.000đ và được làm ví âm', async () => {
+    const { session, driver } = await setupSession({
+      state: 'finished',
+      finishedAt: at(0),
+      endReason: 'vehicle_full',
+      energyCost: 0,
+    });
+    await send({ status: 'idle', sessionId: session.id, powerKw: 0 }, 120);
+    expect(Number((await sessionById(session.id)).idle_fee)).toBe(100000);
+    expect(await balanceOf(driver.user.id)).toBe(-100000);
+  });
+
+  it('pin đầy: công suất ≤ 0,1 kW 5 phút -> gửi stop vehicle_full, báo tài xế', async () => {
+    const { portId, session } = await setupSession();
+    const alertSpy = jest.spyOn(notify, 'alert');
+    await send({ sessionId: session.id, powerKw: 0.05 }, 0);
+    await send({ sessionId: session.id, powerKw: 0.05 }, 2);
+    await send({ sessionId: session.id, powerKw: 0.05 }, 5);
+    await send({ sessionId: session.id, powerKw: 0.05 }, 6);
+
+    const stops = (await commandsOf(portId)).filter((c) => c.action === 'stop');
+    expect(stops).toHaveLength(1);
+    expect(stops[0].stop_cause).toBe('vehicle_full');
+    expect(publishSpy).toHaveBeenCalledWith(
+      'stations/ST01/cmd',
+      expect.objectContaining({ action: 'stop', sessionId: session.id, portId: 1 }),
+    );
+    expect(alertSpy.mock.calls.filter(([a]) => a.type === 'vehicle_full')).toHaveLength(1);
+  });
+
+  it('đạt giới hạn mà mạch chưa ngắt -> gửi stop energy_limit', async () => {
+    const { portId, session } = await setupSession({ maxEnergyKwh: 2 });
+    await send({ sessionId: session.id, energyKwh: 2 }, 10);
+    const stops = (await commandsOf(portId)).filter((c) => c.action === 'stop');
+    expect(stops.map((c) => c.stop_cause)).toEqual(['energy_limit']);
+    expect((await sessionById(session.id)).stop_requested_at).not.toBeNull();
+  });
+
+  it('phiên đã chốt mà mạch báo thêm kWh -> ghi hao hụt, gửi stop, không trừ thêm', async () => {
+    const { portId, session, driver } = await setupSession({ energyKwh: 2 });
+    await send({ status: 'idle', sessionId: session.id, powerKw: 0, energyKwh: 2 }, 10);
+    expect((await sessionById(session.id)).state).toBe('closed');
+    const before = await walletRows(driver.user.id);
+
+    await send({ sessionId: session.id, energyKwh: 2.5 }, 11);
+    await send({ sessionId: session.id, energyKwh: 2.5 }, 11.1);
+    const row = await sessionById(session.id);
+    expect(Number(row.unbilled_energy_kwh)).toBe(0.5);
+    expect(Number(row.energy_kwh)).toBe(2);
+    const pending = (await commandsOf(portId)).filter((c) => c.action === 'stop' && c.status === 'pending');
+    expect(pending).toHaveLength(1);
+    expect(pending[0].stop_cause).toBe('reconcile');
+    expect(await walletRows(driver.user.id)).toEqual(before);
+  });
+
+  it('sessionId lạ đang charging -> stop reconcile + alert unexpected_charging', async () => {
+    const { portId } = await createStationWithPort({ online: false });
+    const alertSpy = jest.spyOn(notify, 'alert');
+    await send({ status: 'charging', sessionId: 999 }, 0);
+    const [cmd] = await commandsOf(portId);
+    expect(cmd).toMatchObject({ action: 'stop', stop_cause: 'reconcile', session_id: null });
+    expect(cmd.payload.sessionId).toBe(999);
+    expect(alertSpy.mock.calls.filter(([a]) => a.type === 'unexpected_charging')).toHaveLength(1);
+  });
+});
+
+describe('Ack và lệnh hết hạn', () => {
+  const ack = (commandId, result, reason = null, portNumber = 1) =>
+    deviceCommands.handleAck('stations/ST01/ack', { commandId, portId: portNumber, result, reason }, { now: at(0.05) });
+
+  it('ack accepted / rejected start', async () => {
+    const { portId, portIds, session } = await setupSession({ state: 'starting', portsCount: 2 });
+    const first = await createCmd(portId, session.id, 'start');
+    expect(await ack(first.id, 'accepted')).toEqual({ commandId: first.id, result: 'accepted' });
+    expect((await commandsOf(portId))[0].status).toBe('accepted');
+
+    const other = await registerUser({ email: 'b@example.com' });
+    const second = await insertSession({ portId: portIds[1], userId: other.user.id, state: 'starting', startedAt: at(0) });
+    const cmd = await createCmd(portIds[1], second.id, 'start');
+    await ack(cmd.id, 'rejected', 'fault', 2);
+    expect(await sessionById(second.id)).toMatchObject({ state: 'cancelled', end_reason: 'start_rejected' });
+    const { rows } = await pool.query('SELECT status, reject_reason FROM device_commands WHERE id = $1', [cmd.id]);
+    expect(rows[0]).toEqual({ status: 'rejected', reject_reason: 'fault' });
+  });
+
+  it('ack trễ hoặc lặp bị bỏ qua', async () => {
+    const { portId, session } = await setupSession({ state: 'starting' });
+    const cmd = await createCmd(portId, session.id, 'start');
+    await deviceCommands.expireCommands({ now: afterSeconds(at(0), 11) });
+    expect(await ack(cmd.id, 'accepted')).toEqual({ ignored: 'already_handled' });
+    expect((await commandsOf(portId))[0].status).toBe('expired');
+  });
+
+  it('start không ack, không status trong 10 giây -> cancelled no_response', async () => {
+    const { portId, session, driver } = await setupSession({ state: 'starting' });
+    await createCmd(portId, session.id, 'start');
+    expect(await deviceCommands.expireCommands({ now: afterSeconds(at(0), 9) })).toEqual({ expired: 0 });
+    expect(await deviceCommands.expireCommands({ now: afterSeconds(at(0), 11) })).toEqual({ expired: 1 });
+    expect(await sessionById(session.id)).toMatchObject({ state: 'cancelled', end_reason: 'no_response' });
+    expect(await walletRows(driver.user.id)).toHaveLength(0);
+  });
+
+  it('stop hết hạn mà mạch còn gửi bản tin -> gửi lại stop, chưa chốt', async () => {
+    const { portId, session } = await setupSession();
+    const old = await createCmd(portId, session.id, 'stop', { stopCause: 'user', now: at(1) });
+    await send({ sessionId: session.id, energyKwh: 0.1 }, 1 + 5 / 60);
+    await deviceCommands.expireCommands({ now: afterSeconds(at(1), 11) });
+
+    const cmds = await commandsOf(portId);
+    expect(cmds.find((c) => c.id === old.id).status).toBe('expired');
+    const fresh = cmds.filter((c) => c.status === 'pending');
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({ action: 'stop', stop_cause: 'user' });
+    expect((await sessionById(session.id)).state).toBe('charging');
+    expect(publishSpy).toHaveBeenCalledWith('stations/ST01/cmd', expect.objectContaining({ commandId: fresh[0].id }));
+  });
+
+  it('stop hết hạn mà mạch im -> chốt theo số đo cuối, closed', async () => {
+    const { portId, session } = await setupSession({ energyKwh: 1.5 });
+    await createCmd(portId, session.id, 'stop', { stopCause: 'user', now: at(1) });
+    await deviceCommands.expireCommands({ now: afterSeconds(at(1), 11) });
+    const row = await sessionById(session.id);
+    expect(row).toMatchObject({ state: 'closed', end_reason: 'user_stop' });
+    expect(Number(row.energy_cost)).toBe(6300);
+  });
+});
+
+describe('POST /sessions/:id/force-close — admin đóng phiên khi mạch mất kết nối', () => {
   const forceClose = (token, id, body) =>
     request(app).post(`/sessions/${id}/force-close`).set('Authorization', `Bearer ${token}`).send(body);
 
-  // Phiên có chủ, số đo cuối 2 kWh, thiết bị im lặng từ 30 phút trước
+  // Phiên đang sạc, số đo cuối 2 kWh, mạch im lặng từ 30 phút trước (giờ thật vì route dùng giờ server)
   const setupLost = async () => {
-    const ctx = await setupCheckedIn({ checkedInAt: new Date(Date.now() - 40 * MIN) });
-    const lastSeen = Date.now() - 30 * MIN;
-    const call = (overrides, ms) =>
-      engine.handleMessage(
-        'stations/ST01/status',
-        { stationId: 'ST01', portId: 1, status: 'charging', powerKw: 7, ...overrides },
-        { now: new Date(ms) },
-      );
-    await call({ energyKwh: 0 }, lastSeen - 20 * MIN);
-    await call({ energyKwh: 2 }, lastSeen);
-    const [session] = await sessionsOf(ctx.portId);
-    return { ...ctx, session };
+    const ctx = await setupSession({ energyKwh: 2, startedAt: new Date(Date.now() - 50 * MIN), balance: 50000 });
+    await pool.query("UPDATE ports SET last_seen_at = now() - interval '30 minutes' WHERE id = $1", [ctx.portId]);
+    const admin = await createAdmin();
+    return { ...ctx, admin };
   };
 
-  it('cổng còn online và phiên không cần kiểm tra -> 409, không cho đóng tay', async () => {
-    const { owner, portId } = await setupCheckedIn();
-    await send({ energyKwh: 0 }, 1);
+  it('force-close: cổng online và phiên không cần kiểm tra -> 409', async () => {
+    const { portId, session } = await setupSession();
     await pool.query('UPDATE ports SET last_seen_at = now() WHERE id = $1', [portId]);
-    const [session] = await sessionsOf(portId);
-    const res = await forceClose(owner.accessToken, session.id, { energyKwh: 1, note: 'x' });
+    const admin = await createAdmin();
+    const res = await forceClose(admin.accessToken, session.id, { energyKwh: 1, note: 'x' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('SESSION_ACTION_NOT_ALLOWED');
   });
 
-  it('nhập nhỏ hơn số đo cuối hoặc vượt 22 kW x thời gian mất tín hiệu -> 409 kèm khoảng hợp lệ', async () => {
-    const { owner, session } = await setupLost();
-    const tooLow = await forceClose(owner.accessToken, session.id, { energyKwh: 1, note: 'Đọc công tơ' });
+  it('force-close: ngoài khoảng -> 409 kèm minEnergyKwh/maxEnergyKwh', async () => {
+    const { admin, session } = await setupLost();
+    const tooLow = await forceClose(admin.accessToken, session.id, { energyKwh: 1, note: 'Đọc công tơ' });
     expect(tooLow.status).toBe(409);
+    expect(Object.keys(tooLow.body.error.details).sort()).toEqual(['maxEnergyKwh', 'minEnergyKwh']);
     expect(tooLow.body.error.details.minEnergyKwh).toBe(2);
-    const tooHigh = await forceClose(owner.accessToken, session.id, { energyKwh: 999, note: 'Đọc công tơ' });
+    expect(tooLow.body.error.details.maxEnergyKwh).toBeCloseTo(13.05, 1); // 2 + 22 x 0.5h + 0.05
+
+    const tooHigh = await forceClose(admin.accessToken, session.id, { energyKwh: 999, note: 'Đọc công tơ' });
     expect(tooHigh.status).toBe(409);
-    expect(tooHigh.body.error.details.maxEnergyKwh).toBeLessThan(15); // 2 + 22 x 0.5h
   });
 
-  it('số hợp lệ -> đóng manual_close, tính tiền, ghi audit; quản lý trạm khác -> 403', async () => {
-    const { owner, session } = await setupLost();
-    const otherStation = await createStationWithPort({ code: 'ST02' });
-    const forbidden = await forceClose(otherStation.owner.accessToken, session.id, { energyKwh: 5, note: 'x' });
+  it('force-close hợp lệ -> manual_close, trừ ví, audit; đối tác -> 403', async () => {
+    const { admin, owner, session, driver } = await setupLost();
+    const forbidden = await forceClose(owner.accessToken, session.id, { energyKwh: 5, note: 'x' });
     expect(forbidden.status).toBe(403);
 
-    const res = await forceClose(owner.accessToken, session.id, { energyKwh: 5, note: 'Đọc công tơ tại trạm' });
+    const res = await forceClose(admin.accessToken, session.id, { energyKwh: 5, note: 'Đọc công tơ tại trạm' });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ endReason: 'manual_close', energyKwh: 5, cost: 17500, amountDue: 0 });
+    expect(res.body.data).toMatchObject({ endReason: 'manual_close', energyKwh: 5, cost: 21000 });
+    expect(await balanceOf(driver.user.id)).toBe(50000 - 21000);
     const { rows } = await pool.query("SELECT detail FROM audit_logs WHERE action = 'session.force_close'");
     expect(rows[0].detail).toMatchObject({ energyBefore: 2, energyKwh: 5 });
   });
 
-  it('thiết bị đã tự đóng phiên trước -> đóng tay bị từ chối, không chốt tiền 2 lần', async () => {
-    const { owner, session } = await setupLost();
-    await engine.handleMessage(
-      'stations/ST01/status',
-      { stationId: 'ST01', portId: 1, status: 'idle', powerKw: 0, energyKwh: 3 },
-      { now: new Date() },
+  it('force-close sau khi phiên đã chốt -> 409, không trừ 2 lần', async () => {
+    const { admin, session, driver } = await setupLost();
+    expect((await forceClose(admin.accessToken, session.id, { energyKwh: 4, note: 'x' })).status).toBe(200);
+    const again = await forceClose(admin.accessToken, session.id, { energyKwh: 4, note: 'x' });
+    expect(again.status).toBe(409);
+    expect((await walletRows(driver.user.id)).filter((t) => t.type === 'charge')).toHaveLength(1);
+  });
+});
+
+describe('Job phiên mất tín hiệu / starting bị kẹt', () => {
+  const twoHoursAgo = () => Date.now() - 120 * MIN;
+
+  it('mất tín hiệu quá 30 phút -> lost_signal, needsReview', async () => {
+    const { portId, session } = await setupSession({ startedAt: new Date(Date.now() - 60 * MIN) });
+    await pool.query("UPDATE ports SET last_seen_at = now() - interval '31 minutes' WHERE id = $1", [portId]);
+    const result = await runSessionJobs({ now: new Date(), startedAt: twoHoursAgo(), brokerConnectedSince: twoHoursAgo() });
+    expect(result.lostSignal).toEqual([session.id]);
+    expect(await sessionById(session.id)).toMatchObject({ state: 'closed', end_reason: 'lost_signal', needs_review: true });
+  });
+
+  it('mất tín hiệu khi đang chờ rút súng -> tính phí tới bản tin cuối', async () => {
+    const { portId, session } = await setupSession({
+      state: 'finished',
+      startedAt: new Date(Date.now() - 90 * MIN),
+      finishedAt: new Date(Date.now() - 60 * MIN),
+      endReason: 'energy_limit',
+      energyCost: 0,
+    });
+    const { rows } = await pool.query(
+      "UPDATE ports SET last_seen_at = now() - interval '31 minutes' WHERE id = $1 RETURNING last_seen_at",
+      [portId],
     );
-    const res = await forceClose(owner.accessToken, session.id, { energyKwh: 4, note: 'x' });
-    expect(res.status).toBe(409);
+    await runSessionJobs({ now: new Date(), startedAt: twoHoursAgo(), brokerConnectedSince: twoHoursAgo() });
+    const row = await sessionById(session.id);
+    expect(row.state).toBe('closed');
+    expect(new Date(row.ended_at).getTime()).toBe(new Date(rows[0].last_seen_at).getTime());
+    expect(row.idle_minutes).toBe(14);
+  });
+
+  it('không tự chốt khi backend mới khởi động dưới 30 phút', async () => {
+    const { portId, session } = await setupSession({ startedAt: new Date(Date.now() - 60 * MIN) });
+    await pool.query("UPDATE ports SET last_seen_at = now() - interval '31 minutes' WHERE id = $1", [portId]);
+    const result = await runSessionJobs({
+      now: new Date(),
+      startedAt: Date.now() - 10 * MIN,
+      brokerConnectedSince: twoHoursAgo(),
+    });
+    expect(result.lostSignal).toEqual([]);
+    expect((await sessionById(session.id)).state).toBe('charging');
+  });
+
+  it('phiên starting kẹt quá 150 giây (lệnh đã accepted) -> no_response', async () => {
+    const { portId, session } = await setupSession({ state: 'starting', startedAt: new Date(Date.now() - 200 * 1000) });
+    const cmd = await createCmd(portId, session.id, 'start', { now: new Date(Date.now() - 200 * 1000) });
+    await pool.query("UPDATE device_commands SET status = 'accepted' WHERE id = $1", [cmd.id]);
+    const result = await runSessionJobs({ now: new Date(), startedAt: twoHoursAgo(), brokerConnectedSince: twoHoursAgo() });
+    expect(result.staleStarting).toEqual([session.id]);
+    expect(await sessionById(session.id)).toMatchObject({ state: 'cancelled', end_reason: 'no_response' });
+  });
+});
+
+describe('Ngưỡng dao động công suất theo cổng', () => {
+  it('ngưỡng dao động theo công suất cổng 60 kW (9 kW)', async () => {
+    const { portId } = await createStationWithPort({ online: false, powers: [60] });
+    await send({ powerKw: 30 }, 0);
+    await send({ powerKw: 36 }, 0.1);
+    await send({ powerKw: 30 }, 0.2);
+    await send({ powerKw: 36 }, 0.3);
+    await send({ powerKw: 30 }, 0.4);
+    const { rows } = await pool.query("SELECT * FROM incidents WHERE port_id = $1 AND type = 'power_unstable'", [portId]);
+    expect(rows).toHaveLength(0);
   });
 });
 
@@ -356,8 +614,10 @@ describe('Watchdog cổng mất kết nối', () => {
   const longAgo = Date.now() - 60 * MIN;
 
   it('cổng im > 60s -> offline, mở sự cố, phiên đang mở gắn needsReview; thiết bị gửi lại -> phục hồi', async () => {
-    const { portId } = await setupCheckedIn();
-    await send({ energyKwh: 0.2 }, 1);
+    const { portId } = await createStationWithPort();
+    const driver = await registerUser();
+    const opened = await insertSession({ portId, userId: driver.user.id, state: 'charging' });
+    await send({ energyKwh: 0.2, sessionId: opened.id }, 1);
     const now = new Date(at(1).getTime() + 2 * MIN);
     expect(await runWatchdog({ now, startedAt: longAgo, brokerConnectedSince: longAgo })).toEqual([portId]);
 
@@ -367,7 +627,7 @@ describe('Watchdog cổng mất kết nối', () => {
     // chạy lại không mở thêm sự cố
     expect(await runWatchdog({ now, startedAt: longAgo, brokerConnectedSince: longAgo })).toEqual([]);
 
-    await send({ energyKwh: 0.4 }, 4);
+    await send({ energyKwh: 0.4, sessionId: opened.id }, 4);
     const { rows } = await pool.query("SELECT * FROM incidents WHERE port_id = $1 AND type = 'offline'", [portId]);
     expect(rows).toHaveLength(1);
     expect(rows[0].recovered_at).not.toBeNull();
