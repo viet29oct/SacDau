@@ -43,7 +43,7 @@ export default function Footer() {
           <div className="lx-foot__col">
             <h3>Giờ phục vụ</h3>
             <ul>
-              <li>Mọi trạm: 6:00 – 22:00</li>
+              <li>Mọi trạm: 24/24</li>
               <li>Thanh toán qua VNPay</li>
             </ul>
           </div>

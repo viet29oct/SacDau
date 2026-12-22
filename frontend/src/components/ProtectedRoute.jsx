@@ -14,7 +14,7 @@ export default function ProtectedRoute({ allowedRoles }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to="/login" state={{ from: location, roles: allowedRoles }} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {

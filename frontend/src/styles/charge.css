@@ -5,3 +5,9 @@
 .ch-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width 0.4s ease; }
 
 .ch-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* .dv-history có grid-area "hist" dành cho lưới .dv-grid của trang chủ; đặt thẳng trong .dv thì
+   trình duyệt tạo cột ngầm, đẩy trang thành 2 cột */
+.dv > .dv-history { grid-area: auto; }
+/* Dòng công suất/giá có đơn vị (kW, đ/kWh): không viết hoa như eyebrow thường */
+.dv-eyebrow.ch-eyebrow--units { text-transform: none; }

@@ -1078,3 +1078,6 @@
 
 /* Theo Phi (11/12): chấm còn nợ chỉ toả sóng 3 lần */
 .hs-tl__dot.hs-dot--debt:not(.is-selected) { animation-iteration-count: 1, 3; }
+
+/* Mã cổng (ST01-1) không ngắt dòng ở dấu gạch khi cột hẹp */
+.hs-nowrap { white-space: nowrap; }

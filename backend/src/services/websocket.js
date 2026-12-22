@@ -67,4 +67,16 @@ const sendToUsers = (userIds, event, payload, { includeAdmins = false } = {}) =>
   }
 };
 
-module.exports = { attachWebSocketServer, broadcast, sendToUsers };
+// Admin khoá tài khoản: socket đã xác thực trước đó không tự hết hạn, phải đóng tay.
+// Dùng 4401 như token hỏng; trình duyệt refresh sẽ bị 401 vì tài khoản đã khoá.
+const disconnectUser = (userId) => {
+  if (!wss) return;
+  for (const client of wss.clients) {
+    if (client.user?.id === userId) {
+      client.user = null;
+      client.close(4401, 'unauthorized');
+    }
+  }
+};
+
+module.exports = { attachWebSocketServer, broadcast, sendToUsers, disconnectUser };

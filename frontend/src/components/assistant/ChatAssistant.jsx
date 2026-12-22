@@ -15,32 +15,24 @@ import {
   relatedFor,
 } from './assistantBrain';
 
-// Lịch sử chat giữ trong phiên trình duyệt để chuyển trang Trạm sạc <-> Đặt chỗ không mất.
-// Lịch sử có mã check-in nên gắn với userId, và logout() xoá key này
+// Lịch sử chat giữ trong phiên trình duyệt để chuyển trang không mất.
+// Lịch sử gắn với userId, và logout() xoá key này
 const MAX_MESSAGES = 40;
 const STATIONS_SHOWN = 5;
 
 const GREETING = {
   from: 'bot',
-  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm sạc, đặt chỗ, cọc, check-in và giá sạc trên trang này.',
+  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, nạp ví và giá sạc trên trang này.',
   chips: STARTERS,
 };
 
-const BOOKING_LABEL = {
-  pending: 'chờ trả cọc',
-  confirmed: 'đã cọc',
-  checked_in: 'đã check-in',
-};
-
-// Mascot pin đổi tư thế theo tình huống: chào, đang tra cứu, tìm được, lỗi/từ chối, ngoài giờ phục vụ
+// Mascot pin đổi tư thế theo tình huống: chào, đang tra cứu, tìm được, lỗi/từ chối, ban đêm
 const MOODS = ['hello', 'thinking', 'found', 'oops', 'sleepy'];
 const mascotSrc = (mood) => `/images/mascot/${mood}.webp`;
-const FOUND_INTENTS = new Set(['freePorts', 'myBookings']);
+const FOUND_INTENTS = new Set(['freePorts']);
 // Trả lời luôn chờ ít nhất chừng này để người dùng kịp thấy mascot "đang nghĩ" rồi mới đổi tư thế
 const MIN_THINK_MS = 1100;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-const fmt = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
 function isFree(p) {
   return p.serviceStatus !== 'maintenance' && p.online && p.status === 'idle';
@@ -79,34 +71,14 @@ async function answerFreePorts(text) {
     .filter((s) => s.free > 0)
     .sort((a, b) => b.free - a.free);
   if (withFree.length === 0) {
-    return 'Hiện chưa trạm nào có cổng trống. Bạn vẫn đặt chỗ trước cho khung giờ sau được ở trang "Trạm sạc".';
+    return 'Hiện chưa trạm nào có cổng trống. Bạn thử hỏi lại sau ít phút, hoặc xem bản đồ ở trang "Tìm trạm".';
   }
   const lines = withFree.slice(0, STATIONS_SHOWN).map((s) => `• ${s.name}: ${s.free}/${s.total} cổng`);
-  const more = withFree.length > STATIONS_SHOWN ? `\n…và ${withFree.length - STATIONS_SHOWN} trạm khác, xem đủ ở trang "Trạm sạc".` : '';
+  const more = withFree.length > STATIONS_SHOWN ? `\n…và ${withFree.length - STATIONS_SHOWN} trạm khác, xem đủ ở trang "Tìm trạm".` : '';
   return `Đang có ${withFree.length} trạm còn cổng trống:\n${lines.join('\n')}${more}`;
 }
 
-async function answerMyBookings() {
-  const [bookings, stations] = await Promise.all([api.get('/bookings/me'), api.get('/stations')]);
-  const portName = {};
-  for (const s of stations) for (const p of s.ports) portName[p.id] = `${s.name} · Cổng ${p.portNumber}`;
-
-  const now = Date.now();
-  const active = bookings
-    .filter((b) => BOOKING_LABEL[b.status] && new Date(b.endTime).getTime() > now)
-    .sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
-  if (active.length === 0) return 'Bạn chưa có lượt đặt chỗ nào sắp tới. Muốn đặt thì hỏi mình "Cách đặt chỗ" nhé.';
-
-  const lines = active.map((b) => {
-    const where = portName[b.portId] ?? 'trạm đã ngừng hoạt động';
-    const code = b.checkInCode ? `\n  Mã check-in: ${b.checkInCode}` : '';
-    const pay = b.status === 'pending' ? '\n  Chưa trả cọc: bấm "Trả cọc" ở trang Đặt chỗ của tôi.' : '';
-    return `• #${b.id} ${where}, ${fmt(b.startTime)} (${BOOKING_LABEL[b.status]})${code}${pay}`;
-  });
-  return `Lượt đặt chỗ sắp tới của bạn:\n${lines.join('\n')}`;
-}
-
-// Giá, cọc, giờ phục vụ lấy 1 lần mỗi lần tải trang; lỗi thì lần hỏi sau lấy lại
+// Bậc giá, số dư tối thiểu, phí chiếm chỗ lấy 1 lần mỗi lần tải trang; lỗi thì lần hỏi sau lấy lại
 let configPromise = null;
 function loadConfig() {
   configPromise ??= api
@@ -125,7 +97,6 @@ async function answerIntent(intent, text) {
     return intent.answer();
   }
   if (intent.id === 'freePorts') return answerFreePorts(text);
-  if (intent.id === 'myBookings') return answerMyBookings();
   return OUT_OF_SCOPE;
 }
 
@@ -182,7 +153,7 @@ export default function ChatAssistant() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // Trợ lý viết cho tài xế (đặt chỗ, cọc, check-in); quản lý trạm và admin không cần
+  // Trợ lý viết cho tài xế (cách sạc, ví, giá); quản lý trạm và admin không cần
   if (user?.role !== 'driver') return null;
 
   const setOpen = (value) => setState((s) => ({ ...s, open: value }));
@@ -278,7 +249,7 @@ export default function ChatAssistant() {
             <img className="assistant__avatar" src={mascotSrc(mood)} width="64" height="64" alt="" />
             <div className="assistant__who">
               <h2 className="assistant__title">Trợ lý SạcĐâu</h2>
-              <p className="assistant__scope">{offHours ? 'Ngoài giờ 6h–22h, mình vẫn trả lời được' : 'Hỏi về trạm, đặt chỗ, cọc, giá sạc'}</p>
+              <p className="assistant__scope">Hỏi về trạm, cách sạc, ví, giá sạc</p>
             </div>
             <div className="assistant__tools">
               <button type="button" className="assistant__tool" onClick={clear} disabled={thinking}>
@@ -332,7 +303,7 @@ export default function ChatAssistant() {
               className="field__input"
               autoComplete="off"
               maxLength={MAX_LENGTH}
-              placeholder="Hỏi về trạm sạc, đặt chỗ, cọc…"
+              placeholder="Hỏi về cách sạc, nạp ví, giá…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />

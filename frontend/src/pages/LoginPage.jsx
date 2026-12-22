@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { dashboardPathForRole } from '../utils/roleDashboard';
+import { afterAuthPath } from '../utils/roleDashboard';
 import Input from '../components/ui/Input';
 import PasswordInput from '../components/auth/PasswordInput';
 import ChargingBattery from '../components/auth/ChargingBattery';
@@ -47,8 +47,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login(form.email, form.password, captchaToken);
-      const from = location.state?.from;
-      const target = from ? `${from.pathname}${from.search ?? ''}` : dashboardPathForRole(user.role);
+      const target = afterAuthPath(location.state, user.role);
       setDone(true);
       leaveTimer.current = setTimeout(() => navigate(target, { replace: true }), 1600);
     } catch (err) {
@@ -79,7 +78,7 @@ export default function LoginPage() {
 
       <main id="main" className="ops-auth__card keep-motion">
         <h1 className="ops-auth__title">Đăng nhập SạcĐâu</h1>
-        <p className="ops-auth__sub">Theo dõi cổng trống, đặt chỗ và phiên sạc.</p>
+        <p className="ops-auth__sub">Theo dõi cổng trống, ví và phiên sạc.</p>
 
         <form onSubmit={handleSubmit} className="ops-auth__form">
           <Input
@@ -118,7 +117,7 @@ export default function LoginPage() {
           </p>
           <p className="ops-auth__alt">
             Chưa có tài khoản?{' '}
-            <Link to="/register" className="link">
+            <Link to="/register" state={location.state} className="link">
               Đăng ký
             </Link>
           </p>

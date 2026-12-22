@@ -1,5 +1,6 @@
 const http = require('http');
 const WebSocket = require('ws');
+const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
 const { attachWebSocketServer } = require('../src/services/websocket');
@@ -148,6 +149,23 @@ it('token sai -> server đóng kết nối (4401)', async () => {
   const closed = new Promise((resolve) => socket.once('close', (code) => resolve(code)));
   socket.send(JSON.stringify({ type: 'auth', token: 'token-rac' }));
   expect(await closed).toBe(4401);
+});
+
+it('admin khoá tài khoản -> socket đã xác thực của người đó bị đóng 4401, người khác không bị', async () => {
+  const driver = await registerUser();
+  const other = await registerUser({ email: 'b@example.com' });
+  const admin = await createAdmin();
+  const driverWs = await connect(driver.accessToken);
+  const otherWs = await connect(other.accessToken);
+  const closed = new Promise((resolve) => driverWs.socket.once('close', (code) => resolve(code)));
+
+  const res = await request(app)
+    .patch(`/users/${driver.user.id}/status`)
+    .set('Authorization', `Bearer ${admin.accessToken}`)
+    .send({ isActive: false });
+  expect(res.status).toBe(200);
+  expect(await closed).toBe(4401);
+  expect(otherWs.socket.readyState).toBe(WebSocket.OPEN);
 });
 
 describe('trình duyệt xác thực bằng cookie lúc handshake', () => {

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import Input from '../components/ui/Input';
 import { TX_TYPE_LABEL, getCheckoutUrl, getWallet, topupWallet } from '../api/charging';
 import { useSocketEvent } from '../api/socket';
+import { rememberPayment } from '../utils/lastPayment';
 import '../styles/driver.css';
 import '../styles/charge.css';
 
@@ -68,7 +69,9 @@ export default function WalletPage() {
     setPendingPaymentId(null);
     setBusy(true);
     try {
-      const { paymentUrl } = await topupWallet(Number(amount));
+      const { paymentId, paymentUrl } = await topupWallet(Number(amount));
+      // Trang kết quả hỏi trạng thái thật qua /payments/:id, VNPay chỉ trả về txnRef
+      rememberPayment({ paymentId, purpose: 'wallet_topup' });
       sessionStorage.setItem('sd_topup_started', String(Date.now()));
       if (from.startsWith('/sac/')) sessionStorage.setItem('sd_topup_return', from);
       window.location.href = paymentUrl;
@@ -87,6 +90,7 @@ export default function WalletPage() {
     setBusy(true);
     try {
       const { paymentUrl } = await getCheckoutUrl(pendingPaymentId);
+      rememberPayment({ paymentId: pendingPaymentId, purpose: 'wallet_topup' });
       sessionStorage.setItem('sd_topup_started', String(Date.now()));
       if (from.startsWith('/sac/')) sessionStorage.setItem('sd_topup_return', from);
       window.location.href = paymentUrl;

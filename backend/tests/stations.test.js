@@ -44,6 +44,25 @@ describe('POST /stations (chỉ admin, mô hình mới)', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('STATION_CODE_ALREADY_EXISTS');
   });
+
+  it('mã trạm chỉ nhận chữ in hoa, số, gạch dưới (mã nằm trong QR cổng và là username MQTT)', async () => {
+    const admin = await createAdmin();
+    for (const code of ['QA-02', 'QA 04', 'QA/05', 'QA+06', 'qa03']) {
+      const res = await createStation(admin.accessToken, { code });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    const res = await createStation(admin.accessToken, { code: 'ST02' });
+    expect(res.status).toBe(201);
+  });
+
+  it('body JSON quá lớn -> 413, không phải 500', async () => {
+    const admin = await createAdmin();
+    const res = await createStation(admin.accessToken, { name: 'x'.repeat(200 * 1024) });
+    expect(res.status).toBe(413);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });
 
 describe('GET /stations (public)', () => {

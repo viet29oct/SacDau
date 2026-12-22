@@ -29,6 +29,19 @@ const STOP_CAUSE_END_REASON = {
 
 const endReasonForStopCause = (cause) => STOP_CAUSE_END_REASON[cause] ?? 'staff_stop';
 
+// Nguyên nhân của lệnh stop gần nhất do người/server chủ động gửi; reconcile chỉ là gửi lại để
+// đối chiếu nên bỏ qua. Không có lệnh nào thì trả null.
+const latestStopCause = async (client, sessionId) => {
+  const { rows } = await client.query(
+    `SELECT stop_cause FROM device_commands
+     WHERE session_id = $1 AND action = 'stop' AND stop_cause <> 'reconcile'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [sessionId],
+  );
+  return rows[0]?.stop_cause ?? null;
+};
+
 const createCommand = async (
   client,
   { port, sessionId, action, stopCause = null, requestedBy = null, extra = {} },
@@ -122,7 +135,9 @@ const handleAck = async (topic, rawPayload, { now = new Date() } = {}) => {
         const endReason = endReasonForStopCause(command.stop_cause);
         collect(changes, session, await closeAtLastReading(client, session, { now, endReason }));
       } else if (session.state === 'starting') {
-        collect(changes, session, await cancelSession(client, session, { now, endReason: 'no_response' }));
+        // Đã bấm Dừng trước khi cắm súng: lý do theo người bấm, như khi lệnh stop hết hạn
+        const endReason = endReasonForStopCause(command.stop_cause);
+        collect(changes, session, await cancelSession(client, session, { now, endReason }));
       }
     }
     return { commandId: command.id, result: ack.result };
@@ -179,7 +194,9 @@ const expireOne = (commandId, now, changes, resend) =>
         const endReason = endReasonForStopCause(command.stop_cause);
         collect(changes, session, await closeAtLastReading(client, session, { now, endReason }));
       } else if (session.state === 'starting') {
-        collect(changes, session, await cancelSession(client, session, { now, endReason: 'no_response' }));
+        // Bấm Dừng trước khi cắm súng mà mạch không thực hiện: vẫn là người dừng, không phải trụ im (mục 5)
+        const endReason = endReasonForStopCause(command.stop_cause);
+        collect(changes, session, await cancelSession(client, session, { now, endReason }));
       }
     }
     return true;
@@ -208,4 +225,4 @@ const expireCommands = async ({ now = new Date() } = {}) => {
   return { expired };
 };
 
-module.exports = { createCommand, dispatch, handleAck, expireCommands, endReasonForStopCause };
+module.exports = { createCommand, dispatch, handleAck, expireCommands, endReasonForStopCause, latestStopCause };
