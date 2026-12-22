@@ -234,6 +234,16 @@ describe('Bắt đầu phiên theo lệnh start', () => {
     expect(await walletRows(driver.user.id)).toHaveLength(0);
   });
 
+  it('bấm Dừng trước khi cắm súng -> huỷ user_stop, không trừ tiền', async () => {
+    const { session, driver, portId } = await setupSession({ state: 'starting', balance: 30000 });
+    await createCmd(portId, session.id, 'stop', { stopCause: 'user' });
+    await send({ status: 'idle', sessionId: session.id, stopReason: 'remote_stop', powerKw: 0, energyKwh: 0 }, 0.5);
+    const row = await sessionById(session.id);
+    expect(row).toMatchObject({ state: 'cancelled', end_reason: 'user_stop' });
+    expect(Number(row.cost)).toBe(0);
+    expect(await walletRows(driver.user.id)).toHaveLength(1); // chỉ dòng nạp ban đầu
+  });
+
   it('charging thiếu sessionId không mở phiên', async () => {
     const { portId } = await createStationWithPort({ online: false });
     const result = await send({ status: 'charging' }, 0);

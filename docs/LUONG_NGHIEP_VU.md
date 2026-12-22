@@ -110,6 +110,7 @@ Phiên không bắt đầu được (không trừ tiền):
 | 10 giây không có trả lời từ mạch | `no_response` | Trụ không phản hồi, hãy thử lại hoặc đổi trụ khác |
 | Mạch từ chối lệnh (đang lỗi, quá nóng…) | `start_rejected` | Trụ đang gặp sự cố, hãy đổi trụ khác |
 | Mạch nhận lệnh nhưng 120 giây không cắm súng | `plug_timeout` | Bạn chưa cắm súng trong 2 phút nên phiên đã huỷ |
+| Bấm Dừng trước khi cắm súng (mạch chưa cấp điện) | `user_stop` / `staff_stop` | Bạn đã dừng sạc / Trạm đã dừng phiên sạc |
 
 Phiên đã huỷ mà sau đó mạch vẫn báo `charging` → server gửi `stop`.
 
@@ -197,7 +198,7 @@ Cổng (mạch):  idle ─cắm─► plugged ─start─► charging ─ngắt 
               bất kỳ ─lỗi / ≥ 80°C─► fault ─hết lỗi─► idle hoặc plugged
 
 Phiên:        starting ─charging─► charging ─dừng─► finished ─rút súng─► closed
-              starting ─không trả lời / từ chối / không cắm─► cancelled
+              starting ─không trả lời / từ chối / không cắm / Dừng trước khi cắm─► cancelled
               charging ─rút súng / mất tín hiệu 30 phút / trụ mất mạng mà bấm Dừng─► closed
 
 Nạp tiền:     pending ─IPN─► success (cộng ví)

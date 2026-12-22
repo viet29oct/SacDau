@@ -284,7 +284,12 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
         // Chưa cắm / đã cắm chờ điện: bằng chứng lệnh start đã ghi ở bước trước
       } else if ((status === 'idle' || status === 'plugged') && stopReason === 'remote_stop') {
         const mapped = await mapStopReason(client, session, stopReason, status);
-        await finish(session, { finalEnergy: payload.energyKwh ?? 0, ...mapped });
+        if ((payload.energyKwh ?? 0) > 0) {
+          await finish(session, { finalEnergy: payload.energyKwh, ...mapped });
+        } else {
+          // Dừng trước khi cắm súng: chưa có điện nào, coi như phiên không bắt đầu được
+          applyClose(events, session, await cancelSession(client, session, { now, endReason: mapped.endReason }));
+        }
       } else if (status === 'fault') {
         applyClose(events, session, await cancelSession(client, session, { now, endReason: 'start_rejected' }));
       } else if (status === 'finished') {
