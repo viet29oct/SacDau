@@ -33,6 +33,11 @@ const safe = (fn) => (...args) =>
     .then(() => fn(...args))
     .catch((err) => logger.error({ err }, 'notify: gửi sự kiện thất bại'));
 
+// port:hold — kênh công khai nên không kèm người giữ. reservedUntil null là cổng hết giữ
+const portHoldChanged = safe(({ stationCode, portId, reservedUntil }) => {
+  broadcast('port:hold', { stationId: stationCode, portId, reservedUntil });
+});
+
 // session:update — chỉ tài xế của phiên, quản lý trạm, admin
 const sessionUpdated = safe(async (input) => {
   let session = input;
@@ -57,4 +62,4 @@ const walletUpdated = safe(async ({ userId, balance, transaction }) => {
   sendToUsers([userId], 'wallet:update', { balance, transaction });
 });
 
-module.exports = { portUpdated, sessionUpdated, alert, walletUpdated };
+module.exports = { portUpdated, portHoldChanged, sessionUpdated, alert, walletUpdated };

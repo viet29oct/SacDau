@@ -214,14 +214,14 @@ describe('DELETE /stations/:id (chỉ admin, ngừng hoạt động - soft)', ()
     expect(managed.body.data[0].isActive).toBe(false);
   });
 
-  it('còn booking sắp tới -> 409 STATION_IN_USE (trước đây xoá cứng sẽ lỗi khoá ngoại 500)', async () => {
+  it('còn lượt giữ trụ -> 409 STATION_IN_USE (trước đây xoá cứng sẽ lỗi khoá ngoại 500)', async () => {
     const admin = await createAdmin();
     const created = await createStation(admin.accessToken);
     const driver = await registerUser();
     const portId = created.body.data.ports[0].id;
     await pool.query(
       `INSERT INTO bookings (user_id, port_id, start_time, end_time, status)
-       VALUES ($1, $2, now() + interval '1 day', now() + interval '1 day 1 hour', 'confirmed')`,
+       VALUES ($1, $2, now(), now() + interval '30 minutes', 'confirmed')`,
       [driver.user.id, portId],
     );
     const res = await request(app)
@@ -233,7 +233,7 @@ describe('DELETE /stations/:id (chỉ admin, ngừng hoạt động - soft)', ()
 });
 
 describe('PATCH /ports/:id/service (bảo trì cổng)', () => {
-  it('owner được phân công bật bảo trì -> trả booking bị ảnh hưởng; owner khác -> 403', async () => {
+  it('owner được phân công bật bảo trì; owner khác -> 403', async () => {
     const admin = await createAdmin();
     const created = await createStation(admin.accessToken);
     const owner = await registerUser({ email: 'o@example.com', role: 'owner' });
@@ -246,7 +246,7 @@ describe('PATCH /ports/:id/service (bảo trì cổng)', () => {
     const portId = created.body.data.ports[0].id;
     await pool.query(
       `INSERT INTO bookings (user_id, port_id, start_time, end_time, status)
-       VALUES ($1, $2, now() + interval '1 day', now() + interval '1 day 1 hour', 'confirmed')`,
+       VALUES ($1, $2, now(), now() + interval '30 minutes', 'confirmed')`,
       [driver.user.id, portId],
     );
 
@@ -262,7 +262,5 @@ describe('PATCH /ports/:id/service (bảo trì cổng)', () => {
       .send({ serviceStatus: 'maintenance', reason: 'Hỏng cáp' });
     expect(res.status).toBe(200);
     expect(res.body.data.port).toMatchObject({ id: portId, serviceStatus: 'maintenance', online: false });
-    expect(res.body.data.affectedBookings).toHaveLength(1);
-    expect(res.body.data.affectedBookings[0].checkInCode).toBeNull();
   });
 });

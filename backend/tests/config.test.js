@@ -24,6 +24,7 @@ describe('GET /config', () => {
       idleGraceMinutes: 15,
       idleFeePerMin: 1000,
       idleFeeCap: 100000,
+      holdMinutes: 30,
     });
   });
 });

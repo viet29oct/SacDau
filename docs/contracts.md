@@ -4,9 +4,9 @@
 
 Khớp với schema DB thật ở `backend/migrations/` (bảng `users`, `stations`, `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`). Lý do đằng sau từng luật: `docs/LUONG_NGHIEP_VU.md`.
 
-> **Bản 20/12/2026 (mạch 2 chiều, ví, QR)** thay luồng cọc + check-in. Code làm trên nhánh `feature/sac-2-chieu` theo 2 mốc: mốc A là bản demo lại, mốc B làm sau. Chỗ nào thuộc mốc B có ghi rõ. Bảng thêm: `device_commands`, `wallet_transactions`, `price_tiers`.
+> **Bản 20/12/2026 (mạch 2 chiều, ví, QR)** thay luồng cọc + check-in. Bảng thêm: `device_commands`, `wallet_transactions`, `price_tiers`.
 >
-> Số dư ví nằm ở `users.wallet_balance` (số nguyên VNĐ). Sổ `wallet_transactions` chỉ thêm, không sửa/xoá, mỗi dòng có `balance_after`. Đổi số dư phải khoá dòng user (`SELECT … FOR UPDATE`). Mọi transaction khoá theo thứ tự cổng → phiên → user.
+> Số dư ví nằm ở `users.wallet_balance` (số nguyên VNĐ). Sổ `wallet_transactions` chỉ thêm, không sửa/xoá, mỗi dòng có `balance_after`. Đổi số dư phải khoá dòng user (`SELECT … FOR UPDATE`). Mọi transaction khoá theo thứ tự cổng → lượt giữ → phiên → user.
 
 ---
 
@@ -85,8 +85,8 @@ Mạch kết nối với clean session và subscribe lại `cmd` sau **mỗi** l
 |---|---|---|
 | `start` | `sessionId`, `maxEnergyKwh`, `maxPowerKw` | Đã cắm súng → đóng relay ngay. Chưa cắm → chờ 120 giây, cắm vào thì đóng; quá giờ thì bỏ, báo `stopReason: "plug_timeout"` |
 | `stop` | `sessionId` | Ngắt relay nếu đang chạy đúng phiên đó |
-| `reserve` (mốc B) | — | Bật LED xanh dương |
-| `release` (mốc B) | — | Tắt LED xanh dương |
+| `reserve` | — | Bật LED xanh dương |
+| `release` | — | Tắt LED xanh dương |
 
 - `commandId` là UUID. Nhận lại `commandId` vừa xử lý → không chạy lại, chỉ gửi lại ack.
 - `maxPowerKw`: trên Wokwi biến trở quét từ 0 tới giá trị này.
@@ -145,6 +145,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | Event | Payload | Khi nào phát |
 |---|---|---|
 | `port:update` | `{ stationId, portId, status, powerKw, online, recordedAt }` | Mỗi khi backend nhận bản tin MQTT của cổng, hoặc watchdog đánh cổng offline. `stationId` là mã trạm, `portId` là `ports.id` |
+| `port:hold` | `{ stationId, portId, reservedUntil }` | Khi cổng có người giữ, hoặc hết giữ (`reservedUntil: null`). Không kèm người giữ |
 
 **Kênh có xác thực:** trình duyệt mở `/ws` sẽ tự gửi cookie `sd_access`; backend xác thực ngay lúc handshake (chỉ khi `Origin` nằm trong `FRONTEND_URL`). Client không phải trình duyệt gửi `{ "type": "auth", "token": "<accessToken>" }` sau khi kết nối. Thành công thì server trả `{ "event": "auth:ok", "payload": { "userId", "role" } }`; token sai/hết hạn thì đóng kết nối mã `4401` (trình duyệt gọi `/auth/refresh` rồi kết nối lại).
 
@@ -191,11 +192,11 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `STATION_IN_USE` | 409 | Ngừng hoạt động trạm khi còn phiên đang mở hoặc lượt giữ trụ |
 | `OWNER_HAS_STATIONS` | 409 | Khoá tài khoản đối tác đang gắn với trạm |
 | `PORT_UNAVAILABLE` | 409 | Cổng đang bảo trì, `fault`, offline hoặc đang có phiên khác |
-| `PORT_RESERVED` | 409 | Cổng đang được người khác giữ (mốc B) |
+| `PORT_RESERVED` | 409 | Cổng đang được người khác giữ, kèm `error.details = { reservedUntil }` |
 | `INSUFFICIENT_BALANCE` | 409 | Số dư ví dưới 20.000đ khi bắt đầu sạc hoặc giữ trụ |
-| `BOOKING_CONFLICT` | 409 | Hai người giữ cùng một cổng cùng lúc (mốc B) |
-| `BOOKING_LIMIT_REACHED` | 409 | Đang giữ trụ khác, hoặc để hết hạn ≥ 3 lần trong 24h (mốc B) |
-| `BOOKING_CANCEL_NOT_ALLOWED` | 400 | Huỷ lượt giữ trụ đã kết thúc (mốc B) |
+| `BOOKING_CONFLICT` | 409 | Cổng vừa có người khác giữ |
+| `BOOKING_LIMIT_REACHED` | 409 | Đang giữ trụ khác, hoặc để hết hạn ≥ 3 lần trong 24h |
+| `BOOKING_CANCEL_NOT_ALLOWED` | 400 | Huỷ lượt giữ trụ đã kết thúc |
 | `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (đang có phiên khác, phiên đã đóng, số kWh ngoài giới hạn...) |
 | `PAYMENT_IN_PROGRESS` | 409 | Nạp tiền khi đã có giao dịch `pending` chưa hết hạn (lấy lại link cũ qua `/checkout`) |
 | `INVALID_SIGNATURE` | 400 | Chữ ký VNPay không khớp |
@@ -233,6 +234,8 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 
 `location` map từ cột `geom` (PostGIS) qua `ST_X`/`ST_Y`. `ownerId` = đối tác mặt bằng admin gắn, `null` là trạm công ty tự vận hành. Mã trạm lộ ra qua `Port.code` vì nó in trên QR dán ở trụ; biết mã không giả được bản tin, vì broker đòi mật khẩu trạm.
 
+Các route quản lý trạm (`/stations/managed`, tạo/sửa/ngừng/gắn đối tác) trả thêm `partnerSharePerKwh` (đồng/kWh chia cho đối tác). `GET /stations` và `GET /stations/:id` công khai nên không có field này.
+
 ### Port
 
 ```json
@@ -240,7 +243,8 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
   "id": 10, "stationId": 1, "portNumber": 1, "code": "ST01-1",
   "maxPowerKw": 22, "pricePerKwh": 4200,
   "status": "plugged", "serviceStatus": "in_service",
-  "online": true, "lastSeenAt": "2026-12-20T08:00:00Z"
+  "online": true, "lastSeenAt": "2026-12-20T08:00:00Z",
+  "reservedUntil": null
 }
 ```
 
@@ -249,6 +253,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 - `serviceStatus` ∈ `in_service` \| `maintenance` — do đối tác hoặc admin đặt.
 - `pricePerKwh` = giá đang áp dụng theo bậc công suất.
 - `online` = có bản tin trong 60 giây gần nhất (cổng chưa từng gửi → `false`).
+- `reservedUntil` = giờ hết hạn của lượt giữ đang có hiệu lực, `null` khi không ai giữ. Người giữ biết đó là lượt của mình qua `GET /bookings/me`.
 
 ### PriceTier
 
@@ -258,17 +263,18 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 
 Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw` của cổng. Luôn có bậc `minPowerKw = 0`.
 
-### Booking — lượt giữ trụ (mốc B)
+### Booking — lượt giữ trụ
 
 ```json
 {
   "id": 5, "userId": 1, "portId": 10,
+  "stationId": 1, "stationName": "Trạm Cầu Giấy", "portCode": "ST01-1",
   "startTime": "2026-12-20T08:00:00Z", "endTime": "2026-12-20T08:30:00Z",
   "status": "confirmed", "cancelReason": null, "createdAt": "2026-12-20T08:00:00Z"
 }
 ```
 
-`status` ∈ `confirmed` (đang giữ) \| `completed` (đã sạc) \| `cancelled` \| `no_show` (hết hạn).
+`status` ∈ `confirmed` (đang giữ) \| `completed` (đã sạc) \| `cancelled` \| `no_show` (hết hạn). Server đóng lượt quá giờ trễ tối đa 30 giây, nên client phải so thêm `endTime`.
 
 ### ChargingSession
 
@@ -367,15 +373,15 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | GET | `/stations` | `?near=lat,lng&radiusKm=` (tuỳ chọn) — public, chỉ trạm active | `Station[]` |
 | GET | `/stations/managed` *(owner/admin)* | — đối tác: trạm được gắn; admin: tất cả (kể cả ngừng hoạt động) | `Station[]` |
 | GET | `/stations/:id` | public — trạm đã ngừng hoạt động trả `404 STATION_NOT_FOUND` (admin xem qua `/stations/managed`) | `Station` |
-| POST | `/stations` *(admin)* | `{ name, code, lat, lng, ports: [{ maxPowerKw }] }` — cổng đánh số từ 1 theo thứ tự | `Station` |
+| POST | `/stations` *(admin)* | `{ name, code, lat, lng, ports: [{ maxPowerKw }], partnerSharePerKwh? }` — cổng đánh số từ 1 theo thứ tự; `partnerSharePerKwh` là số nguyên 0–3.900, mặc định 750 | `Station` |
 | PATCH | `/ports/:id` *(admin)* | `{ maxPowerKw }` — không đổi được khi cổng đang có phiên (`PORT_UNAVAILABLE`) | `Port` |
 | GET | `/ports/by-code/:code` | public — cho trang QR; mã sai hoặc trạm ngừng hoạt động → `404 NOT_FOUND` | `{ port: Port, station: { id, name, location } }` |
 | GET | `/price-tiers` | public | `PriceTier[]` |
 | PUT | `/price-tiers` *(admin)* | `PriceTier[]` — thay cả bảng, có audit log | `PriceTier[]` |
-| PATCH | `/stations/:id` *(admin)* | `{ name?, lat?, lng? }` | `Station` |
+| PATCH | `/stations/:id` *(admin)* | `{ name?, lat?, lng?, partnerSharePerKwh? }` | `Station` |
 | DELETE | `/stations/:id` *(admin)* | — ngừng hoạt động (soft), `409 STATION_IN_USE` nếu còn phiên mở hoặc lượt giữ trụ | `Station` |
 | PATCH | `/stations/:id/assign-owner` *(admin)* | `{ ownerId }` — tài khoản `owner` đang active | `Station` |
-| PATCH | `/ports/:id/service` *(đối tác của trạm/admin)* | `{ serviceStatus, reason? }` | `{ port: Port }` |
+| PATCH | `/ports/:id/service` *(đối tác của trạm/admin)* | `{ serviceStatus, reason? }` — bật bảo trì thì lượt giữ trên cổng bị huỷ | `{ port: Port }` |
 | GET | `/stations/:id/sessions` *(đối tác của trạm/admin)* | — | `ChargingSession[]` |
 
 ### Phiên sạc — `/sessions`
@@ -412,7 +418,7 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | Method | Path | Body | `data` trả về |
 |---|---|---|---|
 | GET | `/payments/:id` *(người trả / admin)* | — | `Payment` |
-| GET | `/payments/:id/checkout` *(người trả)* | — | `{ paymentUrl }` — đúng link cũ khi còn `pending` và chưa hết hạn |
+| GET | `/payments/:id/checkout` *(người trả)* | — | `{ paymentUrl }` — đúng link cũ khi còn `pending` và chưa hết hạn; giao dịch đã xong → `400 VALIDATION_ERROR` |
 
 **2 route đặc biệt — KHÔNG theo envelope chuẩn** (định dạng do VNPay quy định):
 
@@ -421,19 +427,21 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 
 **Biến môi trường** (`backend/.env.example`): `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL`, `VNPAY_RETURN_URL`. IPN URL khai trên cổng merchant VNPay (khi demo dùng tunnel, xem `README.md` mục "Demo VNPay thật").
 
-### Giữ trụ — `/bookings` (mốc B)
+### Giữ trụ — `/bookings`
 
 | Method | Path | Body | `data` trả về |
 |---|---|---|---|
-| POST | `/bookings` *(driver)* | `{ portId }` | `Booking` |
-| GET | `/bookings/me` | — | `Booking[]` |
+| POST | `/bookings` *(driver)* | `{ portId }` | `201` `Booking` |
+| GET | `/bookings/me` | — | `Booking[]` của chính mình, 50 lượt mới nhất |
 | PATCH | `/bookings/:id/cancel` *(người giữ / đối tác của trạm / admin)* | `{ reason? }` | `Booking` |
 
-Luật: `LUONG_NGHIEP_VU.md` mục 4.
+**Luật giữ** (lý do: `LUONG_NGHIEP_VU.md` mục 4): `NOT_FOUND` → `STATION_NOT_OPERATIONAL` → `PORT_UNAVAILABLE` (cổng không trống) → `BOOKING_CONFLICT` → `SESSION_ACTION_NOT_ALLOWED` (đang có phiên sạc) → `BOOKING_LIMIT_REACHED` → `INSUFFICIENT_BALANCE`.
+
+Huỷ lượt đã kết thúc hoặc đã quá giờ → `BOOKING_CANCEL_NOT_ALLOWED`.
 
 ### Đã bỏ từ bản 20/12/2026
 
-Frontend không gọi nữa; code backend xoá ở mốc B.
+Đã xoá khỏi code. Giao dịch cũ trong bảng `payments` giữ làm lịch sử.
 
 - `POST /bookings/:id/check-in`, `GET /stations/:id/bookings`, `GET /stations/:id/busy-slots`
 - `POST /payments` (trả tiền phiên), `GET /payments/refunds`, `POST /payments/:id/mark-refunded`
@@ -450,18 +458,18 @@ Frontend không gọi nữa; code backend xoá ở mốc B.
 
 | Method | Path | `data` trả về |
 |---|---|---|
-| GET | `/reports/revenue?from=&to=` | `{ totalRevenue, totalSessions, idleFees, unbilledEnergyKwh, walletTopups, byStation: [{ stationId, revenue, energyKwh }] }` |
+| GET | `/reports/revenue?from=&to=` | `{ totalRevenue, totalSessions, idleFees, unbilledEnergyKwh, walletTopups, partnerShare, companyShare, byStation: [{ stationId, revenue, energyKwh, partnerShare, companyShare }] }` |
 | GET | `/reports/usage?from=&to=` | `{ byHour: [{ hour, count }], byStation: [{ stationId, count }] }` |
 
 `from`/`to` tuỳ chọn, nhận ISO 8601 hoặc `YYYY-MM-DD`. Dạng `YYYY-MM-DD` tính trọn ngày theo giờ Việt Nam: `from` từ 00:00, `to` tới hết 23:59:59 của ngày đó.
 
-`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, chỉ trả cho admin, **không phải doanh thu**. Mốc B thêm `partnerShare`, `companyShare` ở tổng và từng trạm.
+`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, chỉ trả cho admin, **không phải doanh thu**. `partnerShare` = tổng kWh × mức chia chụp lúc bắt đầu phiên; `companyShare` = doanh thu − `partnerShare`, gồm toàn bộ phí chiếm chỗ. Đối tác và admin nhận cùng các field này.
 
 ### Cấu hình — `/config`
 
 | Method | Path | `data` trả về |
 |---|---|---|
-| GET | `/config` | public — `{ priceTiers: PriceTier[], minBalance, defaultAmountLimit, idleGraceMinutes, idleFeePerMin, idleFeeCap }` |
+| GET | `/config` | public — `{ priceTiers: PriceTier[], minBalance, defaultAmountLimit, idleGraceMinutes, idleFeePerMin, idleFeeCap, holdMinutes }` |
 
 Giá trị đang dùng ở backend (giá từ bảng `price_tiers`, còn lại ở `backend/src/config/rules.js`). Frontend hiện giá cho người dùng thì lấy ở đây, không ghi cứng. Giá của một phiên đã mở là `unitPrice` chụp lúc bắt đầu.
 

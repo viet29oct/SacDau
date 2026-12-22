@@ -7,7 +7,6 @@ const { parseBody } = require('../validation/validate');
 const { portServiceSchema, portPowerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const { PORT_SELECT, findPortWithStation, findStationRowById, toPort } = require('../services/stations');
-const { BOOKING_SELECT, toBooking } = require('../services/bookings');
 
 const router = Router();
 
@@ -63,8 +62,7 @@ router.patch(
   }),
 );
 
-// PATCH /ports/:id/service (owner của trạm/admin) — bật/tắt bảo trì cổng. Trả về các booking sắp tới
-// trên cổng để owner huỷ (hoàn cọc) hoặc đổi cổng lúc check-in — hệ thống không tự huỷ thay owner.
+// PATCH /ports/:id/service (owner của trạm/admin) — bật/tắt bảo trì cổng.
 router.patch(
   '/ports/:id/service',
   authMiddleware,
@@ -79,17 +77,8 @@ router.patch(
     const { serviceStatus, reason } = parseBody(portServiceSchema, req.body);
     await query('UPDATE ports SET service_status = $1 WHERE id = $2', [serviceStatus, id]);
 
-    const { rows: bookingRows } = await query(
-      `${BOOKING_SELECT}
-       WHERE b.port_id = $1 AND b.status IN ('pending', 'confirmed') AND b.end_time > now()
-       ORDER BY b.start_time`,
-      [id],
-    );
     await logAudit(req.user.id, 'port.service', { portId: id, serviceStatus, reason: reason ?? null });
-    ok(res, {
-      port: toPort(await loadPort(id)),
-      affectedBookings: serviceStatus === 'maintenance' ? bookingRows.map((row) => toBooking(row)) : [],
-    });
+    ok(res, { port: toPort(await loadPort(id)) });
   }),
 );
 

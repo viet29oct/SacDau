@@ -20,6 +20,7 @@ router.get(
       idleGraceMinutes: rules.IDLE_GRACE_MINUTES,
       idleFeePerMin: rules.IDLE_FEE_PER_MIN,
       idleFeeCap: rules.IDLE_FEE_CAP,
+      holdMinutes: rules.HOLD_MINUTES,
     });
   }),
 );

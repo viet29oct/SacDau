@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const rules = require('../config/rules');
 const { parseEmail, parseName, parsePassword } = require('../services/users');
 
 // Bọc lại các hàm validate tay đã có (giữ đúng quy tắc cũ: trim/lowercase email,
@@ -70,6 +71,9 @@ const stationCodeField = z
   .max(50)
   .regex(/^[A-Z0-9_]+$/, 'Mã trạm chỉ gồm chữ in hoa, số và dấu gạch dưới');
 
+// Mức chia đồng/kWh cho đối tác mặt bằng
+const partnerShareField = z.number().int().min(0).max(rules.MAX_PARTNER_SHARE_PER_KWH);
+
 const createStationSchema = z.object({
   name: stationNameField,
   code: stationCodeField,
@@ -77,6 +81,7 @@ const createStationSchema = z.object({
   lng: lngField,
   portsCount: z.number().int().min(1).max(50).optional(),
   ports: z.array(z.object({ maxPowerKw: z.number().positive().max(360) })).min(1).max(50).optional(),
+  partnerSharePerKwh: partnerShareField.optional(),
 });
 
 const updateStationSchema = z
@@ -84,8 +89,9 @@ const updateStationSchema = z
     name: stationNameField.optional(),
     lat: latField.optional(),
     lng: lngField.optional(),
+    partnerSharePerKwh: partnerShareField.optional(),
   })
-  .refine((data) => data.name !== undefined || data.lat !== undefined || data.lng !== undefined, {
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'Cần ít nhất 1 field để cập nhật',
   });
 
@@ -100,37 +106,12 @@ const portServiceSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
-const isoDateTimeField = (label) =>
-  z.string({ error: () => `${label} phải là chuỗi ISO 8601` }).transform((value, ctx) => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      ctx.addIssue({ code: 'custom', message: `${label} không hợp lệ` });
-      return z.NEVER;
-    }
-    return date;
-  });
-
-// Luật thời gian còn lại (không ở quá khứ, tối đa 7 ngày, 15'-4h, giờ phục vụ) kiểm tra ở
-// services/bookings.js -> assertBookingWindow, để dùng chung 1 mốc "now" với phần còn lại của route.
-const createBookingSchema = z
-  .object({
-    portId: z.number({ error: () => 'portId là bắt buộc' }).int().positive(),
-    startTime: isoDateTimeField('startTime'),
-    endTime: isoDateTimeField('endTime'),
-  })
-  .refine((data) => data.endTime.getTime() > data.startTime.getTime(), {
-    message: 'endTime phải lớn hơn startTime',
-    path: ['endTime'],
-  });
+const createBookingSchema = z.object({
+  portId: z.number({ error: () => 'portId là bắt buộc' }).int().positive(),
+});
 
 const cancelBookingSchema = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
-});
-
-const checkInSchema = z.object({
-  code: z.string({ error: () => 'code là bắt buộc' }).regex(/^\d{6}$/, 'code phải gồm 6 chữ số'),
-  portId: z.number().int().positive().optional(),
-  attachSessionId: z.number().int().positive().optional(),
 });
 
 const forceCloseSchema = z.object({
@@ -175,7 +156,6 @@ module.exports = {
   portServiceSchema,
   createBookingSchema,
   cancelBookingSchema,
-  checkInSchema,
   forceCloseSchema,
   startSessionSchema,
   topupSchema,

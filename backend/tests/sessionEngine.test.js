@@ -12,7 +12,6 @@ const notify = require('../src/services/notify');
 const {
   createAdmin,
   createStationWithPort,
-  insertBooking,
   insertSession,
   registerUser,
   resetDb,
@@ -49,21 +48,6 @@ const send = (overrides = {}, minutes = 0, topic) => {
 
 const sessionsOf = async (portId) =>
   (await pool.query('SELECT * FROM charging_sessions WHERE port_id = $1 ORDER BY id', [portId])).rows;
-
-// Trạm ST01 có quản lý + tài xế đã check-in booking trên cổng 1 tại thời điểm T0
-const setupCheckedIn = async ({ checkedInAt = T0 } = {}) => {
-  const station = await createStationWithPort();
-  const driver = await registerUser();
-  const booking = await insertBooking({
-    userId: driver.user.id,
-    portId: station.portId,
-    startOffsetMin: -15,
-    durationMin: 120,
-    status: 'checked_in',
-  });
-  await pool.query('UPDATE bookings SET checked_in_at = $1 WHERE id = $2', [checkedInAt, booking.id]);
-  return { ...station, driver, booking };
-};
 
 const sessionById = async (id) => (await pool.query('SELECT * FROM charging_sessions WHERE id = $1', [id])).rows[0];
 const balanceOf = async (userId) =>
@@ -107,7 +91,7 @@ const afterSeconds = (date, seconds) => new Date(date.getTime() + seconds * 1000
 
 describe('Bản tin xấu / thiết bị trục trặc', () => {
   it('topic khác stationId, payload sai, cổng lạ -> bỏ qua, không ghi gì', async () => {
-    const { portId } = await setupCheckedIn();
+    const { portId } = await createStationWithPort();
     expect(await send({}, 1, 'stations/ST99/status')).toEqual({ ignored: 'topic_mismatch' });
     expect(await send({ status: 'exploded' }, 1)).toEqual({ ignored: 'invalid_payload' });
     expect(await send({ powerKw: 500 }, 1)).toEqual({ ignored: 'invalid_payload' });
@@ -117,7 +101,7 @@ describe('Bản tin xấu / thiết bị trục trặc', () => {
   });
 
   it('đồng hồ thiết bị sai (1970) -> recorded_at dùng giờ server', async () => {
-    const { portId } = await setupCheckedIn();
+    const { portId } = await createStationWithPort();
     await send({ timestamp: '1970-01-01T00:00:00Z' }, 1);
     const { rows } = await pool.query('SELECT recorded_at FROM telemetry WHERE port_id = $1', [portId]);
     expect(new Date(rows[0].recorded_at).getTime()).toBe(at(1).getTime());

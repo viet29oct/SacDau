@@ -5,8 +5,7 @@ import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
 import StationMap from '../components/stations/StationMap';
-import { freeCount, portState } from '../utils/portState';
-import { getStationTone } from '../components/stations/bookingSlots';
+import { freeCount, getStationTone, portState } from '../utils/portState';
 import '../styles/stations.css';
 
 // Công thức haversine, đủ chính xác cho vài chục km

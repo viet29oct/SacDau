@@ -2,7 +2,7 @@ const { Router } = require('express');
 const { query } = require('../db');
 const { authMiddleware, rbacMiddleware } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
-const { vnDayRange } = require('../services/bookings');
+const { vnDayRange } = require('../utils/vnTime');
 
 const router = Router();
 

@@ -47,7 +47,14 @@ export const END_REASON_LABEL = {
   no_response: 'Trụ không phản hồi', start_rejected: 'Trụ từ chối', plug_timeout: 'Chưa cắm súng', device_idle: 'Phiên cũ',
 };
 export const TX_TYPE_LABEL = { topup: 'Nạp ví', charge: 'Tiền điện', idle_fee: 'Phí chiếm chỗ', adjustment: 'Điều chỉnh' };
-export const FALLBACK_CONFIG = { priceTiers: [], minBalance: 20000, defaultAmountLimit: 100000, idleGraceMinutes: 15, idleFeePerMin: 1000, idleFeeCap: 100000 };
+export const FALLBACK_CONFIG = { priceTiers: [], minBalance: 20000, defaultAmountLimit: 100000, idleGraceMinutes: 15, idleFeePerMin: 1000, idleFeeCap: 100000, holdMinutes: 30 };
+
+export const createBooking = (portId) => api.post('/bookings', { portId });
+export const getMyBookings = () => api.get('/bookings/me');
+export const cancelBooking = (id, reason) => api.patch(`/bookings/${id}/cancel`, reason ? { reason } : {});
+// Server đóng lượt quá giờ trễ tối đa 30 giây nên phải so giờ, không chỉ nhìn status
+export const findActiveHold = (bookings, now = Date.now()) =>
+  bookings.find((b) => b.status === 'confirmed' && new Date(b.endTime).getTime() > now) ?? null;
 
 export const findOpenSession = (sessions) => sessions.find((s) => OPEN_STATES.includes(s.state)) ?? null;
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import { AttributionControl, CircleMarker, GeoJSON, MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { getStationTone } from './bookingSlots';
+import { getStationTone } from '../../utils/portState';
 
 // Khi chưa có trạm nào thì đứng ở Hà Nội
 const FALLBACK_CENTER = [21.0285, 105.8542];

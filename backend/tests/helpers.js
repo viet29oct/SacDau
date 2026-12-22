@@ -159,32 +159,15 @@ const payDeposit = async (bookingId) => {
   return simulateIpn(payment.vnpay_txn_ref, { amount: Number(payment.amount) });
 };
 
-// Chèn booking thẳng DB (bỏ qua luật đặt chỗ) — dùng khi cần booking ở thời điểm/trạng thái cụ thể.
-// depositPaid: kèm giao dịch cọc 20.000đ đã thành công.
-const insertBooking = async ({
-  userId,
-  portId,
-  startOffsetMin = 0,
-  durationMin = 60,
-  status = 'confirmed',
-  code = '123456',
-  depositPaid = true,
-}) => {
+// Chèn lượt giữ trụ thẳng DB (bỏ qua luật giữ) — dùng khi cần lượt ở thời điểm/trạng thái cụ thể.
+const insertBooking = async ({ userId, portId, startOffsetMin = 0, durationMin = 30, status = 'confirmed' }) => {
   const { rows } = await pool.query(
-    `INSERT INTO bookings (user_id, port_id, start_time, end_time, status, deposit_amount, check_in_code)
-     VALUES ($1, $2, now() + make_interval(mins => $3), now() + make_interval(mins => $3 + $4), $5, 20000, $6)
+    `INSERT INTO bookings (user_id, port_id, start_time, end_time, status)
+     VALUES ($1, $2, now() + make_interval(mins => $3), now() + make_interval(mins => $3 + $4), $5)
      RETURNING *`,
-    [userId, portId, startOffsetMin, durationMin, status, code],
+    [userId, portId, startOffsetMin, durationMin, status],
   );
-  const booking = rows[0];
-  if (depositPaid) {
-    await pool.query(
-      `INSERT INTO payments (purpose, booking_id, user_id, amount, status, vnpay_txn_ref, paid_at)
-       VALUES ('booking_deposit', $1, $2, 20000, 'success', $3, now())`,
-      [booking.id, userId, `DEP${booking.id}`],
-    );
-  }
-  return booking;
+  return rows[0];
 };
 
 // Chèn phiên luồng 2 chiều thẳng DB (bỏ qua POST /sessions) — dùng khi cần phiên ở state cụ thể.
