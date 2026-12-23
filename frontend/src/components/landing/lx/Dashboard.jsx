@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import useInView from './useInView';
 import CountUp from './CountUp';
 import { DEMO_STATIONS, KPIS, freeOf } from './data';
+import PageErrorBoundary from '../../PageErrorBoundary';
 
 const DashMap = lazy(() => import('./DashMap'));
 
@@ -11,6 +12,16 @@ const FILTERS = [
   { key: 'full', label: 'Hết cổng' },
 ];
 const POWERS = [7, 11, 22];
+
+// Không tải được file bản đồ thì chỉ ô này báo lỗi, phần còn lại của trang vẫn dùng được
+const MAP_ERROR = (
+  <div className="lx-map flex flex-col items-center justify-center gap-4 p-6 text-center">
+    <p role="alert">Không tải được dữ liệu</p>
+    <button type="button" className="lx-btn lx-btn--dark" onClick={() => window.location.reload()}>
+      Tải lại trang
+    </button>
+  </div>
+);
 
 function Spark({ bars }) {
   const max = Math.max(...bars);
@@ -112,9 +123,11 @@ export default function Dashboard() {
 
             <div className="lx-dash__map">
               {inView ? (
-                <Suspense fallback={<div className="lx-map lx-map--skel" />}>
-                  <DashMap stations={list} selected={list.includes(selected) ? selected : null} onSelect={setSel} />
-                </Suspense>
+                <PageErrorBoundary fallback={MAP_ERROR}>
+                  <Suspense fallback={<div className="lx-map lx-map--skel" />}>
+                    <DashMap stations={list} selected={list.includes(selected) ? selected : null} onSelect={setSel} />
+                  </Suspense>
+                </PageErrorBoundary>
               ) : (
                 <div className="lx-map lx-map--skel" />
               )}
