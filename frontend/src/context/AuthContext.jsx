@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { api, apiRequest, isSessionGone, SESSION_TIMEOUT_MS } from '../api/client';
 import { closeSocket, reconnectSocket } from '../api/socket';
 import { STORAGE_KEY as ASSISTANT_STORAGE_KEY } from '../components/assistant/assistantBrain';
 
@@ -8,36 +8,61 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState(null); // chưa hỏi được server nên chưa biết có đăng nhập không
   // Vừa bấm Đăng xuất thì ProtectedRoute không nhớ trang đang mở, để người đăng nhập sau không bị đưa vào đó
   const [loggedOut, setLoggedOut] = useState(false);
   const clearLoggedOut = useCallback(() => setLoggedOut(false), []);
 
+  const turn = useRef(0); // đăng nhập/đăng xuất tăng số này: /users/me về muộn thì bỏ, không đè người vừa đăng nhập
   // Cookie HttpOnly nên JS không biết có đang đăng nhập không: cứ hỏi server, 401 (sau khi thử refresh) là chưa
-  useEffect(() => {
-    api
-      .get('/users/me')
-      .then(setUser)
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+  const checkSession = useCallback(async () => {
+    const mine = ++turn.current;
+    try {
+      const me = await apiRequest('/users/me', { method: 'GET', timeoutMs: SESSION_TIMEOUT_MS });
+      if (mine !== turn.current) return;
+      setUser(me);
+      setAuthError(null);
+    } catch (err) {
+      if (mine !== turn.current) return;
+      if (isSessionGone(err)) {
+        setUser(null);
+        setAuthError(null);
+      } else {
+        setAuthError(err);
+      }
+    } finally {
+      if (mine === turn.current) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    checkSession();
+  }, [checkSession]);
 
   const login = useCallback(async (email, password, captchaToken) => {
     const data = await api.post('/auth/login', { email, password, captchaToken });
+    turn.current += 1;
     reconnectSocket();
     setLoggedOut(false);
+    setAuthError(null);
+    setLoading(false);
     setUser(data.user);
     return data.user;
   }, []);
 
   const register = useCallback(async ({ name, email, password, role, captchaToken }) => {
     const data = await api.post('/auth/register', { name, email, password, role, captchaToken });
+    turn.current += 1;
     reconnectSocket();
     setLoggedOut(false);
+    setAuthError(null);
+    setLoading(false);
     setUser(data.user);
     return data.user;
   }, []);
 
   const logout = useCallback(() => {
+    turn.current += 1;
     closeSocket();
     // Chỉ server xoá được cookie HttpOnly. Không chờ để nút đăng xuất phản hồi ngay
     api.post('/auth/logout').catch(() => {});
@@ -47,11 +72,13 @@ export function AuthProvider({ children }) {
       // storage bị chặn thì cũng không có gì để xoá
     }
     setLoggedOut(true);
+    setAuthError(null);
+    setLoading(false);
     setUser(null);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, loggedOut, clearLoggedOut }}>
+    <AuthContext.Provider value={{ user, loading, authError, checkSession, login, register, logout, loggedOut, clearLoggedOut }}>
       {children}
     </AuthContext.Provider>
   );

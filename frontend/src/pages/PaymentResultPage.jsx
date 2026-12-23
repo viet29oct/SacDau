@@ -57,7 +57,7 @@ const TOPUP_COPY = {
 // Kết quả nạp ví. status trên URL sửa được nên trạng thái lấy từ /payments/:id (paymentId WalletPage nhớ lúc đi);
 // IPN có thể tới sau khi VNPay chuyển về, nên còn pending thì hỏi lại trong 30 giây và nghe wallet:update
 function TopupResult({ status, txnRef }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, authError, checkSession } = useAuth();
   const location = useLocation();
   // Đọc một lần lúc mở trang: StrictMode chạy cleanup xoá khoá ngay sau mount, đọc lúc render sẽ mất nút quay lại
   const [back] = useState(() => sessionStorage.getItem('sd_topup_return'));
@@ -68,6 +68,14 @@ function TopupResult({ status, txnRef }) {
   const [check, setCheck] = useState({ phase: 'idle' });
   const [balance, setBalance] = useState(null);
   const [retry, setRetry] = useState(0);
+  const [rechecking, setRechecking] = useState(false);
+  const sessionError = user ? null : authError;
+
+  async function recheckSession() {
+    setRechecking(true);
+    await checkSession();
+    setRechecking(false);
+  }
 
   useEffect(() => {
     if (!user) return undefined;
@@ -126,7 +134,8 @@ function TopupResult({ status, txnRef }) {
   }, []);
 
   let view;
-  if (authLoading) view = 'checking';
+  if (authLoading || rechecking) view = 'checking';
+  else if (sessionError) view = 'error';
   else if (!user) view = 'login';
   else if (check.phase === 'idle' || check.phase === 'loading') view = 'checking';
   else if (check.phase === 'pending') view = check.gaveUp ? 'slow' : 'waiting';
@@ -143,7 +152,7 @@ function TopupResult({ status, txnRef }) {
     primary = null;
     secondary = back ? <Link to={back} className="pr-link">Quay lại trang sạc</Link> : <Link to="/vi" className="pr-link">Về ví</Link>;
   } else if (view === 'slow' || view === 'error') {
-    primary = <button type="button" className="btn btn--primary pr-cta" onClick={() => setRetry((n) => n + 1)}>Kiểm tra lại</button>;
+    primary = <button type="button" className="btn btn--primary pr-cta" onClick={sessionError ? recheckSession : () => setRetry((n) => n + 1)}>Kiểm tra lại</button>;
     secondary = <Link to="/vi" className="pr-link">Về ví</Link>;
   }
 
@@ -155,7 +164,7 @@ function TopupResult({ status, txnRef }) {
           <StatusMark tone={copy.tone} />
           <h1 className="pr-title">{copy.title}</h1>
           {view === 'ok' && <p className="pr-lead">Số dư hiện tại: {balance == null ? '—' : vnd(balance)}</p>}
-          {view === 'error' && <p className="pr-lead">{check.message}</p>}
+          {view === 'error' && <p className="pr-lead">{sessionError ? sessionError.message : check.message}</p>}
           {copy.lead && <p className="pr-lead">{copy.lead}</p>}
           {(primary || secondary) && (
             <div className="pr-actions">
