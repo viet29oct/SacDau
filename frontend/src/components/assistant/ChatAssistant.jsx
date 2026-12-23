@@ -287,8 +287,12 @@ export default function ChatAssistant() {
     }
   }, [state]);
 
+  // Đưa đầu tin mới nhất lên đầu khung: câu dài đọc từ đầu, câu ngắn thì trình duyệt tự dừng ở cuối danh sách
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    const list = listRef.current;
+    if (!list) return;
+    const newest = list.lastElementChild.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTo({ top: list.scrollTop + newest - parseFloat(getComputedStyle(list).paddingTop) });
   }, [messages, open, thinking]);
 
   useEffect(() => {
@@ -464,7 +468,7 @@ export default function ChatAssistant() {
         onClick={() => (open ? close() : setOpen(true))}
       >
         {!open && <BatteryBuddy className="assistant__icon" />}
-        {open ? 'Đóng trợ lý' : 'Hỏi trợ lý'}
+        <span className="assistant__label">{open ? 'Đóng trợ lý' : 'Hỏi trợ lý'}</span>
       </Button>
     </div>
   );

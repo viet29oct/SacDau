@@ -1131,15 +1131,17 @@
     color: var(--color-ink);
   }
 
+  /* Nút trên thanh đầu trang như các trang khác (index.css), phải nằm trên header nổi (z-index 40) */
   .st-shell .assistant {
-    top: 86px;
-    right: 12px;
+    top: 20px;
     bottom: auto;
     left: auto;
-    z-index: 16;
+    z-index: 45;
   }
 
   .st-shell .assistant:has(.assistant__panel) {
+    top: 86px;
+    right: 12px;
     z-index: 35;
   }
 
@@ -1164,7 +1166,7 @@
 @media (max-width: 63.99rem) and (min-width: 40.01rem) {
   .st-map .leaflet-bottom.leaflet-right, .st-shell .assistant { right: calc(min(420px, 52vw) + 34px); }
 }
-@media (max-width: 40rem) { .st-shell .assistant { right: 12px; } .st-map .leaflet-bottom.leaflet-right { right: 12px; } }
+@media (max-width: 40rem) { .st-shell .assistant { right: calc(48px + 2.5rem); } .st-map .leaflet-bottom.leaflet-right { right: 12px; } }
 
 .st-detail-head {
   position: sticky; top: -14px; z-index: 5; margin: -14px -16px 0; padding: 14px 16px 10px;

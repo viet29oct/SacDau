@@ -348,7 +348,6 @@ small, th, figcaption { font-weight: 500; }
 .assistant__form { display: flex; gap: var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-md); border-top: var(--rule-bar) solid var(--color-ink); background: var(--color-paper-3); }
 .assistant__form .field__input { flex: 1; min-width: 0; min-height: 40px; }
 @media (max-width: 40rem) {
-  .assistant { right: var(--space-sm); bottom: var(--space-sm); left: var(--space-sm); align-items: stretch; }
   .assistant__panel { width: 100%; height: calc(100dvh - 6rem); }
 }
 
@@ -545,9 +544,12 @@ h1 { line-height: 1.12; }
 }
 .assistant .assistant__toggle:hover { background: var(--color-mint); color: var(--color-ink); }
 .assistant .assistant__toggle[aria-expanded="true"]::before { background: var(--color-muted); }
+/* Điện thoại: nút nằm giữa thanh đầu trang (cách mép 12px, cao 60px), right chừa chỗ cho nút Menu: 48px lề và đệm, 2.5rem chữ.
+   Nổi ở góc dưới thì che link của trang. Ẩn khi thanh cần chỗ: menu đang mở, hoặc link "Bỏ qua thanh điều hướng" hiện ra. */
 @media (max-width: 40rem) {
-  .assistant { left: auto; align-items: flex-end; }
-  .assistant:has(.assistant__panel) { left: var(--space-sm); align-items: stretch; }
+  .assistant { top: 20px; right: calc(48px + 2.5rem); bottom: auto; left: auto; align-items: flex-end; }
+  .assistant:has(.assistant__panel) { top: auto; right: var(--space-sm); bottom: var(--space-sm); left: var(--space-sm); align-items: stretch; }
+  .app:has(.app-nav__menu[data-open="true"], .skip:focus-visible) .assistant__toggle[aria-expanded="false"] { display: none; }
   .assistant:has(.assistant__panel) .assistant__toggle { align-self: flex-end; }
   .assistant .assistant__toggle { min-height: 44px; padding: 0 14px 0 12px; font-size: 0.9375rem; }
 }
@@ -559,6 +561,12 @@ h1 { line-height: 1.12; }
 /* Trợ lý: mascot pin (11/12). Icon SVG thay chấm xanh ở nút; đầu khung chat có mascot đổi tư thế theo tình huống. */
 .assistant .assistant__toggle::before { content: none; }
 .assistant__icon { flex: none; margin-left: -2px; }
+/* Từ 336px trở xuống thì nút chạm vào chữ SạcĐâu: chỉ còn mascot, chữ vẫn để cho trình đọc màn hình */
+@media (max-width: 21rem) {
+  .assistant .assistant__toggle[aria-expanded="false"] { justify-content: center; width: 44px; padding: 0; }
+  .assistant__toggle[aria-expanded="false"] .assistant__icon { margin: 0; }
+  .assistant__toggle[aria-expanded="false"] .assistant__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .assistant__head { align-items: center; gap: 12px; padding: 12px 14px 12px 12px; }
 .assistant__who { flex: 1; min-width: 0; }
 .assistant__avatar {
