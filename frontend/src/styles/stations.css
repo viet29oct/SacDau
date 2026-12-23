@@ -153,15 +153,15 @@
 }
 
 .st-pin--free {
-  background: var(--color-accent);
+  background: var(--color-green-2);
 }
 
 .st-pin--busy {
-  background: #e08214;
+  background: #9a4a00;
 }
 
 .st-pin--down {
-  background: #7c8b82;
+  background: var(--color-muted);
 }
 
 .st-pin--active {
@@ -189,15 +189,52 @@
 }
 
 .st-pin--free .st-pin__pulse {
-  border-color: var(--color-accent);
+  border-color: var(--color-green-2);
 }
 
 .st-pin--busy .st-pin__pulse {
-  border-color: #e08214;
+  border-color: #9a4a00;
 }
 
 .st-pin--down .st-pin__pulse {
-  border-color: #7c8b82;
+  border-color: var(--color-muted);
+}
+
+/* Ghim gộp: cỡ hộp phải khớp CLUSTER_SIZE trong StationMap.jsx */
+.st-cluster {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 36px;
+  border-radius: 999px;
+  border: 3px solid var(--color-muted);
+  background: #ffffff;
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.875rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 10px 20px -10px rgb(13 31 22 / 0.55);
+  transition: transform 0.25s var(--ease-out);
+  cursor: pointer;
+}
+
+.st-cluster:hover {
+  transform: scale(1.1);
+}
+
+.st-cluster--free {
+  border-color: var(--color-green-2);
+}
+
+.st-cluster--busy {
+  border-color: #9a4a00;
+}
+
+.st-cluster--down {
+  border-color: var(--color-muted);
 }
 
 @keyframes st-pulse {
@@ -404,15 +441,15 @@
 }
 
 .st-dot--free {
-  background: var(--color-accent);
+  background: var(--color-green-2);
 }
 
 .st-dot--busy {
-  background: #e08214;
+  background: #9a4a00;
 }
 
 .st-dot--down {
-  background: #7c8b82;
+  background: var(--color-muted);
 }
 
 /* Vùng trống (chỉ admin): đỏ để tách khỏi cam "Đang bận" */

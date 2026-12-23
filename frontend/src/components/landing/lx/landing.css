@@ -196,7 +196,7 @@
 .lx-head h2 { font-size: clamp(2.6rem, 4.8vw, 4.75rem); }
 .lx-head p { color: var(--muted); font-size: 1.1rem; line-height: 1.6; max-width: 46ch; }
 .lx-head--center { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-.lx-head--center h2 span { display: block; color: #9aa79f; }
+.lx-head--center h2 span { display: block; color: var(--muted); }
 .lx-reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.95s var(--ease), transform 0.95s var(--ease); transition-delay: calc(var(--k, 0) * 90ms); }
 .is-in .lx-reveal { opacity: 1; transform: none; }
 
@@ -210,7 +210,7 @@
 .lx-chip { padding: 8px 14px; border-radius: 999px; background: #fff; font-weight: 600; font-size: 0.9rem; box-shadow: 0 6px 16px -10px rgb(12 42 28 / 0.4); }
 .lx-panel__note { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
 
-.lx-kpis { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.lx-kpis { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .lx-kpi {
   position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px;
   padding: 20px 22px; border-radius: 20px; border: 1px solid var(--line); background: #fff;
@@ -246,7 +246,7 @@
 .lx-st[aria-pressed="true"] { border-color: var(--green); box-shadow: 0 0 0 3px rgb(18 161 80 / 0.15), 0 14px 24px -18px rgb(12 42 28 / 0.5); }
 .lx-st__name { font: 700 1rem/1.2 var(--cond); }
 .lx-st__area { color: var(--muted); font-size: 0.8rem; }
-.lx-st__free { color: var(--green); font-weight: 700; font-size: 0.9rem; }
+.lx-st__free { color: var(--green-2); font-weight: 700; font-size: 0.9rem; }
 .lx-st__free.is-full { color: var(--muted); }
 .lx-st__ports { display: flex; gap: 4px; }
 .lx-st__ports i { width: 14px; height: 6px; border-radius: 3px; }
@@ -266,7 +266,7 @@
 .lx-map .lx-mk { display: grid; place-items: center; border-radius: 50%; background: #fff; box-shadow: 0 0 0 6px rgb(255 255 255 / 0.55), 0 14px 24px -12px rgb(12 42 28 / 0.55); font: 300 1.3rem/1 var(--cond); color: var(--ink); }
 .lx-map .lx-mk > span { transition: scale 0.45s var(--ease); }
 .lx-map .lx-mk:hover > span { scale: 1.12; }
-.lx-map .lx-mk--full { color: #9aa79f; }
+.lx-map .lx-mk--full { color: var(--muted); }
 .lx-map .lx-mk--on { background: none; box-shadow: none; border-radius: 0; }
 .lx-pinmk { position: relative; display: block; width: 48px; height: 60px; }
 .lx-pinmk__head {
@@ -284,17 +284,17 @@
   font: 400 0.82rem/1.2 var(--cond);
 }
 .lx-map .lx-mk__card b { font-weight: 700; font-size: 0.95rem; }
-.lx-map .lx-mk__card i { font-style: normal; color: var(--green); font-weight: 600; }
+.lx-map .lx-mk__card i { font-style: normal; color: var(--green-2); font-weight: 600; }
 
 /* ---------- Bốn bước (bento trên nền ảnh thật) ---------- */
 .lx-head--center h2 em { font-style: normal; color: var(--green); }
 .lx-bento {
-  position: relative; display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px;
+  position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px;
   padding: 28px; border-radius: 34px; overflow: hidden; isolation: isolate;
   background: url("/images/photos/honda-electric-car-charging-on-private-parking-lot-in-tokyo-1920.jpg") center 60% / cover;
 }
 .lx-bento::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(232 244 236 / 0.55), rgb(18 60 38 / 0.35)); }
-.lx-card { position: relative; display: grid; align-content: start; gap: 12px; padding: 26px; border-radius: 20px; background: rgb(255 255 255 / 0.95); box-shadow: 0 1px 0 #fff inset, 0 24px 40px -30px rgb(12 42 28 / 0.6); transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease); }
+.lx-card { position: relative; min-width: 0; display: grid; align-content: start; gap: 12px; padding: 26px; border-radius: 20px; background: rgb(255 255 255 / 0.95); box-shadow: 0 1px 0 #fff inset, 0 24px 40px -30px rgb(12 42 28 / 0.6); transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease); }
 .lx-card:hover { transform: translateY(-4px); box-shadow: 0 1px 0 #fff inset, 0 34px 50px -30px rgb(12 42 28 / 0.6); }
 .lx-card--a { grid-column: span 7; }
 .lx-card--b { grid-column: span 5; }
@@ -308,9 +308,9 @@
 .lx-step__label { font-weight: 700; font-size: 0.95rem; color: var(--ink-2); }
 .lx-card--d .lx-step__label { color: #e8fbe9; }
 .lx-card__text { color: var(--muted); line-height: 1.55; font-size: 0.95rem; }
-.lx-card__row { display: flex; align-items: flex-end; gap: 14px; margin-top: 8px; }
+.lx-card__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 8px; }
 .lx-bento__big { font: 300 3.8rem/1 var(--cond); letter-spacing: -0.02em; }
-.lx-card__unit { color: var(--muted); font-size: 0.9rem; line-height: 1.3; padding-bottom: 6px; }
+.lx-card__unit { flex: 1 1 6rem; color: var(--muted); font-size: 0.9rem; line-height: 1.3; padding-bottom: 6px; }
 .lx-wave { width: 100%; height: 62px; }
 .lx-wave path, .lx-charge path { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 2.2s var(--ease) 0.4s; }
 .lx-wave path { stroke: var(--green); }
@@ -350,7 +350,7 @@
 .lx-chart__name small { font: 500 0.85rem/1.3 var(--cond); color: var(--muted); font-stretch: 100%; }
 .lx-chart__kwh { padding: 6px 12px; border-radius: 999px; background: var(--mint); color: var(--green-2); font-weight: 700; font-size: 0.9rem; white-space: nowrap; }
 .lx-chart__fig { display: flex; align-items: baseline; gap: 2px; font: 700 3.6rem/1 var(--cond); letter-spacing: -0.02em; margin-top: 4px; }
-.lx-chart__fig > span:last-child { color: #9aa79f; font-size: 2rem; }
+.lx-chart__fig > span:last-child { color: var(--muted); font-size: 2rem; }
 .lx-chart__svg { width: 100%; height: auto; cursor: crosshair; touch-action: none; overflow: visible; }
 .lx-chart__ghost { fill: none; stroke: #dfe6de; stroke-width: 2; stroke-dasharray: 4 5; }
 .lx-chart__line { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: lx-draw 1.2s var(--ease) forwards; }
@@ -477,27 +477,35 @@
 /* ---------- Màn hình nhỏ ---------- */
 @media (max-width: 1100px) {
   .lx-head, .lx-dash__grid, .lx-hr__grid, .lx-wallet { grid-template-columns: 1fr; }
-  .lx-kpis { grid-template-columns: repeat(2, 1fr); }
+  .lx-dash__grid { height: auto; }
+  .lx-dash__side { overflow: visible; }
+  .lx-dash__map, .lx-map { height: 420px; }
+  .lx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lx-foot__mid { grid-template-columns: 1fr 1fr; }
   .lx-foot__cta { flex-direction: column; align-items: flex-start; }
 }
+@media (max-width: 60rem) {
+  .lx-card--a, .lx-card--b, .lx-card--c, .lx-card--d { grid-column: span 6; }
+  .lx-card--e { grid-column: span 12; }
+}
 @media (max-width: 760px) {
+  .lx-kpi { padding: 16px 14px; column-gap: 8px; }
+  .lx-spark { gap: 4px; }
   .lx-wrap { padding-inline: 18px; }
   .lx-sec { padding-block: 80px; }
   .lx-nav__links, .lx-nav__login { display: none; }
   .lx-nav__cta { margin-left: auto; }
   .lx-hero__title { font-size: clamp(3.4rem, 17vw, 5rem) !important; }
   .lx-hero__cta { flex-wrap: wrap; }
-  .lx-bento { grid-template-columns: 1fr; padding: 14px; }
+  .lx-bento { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .lx-card--a, .lx-card--b, .lx-card--c, .lx-card--d, .lx-card--e { grid-column: auto; }
   .lx-stations, .lx-roles { grid-template-columns: 1fr; }
   .lx-dial { flex-direction: column; align-items: flex-start; }
-  .lx-dash__grid { height: auto; }
-  .lx-dash__side { overflow: visible; }
-  .lx-dash__map, .lx-map { height: 420px; }
+  .lx-map .lx-mk__card { left: 50%; top: calc(100% + 10px); translate: -50% 0; }
   .lx-foot__card { padding: 40px 24px 24px; }
   .lx-foot__copy { left: 24px; }
 }
+@media (max-width: 399px) { .lx-spark { display: none; } }
 
 
 /* ---------- Vật thể 3D trang trí ở góc thẻ (asset đợt 2) ---------- */
