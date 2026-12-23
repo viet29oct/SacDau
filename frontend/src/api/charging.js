@@ -10,7 +10,8 @@ export const getConfigOrDefault = () => getConfig().then((c) => ({ ...FALLBACK_C
 export const startSession = (portCode, amountLimit) => api.post('/sessions', { portCode, amountLimit });
 export const stopSession = (id) => api.post(`/sessions/${id}/stop`);
 export const getSession = (id) => api.get(`/sessions/${id}`);
-export const getMySessions = () => api.get('/sessions/me');
+// Các trang coi null là đang tải, nên phản hồi hỏng cũng phải ra danh sách
+export const getMySessions = () => api.get('/sessions/me').then((list) => (Array.isArray(list) ? list : []));
 export const getWallet = () => api.get('/wallet');
 export const topupWallet = (amount) => api.post('/wallet/topup', { amount });
 export const getCheckoutUrl = (paymentId) => api.get(`/payments/${paymentId}/checkout`);
