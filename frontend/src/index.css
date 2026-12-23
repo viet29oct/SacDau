@@ -579,3 +579,18 @@ h1 { line-height: 1.12; }
 .assistant__meta { margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); white-space: normal; }
 .assistant__form:has(+ .assistant__note) { padding-bottom: var(--space-xs); }
 .assistant__note { padding: 0 var(--space-md) var(--space-sm); background: var(--color-paper-3); font-size: var(--text-xs); color: var(--color-muted); }
+.assistant__panel:focus { outline: none; }
+/* Màn thấp (điện thoại xoay ngang, bàn phím ảo đang mở, phóng to 200%): khung chiếm hết chiều cao, dồn chỗ cho tin nhắn.
+   Nút mở ẩn đi vì khung đã có nút ×. */
+@media (max-height: 38rem) {
+  .assistant:has(.assistant__panel) { bottom: var(--space-sm); }
+  .assistant:has(.assistant__panel) .assistant__toggle { display: none; }
+  .assistant__panel { height: calc(100dvh - 2 * var(--space-sm)); }
+  .assistant__head { align-items: center; padding: var(--space-xs) var(--space-md); }
+  .assistant__avatar { width: 36px; height: 36px; }
+  .assistant__scope { display: none; }
+  .assistant__chips { flex-wrap: nowrap; overflow-x: auto; padding-block: var(--space-xs); }
+  .assistant__chip { flex: none; }
+  .assistant__form { padding-top: var(--space-xs); }
+  .assistant__note { padding-bottom: var(--space-xs); }
+}

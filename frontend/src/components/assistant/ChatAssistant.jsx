@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { END_REASON_LABEL, getWallet, runningCost } from '../../api/charging';
 import { api } from '../../api/client';
@@ -249,6 +250,7 @@ export default function ChatAssistant() {
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const toggleRef = useRef(null);
+  const panelRef = useRef(null);
   const { open, messages } = state;
 
   // Đổi tài khoản trên cùng tab thì không dùng lại lịch sử của người trước
@@ -293,13 +295,20 @@ export default function ChatAssistant() {
   const push = (msg) => setState((s) => ({ ...s, messages: [...s.messages, msg].slice(-MAX_MESSAGES) }));
 
   function close() {
-    setOpen(false);
+    // Màn thấp ẩn nút này khi khung đang mở, phải vẽ lại xong mới focus được
+    flushSync(() => setOpen(false));
     toggleRef.current?.focus();
   }
 
   function clear() {
     setState((s) => ({ ...s, messages: [GREETING] }));
     inputRef.current?.focus();
+  }
+
+  // Chip bị gỡ và nút Gửi bị khoá lúc chờ, focus rơi về body thì Escape hết tác dụng. detail = 0 là bấm bằng
+  // bàn phím; chạm hoặc chuột thì không đưa về ô nhập, kẻo điện thoại bật bàn phím che mất câu trả lời.
+  function keepFocus(e) {
+    (e.detail === 0 ? inputRef : panelRef).current?.focus();
   }
 
   function ask(question) {
@@ -330,6 +339,8 @@ export default function ChatAssistant() {
     <div className="assistant">
       {open && (
         <section
+          ref={panelRef}
+          tabIndex={-1}
           className="assistant__panel"
           role="dialog"
           aria-label="Trợ lý SạcĐâu"
@@ -377,7 +388,15 @@ export default function ChatAssistant() {
           {!thinking && last?.from === 'bot' && last.chips?.length > 0 && (
             <div className="assistant__chips" aria-label="Câu hỏi gợi ý">
               {last.chips.map((c) => (
-                <button key={c} type="button" className="assistant__chip" onClick={() => ask(c)}>
+                <button
+                  key={c}
+                  type="button"
+                  className="assistant__chip"
+                  onClick={(e) => {
+                    ask(c);
+                    keepFocus(e);
+                  }}
+                >
                   {c}
                 </button>
               ))}
@@ -405,7 +424,7 @@ export default function ChatAssistant() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
-            <Button type="submit" className="btn--sm" disabled={thinking || !input.trim()}>
+            <Button type="submit" className="btn--sm" disabled={thinking || !input.trim()} onClick={keepFocus}>
               Gửi
             </Button>
           </form>
