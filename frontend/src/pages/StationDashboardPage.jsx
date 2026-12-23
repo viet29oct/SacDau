@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useSocketEvent, useSocketResync } from '../api/socket';
-import { END_REASON_LABEL, getStationSessions, laterSession, nextPriceChange, stopSession } from '../api/charging';
+import { CANCEL_REASONS, END_REASON_LABEL, OPEN_STATES, getStationSessions, laterSession, nextPriceChange, stopSession } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import { isReserved, portState } from '../utils/portState';
 import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
+import FoldButton from '../components/ui/FoldButton';
 import Input from '../components/ui/Input';
 import '../styles/ops.css';
 
@@ -13,6 +14,7 @@ const SESSIONS_SHOWN = 10;
 const ALERTS_SHOWN = 5;
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
+const formatKwh = (n) => `${Number(n ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh`;
 const formatTime = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 const formatDateTime = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -66,6 +68,13 @@ const SESSION_STATE = {
   cancelled: { text: 'Không bắt đầu được', tone: 'neutral' },
 };
 
+// Nhãn dùng chung viết cho tài xế ("Bạn dừng"), ở đây người đọc là nhân viên
+const STAFF_REASON_LABEL = { ...END_REASON_LABEL, user_stop: 'Khách dừng' };
+// Dừng bình thường (đủ mức, rút súng, đầy pin...) thì không ghi gì ở dòng, chỉ nêu lý do bất thường
+const PROBLEM_REASONS = [...CANCEL_REASONS, 'offline_timeout', 'over_temp', 'device_fault', 'device_restart', 'lost_signal', 'manual_close'];
+const problemText = (s) => (PROBLEM_REASONS.includes(s.endReason) ? STAFF_REASON_LABEL[s.endReason] : null);
+const driverText = (s) => (s.userId == null ? 'không rõ tài xế' : `tài xế #${s.userId}`);
+
 // Câu hiện cho loại cảnh báo trang tự đặt; loại khác dùng message backend gửi
 const ALERT_TEXT = {
   unexpected_charging: 'Cổng báo đang sạc mà không có phiên hợp lệ, đã gửi lệnh dừng',
@@ -89,6 +98,7 @@ function StationDashboardPageContent() {
   const [closing, setClosing] = useState(null); // { session, energyKwh, note }
   const [submitting, setSubmitting] = useState(false);
   const [stoppingId, setStoppingId] = useState(null);
+  const [openSessionId, setOpenSessionId] = useState(null);
   const [actionError, setActionError] = useState('');
   const [actionDone, setActionDone] = useState('');
 
@@ -287,6 +297,11 @@ function StationDashboardPageContent() {
 
   const stats = station ? todayStats(station, sessions) : null;
   const stationIncidents = incidents.filter((i) => i.stationId === station?.id);
+  // Phiên cần kiểm tra đứng trước. Phiên đang chạy hiện hết, không tính vào giới hạn của bảng bên dưới
+  const liveSessions = sessions
+    .filter((s) => OPEN_STATES.includes(s.state))
+    .sort((a, b) => Number(b.needsReview) - Number(a.needsReview));
+  const pastSessions = sessions.filter((s) => !OPEN_STATES.includes(s.state)).slice(0, SESSIONS_SHOWN);
   const portOf = (portId) => station?.ports.find((p) => p.id === portId);
   // force-close chỉ admin gọi được, khi phiên đang sạc và (cổng offline hoặc phiên needsReview)
   const canForceClose = (s) =>
@@ -478,43 +493,33 @@ function StationDashboardPageContent() {
           {sessions.length === 0 ? (
             <p className="ops-empty">Trạm chưa có phiên sạc nào.</p>
           ) : (
-            <div className="ops-table-wrap">
-              <table className="ops-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Mã phiên</th>
-                    <th scope="col">Tài xế</th>
-                    <th scope="col">Cổng</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col" className="num">
-                      Điện năng
-                    </th>
-                    <th scope="col" className="num">
-                      Tiền
-                    </th>
-                    <th scope="col">Lý do</th>
-                    <th scope="col" className="num">
-                      <span className="visually-hidden">Thao tác</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sessions.slice(0, SESSIONS_SHOWN).map((s) => {
-                    const st = SESSION_STATE[s.state] ?? { text: s.state ?? '—', tone: 'neutral' };
-                    const money = s.cost ?? s.energyCost;
+            <>
+              {liveSessions.length === 0 ? (
+                <p className="ops-empty">Không có phiên nào đang chạy.</p>
+              ) : (
+                <ul className="ops-live" aria-label="Phiên đang chạy">
+                  {liveSessions.map((s) => {
+                    const stopping = s.state !== 'finished' && !!s.stopRequestedAt;
+                    const st = stopping ? { text: 'Đang dừng…', tone: 'warn' } : SESSION_STATE[s.state];
                     return (
-                      <tr key={s.id} className={s.needsReview ? 'ops-row--down' : undefined}>
-                        <td>#{s.id}</td>
-                        <td>{s.userId == null ? '—' : `#${s.userId}`}</td>
-                        <td>{s.portCode ?? '—'}</td>
-                        <td>
+                      <li key={s.id} className={`ops-live__item${s.needsReview ? ' ops-live__item--down' : ''}`}>
+                        <div className="ops-live__main">
+                          <strong className="ops-live__port">{s.portCode ?? '—'}</strong>
                           <span className={`ops-chip ops-chip--${st.tone}`}>{st.text}</span>
-                          {s.needsReview && <p className="form-note">Cần kiểm tra</p>}
-                        </td>
-                        <td className="num">{Number(s.energyKwh ?? 0).toLocaleString('vi-VN')} kWh</td>
-                        <td className="num">{money == null ? '—' : formatVnd(money)}</td>
-                        <td>{END_REASON_LABEL[s.endReason] ?? '—'}</td>
-                        <td className="num">
+                          {s.needsReview && <span className="ops-chip ops-chip--down">Cần kiểm tra</span>}
+                        </div>
+                        <p className="ops-live__figure">{formatKwh(s.energyKwh)}</p>
+                        <p className="form-note">
+                          Từ {formatDateTime(s.startedAt)} · {driverText(s)}
+                        </p>
+                        {stopping && (
+                          <p className="form-note" role="status">
+                            {portOf(s.portId)?.online === false
+                              ? 'Đã gửi lệnh dừng. Trụ đang mất kết nối, có mạng lại sẽ dừng.'
+                              : 'Đã gửi lệnh dừng, đang chờ trụ trả lời.'}
+                          </p>
+                        )}
+                        {(canStop(s) || canForceClose(s)) && (
                           <div className="ops-actions">
                             {canStop(s) && (
                               <Button
@@ -540,13 +545,68 @@ function StationDashboardPageContent() {
                               </Button>
                             )}
                           </div>
-                        </td>
-                      </tr>
+                        )}
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </ul>
+              )}
+              {pastSessions.length > 0 && (
+                <div className="ops-table-wrap">
+                  <table className="ops-table ops-table--fold">
+                    <caption className="ops-table__caption">{pastSessions.length} phiên gần nhất đã kết thúc</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Cổng</th>
+                        <th scope="col">Bắt đầu</th>
+                        <th scope="col" className="num">
+                          Tiền
+                        </th>
+                        <th scope="col" className="ops-table__toggle-col">
+                          <span className="visually-hidden">Chi tiết</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pastSessions.map((s) => {
+                        const isOpen = openSessionId === s.id;
+                        const problem = problemText(s);
+                        const toggle = () => setOpenSessionId(isOpen ? null : s.id);
+                        return (
+                          <Fragment key={s.id}>
+                            <tr className={`ops-row--pick${s.needsReview ? ' ops-row--down' : ''}`} onClick={toggle}>
+                              <td>
+                                <strong>{s.portCode ?? '—'}</strong>
+                                {problem && <p className="form-note">{problem}</p>}
+                                {s.needsReview && <p className="form-note">Cần kiểm tra</p>}
+                              </td>
+                              <td>{formatDateTime(s.startedAt)}</td>
+                              <td className="num">{s.cost == null ? '—' : formatVnd(s.cost)}</td>
+                              <td className="ops-table__toggle-col">
+                                <FoldButton open={isOpen} controls={`session-${s.id}`} label={`Chi tiết phiên #${s.id}`} onClick={toggle} />
+                              </td>
+                            </tr>
+                            {isOpen && (
+                              <tr className="ops-detail" id={`session-${s.id}`}>
+                                <td colSpan={4}>
+                                  <dl className="ops-facts">
+                                    <div><dt>Mã phiên</dt><dd>#{s.id}</dd></div>
+                                    <div><dt>Tài xế</dt><dd>{s.userId == null ? '—' : `#${s.userId}`}</dd></div>
+                                    <div><dt>Điện năng</dt><dd>{formatKwh(s.energyKwh)}</dd></div>
+                                    <div><dt>Trạng thái</dt><dd>{SESSION_STATE[s.state]?.text ?? s.state ?? '—'}</dd></div>
+                                    <div><dt>Lý do dừng</dt><dd>{STAFF_REASON_LABEL[s.endReason] ?? '—'}</dd></div>
+                                  </dl>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
           {closing && (
             <form onSubmit={submitForceClose} className="ops-inline-form">

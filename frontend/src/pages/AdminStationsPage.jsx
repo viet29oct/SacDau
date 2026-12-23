@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../api/client';
 import {
@@ -12,6 +12,7 @@ import {
   updatePortPower,
 } from '../api/charging';
 import Button from '../components/ui/Button';
+import FoldButton from '../components/ui/FoldButton';
 import Input from '../components/ui/Input';
 import '../styles/ops.css';
 
@@ -22,6 +23,15 @@ const pricesText = (prices) =>
   prices ? `${PRICE_BANDS.map((b) => `${BAND_LABEL[b]} ${Number(prices[b]).toLocaleString('vi-VN')}`.replaceAll(' ', '\u00a0')).join(' · ')} đ/kWh` : '—';
 const mapPrices = (prices, fn) => Object.fromEntries(PRICE_BANDS.map((b) => [b, fn(prices[b])]));
 const MAX_PORTS = 10;
+// "2 cổng · 22–60 kW"
+const portsText = (ports) => {
+  if (ports.length === 0) return 'Chưa có cổng';
+  const kw = ports.map((p) => p.maxPowerKw);
+  const [min, max] = [Math.min(...kw), Math.max(...kw)];
+  return `${ports.length} cổng · ${min === max ? min : `${min}–${max}`}\u00a0kW`;
+};
+// Bỏ dấu để gõ "binh" cũng ra "Bình"
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 
 // Ảnh QR trỏ tới trang sạc của cổng; tạo trong trình duyệt, không gọi dịch vụ ngoài
 function PortQr({ url, code }) {
@@ -77,6 +87,8 @@ export default function AdminStationsPage() {
   const savingTiersRef = useRef(false);
   const [powerEdit, setPowerEdit] = useState(null); // { portId, value, error }
   const [printId, setPrintId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [openId, setOpenId] = useState(null);
 
   useEffect(() => {
     Promise.all([api.get('/stations/managed'), api.get('/users')])
@@ -102,6 +114,11 @@ export default function AdminStationsPage() {
 
   const ownerName = (id) => owners.find((o) => o.id === id)?.name ?? (id ? `#${id}` : null);
   const replace = (updated) => setStations((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+
+  function toggleStation(id) {
+    setPowerEdit(null);
+    setOpenId((current) => (current === id ? null : id));
+  }
 
   function startEdit(st) {
     setFormError('');
@@ -136,6 +153,9 @@ export default function AdminStationsPage() {
       } else {
         const created = await api.post('/stations', toBody(form, { create: true }));
         setStations((list) => [...list, created]);
+        // Mở sẵn trạm vừa tạo để phân công quản lý ngay
+        setSearch('');
+        setOpenId(created.id);
         setDone(
           `Đã tạo ${created.name} với ${created.ports.length} cổng. Phân công quản lý trạm, và tạo tài khoản MQTT cho mã trạm (mosquitto/README.md).`,
         );
@@ -232,6 +252,10 @@ export default function AdminStationsPage() {
   }
 
   const printStation = stations.find((s) => s.id === printId) ?? null;
+  const needle = plain(search.trim());
+  const shown = stations.filter((s) =>
+    plain([s.name, ownerName(s.ownerId) ?? '', ...s.ports.map((p) => p.code ?? '')].join(' ')).includes(needle),
+  );
   const activeCount = stations.filter((s) => s.isActive).length;
   const inactiveCount = stations.length - activeCount;
 
@@ -497,133 +521,173 @@ export default function AdminStationsPage() {
         <section className="ops-card" aria-label="Danh sách trạm">
           <div className="ops-card__head">
             <h2 className="ops-card__title">Danh sách trạm</h2>
-            <span className="ops-chip ops-chip--free">{activeCount} đang hoạt động</span>
+            {stations.length > 0 && (
+              <input
+                id="station-search"
+                type="search"
+                aria-label="Tìm trạm"
+                placeholder="Tìm tên trạm, mã cổng, quản lý"
+                className="field__input ops-search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            )}
           </div>
           {stations.length === 0 ? (
             <p className="ops-empty">Chưa có trạm nào.</p>
+          ) : shown.length === 0 ? (
+            <div className="ops-empty">
+              <p>Không có trạm nào khớp &quot;{search.trim()}&quot;.</p>
+              <Button variant="secondary" className="btn--sm" onClick={() => setSearch('')}>
+                Xoá tìm kiếm
+              </Button>
+            </div>
           ) : (
             <div className="ops-table-wrap">
-              <table className="ops-table">
+              <table className="ops-table ops-table--fold">
                 <thead>
                   <tr>
                     <th scope="col">Trạm</th>
                     <th scope="col">Cổng</th>
-                    <th scope="col">Quản lý</th>
-                    <th scope="col" className="num">
-                      <span className="visually-hidden">Thao tác</span>
+                    <th scope="col" className="ops-table__opt">Quản lý</th>
+                    <th scope="col" className="ops-table__toggle-col">
+                      <span className="visually-hidden">Chi tiết</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {stations.map((st) => (
-                    <tr key={st.id} className={st.isActive ? undefined : 'ops-row--down'}>
-                      <td>
-                        <div className="ops-actions ops-actions--start">
-                          <strong>{st.name}</strong>
-                          <span className={`ops-chip ${st.isActive ? 'ops-chip--free' : 'ops-chip--down'}`}>
-                            {st.isActive ? 'Đang hoạt động' : 'Đã ngừng hoạt động'}
-                          </span>
-                        </div>
-                        <p className="form-note">
-                          {st.location.lat.toFixed(4)}, {st.location.lng.toFixed(4)}
-                        </p>
-                        <p className="form-note">
-                          {st.ownerId == null
-                            ? 'Công ty tự vận hành, không chia'
-                            : `Chia đối tác ${st.partnerSharePercent}% tiền điện`}
-                        </p>
-                      </td>
-                      <td>
-                        {st.ports.map((port) => {
-                          const editing = powerEdit?.portId === port.id;
-                          return (
-                            <div key={port.id}>
-                              <p className="form-note">
-                                <strong>{port.code ?? '—'}</strong> · {port.maxPowerKw ?? '—'} kW · {pricesText(port.prices)}
-                              </p>
-                              {editing ? (
-                                <div className="ops-actions ops-actions--start">
-                                  <Input
-                                    id={`power-${port.id}`}
-                                    label={`${port.code} (kW)`}
-                                    type="number"
-                                    min="1"
-                                    step="any"
-                                    value={powerEdit.value}
-                                    onChange={(e) => setPowerEdit({ ...powerEdit, value: e.target.value })}
-                                  />
-                                  <Button className="btn--sm" disabled={powerEdit.busy} aria-busy={powerEdit.busy || undefined} onClick={() => savePower(st, port)}>
-                                    Lưu
-                                  </Button>
-                                  <Button variant="secondary" className="btn--sm" onClick={() => setPowerEdit(null)}>
-                                    Thôi
-                                  </Button>
-                                  {powerEdit.error && (
-                                    <p className="ops-banner ops-banner--err" role="alert">
-                                      {powerEdit.error}
-                                    </p>
-                                  )}
+                  {shown.map((st) => {
+                    const isOpen = openId === st.id;
+                    return (
+                      <Fragment key={st.id}>
+                        <tr className={`ops-row--pick${st.isActive ? '' : ' ops-row--down'}`} onClick={() => toggleStation(st.id)}>
+                          <td>
+                            <strong>{st.name}</strong>
+                            {!st.isActive && <p className="form-note">Đã ngừng hoạt động</p>}
+                          </td>
+                          <td>{portsText(st.ports)}</td>
+                          <td className="ops-table__opt">{ownerName(st.ownerId) ?? 'Chưa phân công'}</td>
+                          <td className="ops-table__toggle-col">
+                            <FoldButton
+                              open={isOpen}
+                              controls={`station-${st.id}`}
+                              label={`Chi tiết ${st.name}`}
+                              onClick={() => toggleStation(st.id)}
+                            />
+                          </td>
+                        </tr>
+                        {isOpen && (
+                          <tr className="ops-detail" id={`station-${st.id}`}>
+                            <td colSpan={4}>
+                              <ul className="ops-ports">
+                                {st.ports.map((port) => {
+                                  const editing = powerEdit?.portId === port.id;
+                                  return (
+                                    <li key={port.id}>
+                                      <span>
+                                        <strong>{port.code ?? '—'}</strong> · {port.maxPowerKw ?? '—'} kW
+                                      </span>
+                                      {editing ? (
+                                        <div className="ops-actions ops-actions--start">
+                                          <Input
+                                            id={`power-${port.id}`}
+                                            label={`${port.code} (kW)`}
+                                            type="number"
+                                            min="1"
+                                            step="any"
+                                            value={powerEdit.value}
+                                            onChange={(e) => setPowerEdit({ ...powerEdit, value: e.target.value })}
+                                          />
+                                          <Button className="btn--sm" disabled={powerEdit.busy} aria-busy={powerEdit.busy || undefined} onClick={() => savePower(st, port)}>
+                                            Lưu
+                                          </Button>
+                                          <Button variant="secondary" className="btn--sm" onClick={() => setPowerEdit(null)}>
+                                            Thôi
+                                          </Button>
+                                          {powerEdit.error && (
+                                            <p className="ops-banner ops-banner--err" role="alert">
+                                              {powerEdit.error}
+                                            </p>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        st.isActive && (
+                                          <button
+                                            type="button"
+                                            className="ops-textbtn"
+                                            aria-label={`Sửa công suất cổng ${port.code}`}
+                                            onClick={() => setPowerEdit({ portId: port.id, value: String(port.maxPowerKw ?? ''), error: '' })}
+                                          >
+                                            Sửa công suất
+                                          </button>
+                                        )
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                              <dl className="ops-facts">
+                                <div>
+                                  <dt>Quản lý</dt>
+                                  <dd>
+                                    {st.isActive ? (
+                                      <select
+                                        id={`owner-${st.id}`}
+                                        name={`owner-${st.id}`}
+                                        aria-label={`Quản lý của ${st.name}`}
+                                        className="field__input ops-select-sm"
+                                        disabled={busyId === st.id}
+                                        value={st.ownerId ?? ''}
+                                        onChange={(e) => assignOwner(st, e.target.value)}
+                                      >
+                                        {!st.ownerId && <option value="">Chưa phân công</option>}
+                                        {owners.map((o) => (
+                                          <option key={o.id} value={o.id} disabled={!o.isActive}>
+                                            {o.isActive ? o.name : `${o.name} (đã khoá)`}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : (
+                                      ownerName(st.ownerId) ?? '—'
+                                    )}
+                                  </dd>
                                 </div>
-                              ) : (
-                                st.isActive && (
+                                <div>
+                                  <dt>Chia đối tác</dt>
+                                  <dd>{st.ownerId == null ? 'Không chia' : `${st.partnerSharePercent}% tiền điện`}</dd>
+                                </div>
+                                <div>
+                                  <dt>Toạ độ</dt>
+                                  <dd>
+                                    {st.location.lat.toFixed(4)}, {st.location.lng.toFixed(4)}
+                                  </dd>
+                                </div>
+                              </dl>
+                              {st.isActive && (
+                                <div className="ops-actions ops-actions--start">
+                                  <Button variant="secondary" className="btn--sm" onClick={() => startEdit(st)}>
+                                    Sửa trạm
+                                  </Button>
+                                  <Button variant="secondary" className="btn--sm" onClick={() => setPrintId(st.id)}>
+                                    In mã QR
+                                  </Button>
                                   <Button
                                     variant="secondary"
                                     className="btn--sm"
-                                    onClick={() => setPowerEdit({ portId: port.id, value: String(port.maxPowerKw ?? ''), error: '' })}
+                                    disabled={busyId === st.id}
+                                    aria-busy={busyId === st.id || undefined}
+                                    onClick={() => deactivate(st)}
                                   >
-                                    Sửa công suất
+                                    Ngừng trạm
                                   </Button>
-                                )
+                                </div>
                               )}
-                            </div>
-                          );
-                        })}
-                      </td>
-                      <td>
-                        {st.isActive ? (
-                          <select
-                            id={`owner-${st.id}`}
-                            name={`owner-${st.id}`}
-                            aria-label={`Quản lý của ${st.name}`}
-                            className="field__input ops-select-sm"
-                            disabled={busyId === st.id}
-                            value={st.ownerId ?? ''}
-                            onChange={(e) => assignOwner(st, e.target.value)}
-                          >
-                            {!st.ownerId && <option value="">Chưa phân công</option>}
-                            {owners.map((o) => (
-                              <option key={o.id} value={o.id} disabled={!o.isActive}>
-                                {o.isActive ? o.name : `${o.name} (đã khoá)`}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          ownerName(st.ownerId) ?? '—'
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td className="num">
-                        {st.isActive && (
-                          <div className="ops-actions">
-                            <Button variant="secondary" className="btn--sm" onClick={() => startEdit(st)}>
-                              Sửa
-                            </Button>
-                            <Button
-                              variant="secondary"
-                              className="btn--sm"
-                              disabled={busyId === st.id}
-                              aria-busy={busyId === st.id || undefined}
-                              onClick={() => deactivate(st)}
-                            >
-                              Ngừng
-                            </Button>
-                            <Button variant="secondary" className="btn--sm" onClick={() => setPrintId(st.id)}>
-                              In mã QR
-                            </Button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

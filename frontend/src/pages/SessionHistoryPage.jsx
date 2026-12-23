@@ -20,6 +20,13 @@ const when = (iso) => {
   const p = vnParts(iso);
   return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 };
+// "36 phút", "1 giờ 5 phút"
+const duration = (from, to) => {
+  if (!from || !to) return '—';
+  const min = Math.max(0, Math.round((new Date(to) - new Date(from)) / 60000));
+  const hours = Math.floor(min / 60);
+  return [hours > 0 && `${hours} giờ`, (min % 60 > 0 || hours === 0) && `${min % 60} phút`].filter(Boolean).join(' ');
+};
 const placeOf = (s) => {
   if (!s.stationName && !s.portCode) return '—';
   return (
@@ -205,24 +212,45 @@ export default function SessionHistoryPage() {
                           <tr className="hs-tr-inv">
                             <td colSpan={6}>
                               <div id={panelId} className="hs-invoice keep-motion">
-                                <dl className="hs-det__rows">
-                                  <div><dt>Mã phiên</dt><dd>#{s.id}</dd></div>
-                                  <div><dt>Bắt đầu</dt><dd>{when(s.startedAt)}</dd></div>
-                                  <div><dt>Dừng sạc</dt><dd>{when(s.finishedAt)}</dd></div>
-                                  <div><dt>Rút súng</dt><dd>{when(s.endedAt)}</dd></div>
-                                  {s.energyBands.length < 2 && (
-                                    <div><dt>Đơn giá</dt><dd>{s.unitPrice == null ? '—' : `${vnd(s.energyBands[0]?.pricePerKwh ?? s.unitPrice)}/kWh`}</dd></div>
-                                  )}
-                                  <div><dt>Mức tiền đã chọn</dt><dd>{money(s.amountLimit)} (≈ {kwh3(s.maxEnergyKwh)} kWh)</dd></div>
-                                  <div><dt>Điện năng</dt><dd>{kwh3(s.energyKwh)} kWh</dd></div>
-                                  {s.energyBands.length > 1 && s.energyBands.map((b) => (
-                                    <div key={b.band}><dt>Giờ {BAND_LABEL[b.band].toLowerCase()}</dt><dd>{kwh3(b.energyKwh)} kWh × {vnd(b.pricePerKwh)} = {vnd(b.cost)}</dd></div>
-                                  ))}
-                                  <div><dt>Tiền điện</dt><dd>{money(s.energyCost)}</dd></div>
-                                  <div><dt>Phí chiếm chỗ</dt><dd>{money(s.idleFee)} ({s.idleMinutes ?? '—'} phút)</dd></div>
-                                  <div><dt>Tổng</dt><dd>{money(s.cost)}</dd></div>
-                                  <div><dt>Lý do dừng</dt><dd>{reasonText}</dd></div>
-                                </dl>
+                                {!cancelled && (
+                                  <>
+                                    <dl className="hs-facts">
+                                      <div><dt>Tổng tiền</dt><dd>{money(s.cost)}</dd></div>
+                                      <div><dt>Điện đã sạc</dt><dd>{kwh3(s.energyKwh)} kWh</dd></div>
+                                      <div><dt>Thời gian sạc</dt><dd>{duration(s.startedAt, s.finishedAt ?? s.endedAt)}</dd></div>
+                                    </dl>
+                                    <p className="hs-facts__note">
+                                      {reasonText}
+                                      {Number(s.idleFee) > 0 && ` · gồm ${vnd(s.idleFee)} phí chiếm chỗ (${s.idleMinutes ?? '—'} phút)`}
+                                    </p>
+                                  </>
+                                )}
+                                <details className="hs-more" open={cancelled || undefined}>
+                                  <summary>Xem chi tiết</summary>
+                                  <dl className="hs-det__rows">
+                                    <div><dt>Mã phiên</dt><dd>#{s.id}</dd></div>
+                                    <div><dt>Bắt đầu</dt><dd>{when(s.startedAt)}</dd></div>
+                                    {!cancelled && (
+                                      <>
+                                        <div><dt>Dừng sạc</dt><dd>{when(s.finishedAt)}</dd></div>
+                                        <div><dt>Rút súng</dt><dd>{when(s.endedAt)}</dd></div>
+                                      </>
+                                    )}
+                                    <div><dt>Mức tiền đã chọn</dt><dd>{money(s.amountLimit)} (≈ {kwh3(s.maxEnergyKwh)} kWh)</dd></div>
+                                    {!cancelled && (
+                                      <>
+                                        {s.energyBands.length < 2 && (
+                                          <div><dt>Đơn giá</dt><dd>{s.unitPrice == null ? '—' : `${vnd(s.energyBands[0]?.pricePerKwh ?? s.unitPrice)}/kWh`}</dd></div>
+                                        )}
+                                        {s.energyBands.length > 1 && s.energyBands.map((b) => (
+                                          <div key={b.band}><dt>Giờ {BAND_LABEL[b.band].toLowerCase()}</dt><dd>{kwh3(b.energyKwh)} kWh × {vnd(b.pricePerKwh)} = {vnd(b.cost)}</dd></div>
+                                        ))}
+                                        <div><dt>Tiền điện</dt><dd>{money(s.energyCost)}</dd></div>
+                                        <div><dt>Phí chiếm chỗ</dt><dd>{money(s.idleFee)} ({s.idleMinutes ?? '—'} phút)</dd></div>
+                                      </>
+                                    )}
+                                  </dl>
+                                </details>
                               </div>
                             </td>
                           </tr>
