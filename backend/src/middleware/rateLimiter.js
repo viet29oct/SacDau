@@ -1,5 +1,6 @@
-const rateLimit = require('express-rate-limit');
+const { rateLimit, MemoryStore } = require('express-rate-limit');
 const { fail } = require('../utils/http');
+const rules = require('../config/rules');
 
 // Chống brute force /auth/login: tối đa 10 lần thử / 15 phút / IP
 const loginRateLimiter = rateLimit({
@@ -24,4 +25,29 @@ const registerRateLimiter = rateLimit({
   },
 });
 
-module.exports = { loginRateLimiter, registerRateLimiter };
+// Trợ lý AI: hạn mức miễn phí của Gemini tính chung cả project, một người hỏi dồn là cả web hết lượt.
+// Đếm theo tài khoản nên phải đặt sau authMiddleware.
+const assistantLimiter = (options, message) =>
+  rateLimit({
+    ...options,
+    keyGenerator: (req) => String(req.user.id),
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      fail(res, 429, 'TOO_MANY_REQUESTS', message);
+    },
+  });
+const assistantMinuteLimiter = assistantLimiter(
+  { windowMs: 60 * 1000, limit: rules.ASSISTANT_PER_MINUTE },
+  'Bạn hỏi trợ lý AI hơi nhanh, chờ một phút rồi hỏi tiếp nhé',
+);
+const assistantDayStore = new MemoryStore();
+const assistantDayLimiter = assistantLimiter(
+  { windowMs: 24 * 60 * 60 * 1000, limit: rules.ASSISTANT_PER_DAY, store: assistantDayStore },
+  'Bạn đã dùng hết lượt hỏi trợ lý AI hôm nay',
+);
+// Route tự trả lại lượt khi câu hỏi chưa tốn hạn mức Gemini. Không dùng skipFailedRequests: nó trả lại cả khi
+// client ngắt kết nối giữa chừng, mà lúc đó Gemini đã nhận câu hỏi rồi.
+const refundAssistantDay = (userId) => assistantDayStore.decrement(String(userId));
+
+module.exports = { loginRateLimiter, registerRateLimiter, assistantMinuteLimiter, assistantDayLimiter, refundAssistantDay };

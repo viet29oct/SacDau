@@ -1245,3 +1245,9 @@
 @media (max-width: 40rem) {
   .st-panel, .st-panel:has(.st-list) { background: rgb(255 255 255 / 0.96); }
 }
+
+/* Màn thấp: khung trợ lý chiếm hết chiều cao như các trang khác, đè lên header nổi (z-index 40) */
+@media (max-height: 38rem) {
+  .st-shell .assistant:has(.assistant__panel) { top: auto; bottom: var(--space-sm); z-index: 45; }
+  .st-shell .assistant__panel { height: calc(100dvh - 2 * var(--space-sm)); }
+}
