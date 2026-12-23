@@ -249,7 +249,7 @@ Giữ trụ:      confirmed ─có điện vào xe─► completed
 
 ## 13. Trợ lý hỏi đáp
 
-Chỉ cho tài xế đã đăng nhập, trên trang Tìm trạm và trang chủ. Hai tầng:
+Chỉ cho tài xế đã đăng nhập, trên trang Tìm trạm và "Trang của tôi". Hai tầng:
 
 ```
 Tài xế gõ câu hỏi (≤ 300 ký tự)
@@ -266,7 +266,7 @@ Câu lẫn hai ý ("giá sạc và giá vàng"): trả lời phần trạm sạc
 
 Câu báo cháy, khói, rò điện luôn được bộ luật trả lời ngay (tránh xa, gọi 114), kể cả khi AI hoặc API đang lỗi. Hỏi cho biết như "trời mưa sạc có bị giật điện không" thì vẫn để AI, AI lỗi mới dùng câu viết sẵn đó.
 
-Gemini lỗi, quá giờ, trả lời bị cắt giữa chừng, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết.
+Gemini lỗi, quá giờ, trả lời bị cắt giữa chừng, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết. Câu đúng lĩnh vực mà câu viết sẵn nào cũng lạc ý (hợp tác đặt trạm, số dư của người khác) thì hỏi lại, không đoán.
 
 **RAG:** tài liệu viết cho tài xế ở `backend/knowledge/*.md`, mỗi mục `##` là một đoạn, nạp vào bảng `kb_chunks` bằng `npm run kb:load`. Tìm đoạn bằng cả embedding và từ khoá; embedding lỗi hoặc quá 2,5 giây thì dùng riêng từ khoá. Tài liệu **không ghi số tiền**, giá và phí luôn lấy qua tool. Đổi luật ở file này thì sửa cả tài liệu rồi nạp lại.
 

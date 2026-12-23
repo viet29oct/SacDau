@@ -16,7 +16,7 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 - Theo dõi kWh và số tiền real-time, nhận cảnh báo pin đầy / phí chiếm chỗ (khi đang mở trang)
 - Ví trả trước: nạp qua VNPay, xem lịch sử cộng trừ
 - Giữ trụ miễn phí 30 phút
-- Trợ lý hỏi đáp ở trang Tìm trạm và trang chủ: câu đơn giản trả lời theo luật viết sẵn, câu phức tạp do AI (Gemini) trả lời dựa trên tài liệu của SacDau (RAG) và dữ liệu trạm, giá lấy từ API. AI chỉ đọc, không thao tác thay tài xế
+- Trợ lý hỏi đáp ở trang Tìm trạm và "Trang của tôi": câu đơn giản trả lời theo luật viết sẵn, câu phức tạp do AI (Gemini) trả lời dựa trên tài liệu của SacDau (RAG) và dữ liệu trạm, giá lấy từ API. AI chỉ đọc, không thao tác thay tài xế
 
 **Đối tác mặt bằng** (`owner`, admin tạo — không tự đăng ký)
 - Xem trạng thái, phiên sạc, sự cố, doanh thu của trạm mình

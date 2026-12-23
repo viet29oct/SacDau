@@ -127,6 +127,11 @@ const ABOUT_US = [
   'ví tôi', 'ví mình', 'ví của', 'trong ví', 'nạp tiền', 'tài khoản', 'mật khẩu', 'web có', 'web này', 'trang này', 'app này',
 ];
 
+// Đúng lĩnh vực nhưng câu viết sẵn nào cũng lạc ý ("hợp tác đặt trạm ở quán" không hỏi cách giữ trụ): AI lỗi thì hỏi lại
+const NO_READY_ANSWER = ['hợp tác', 'nhượng quyền', 'lắp trạm', 'lắp trụ', 'người dùng khác', 'tài khoản khác', 'ví người khác', 'ví của người khác', 'số dư người khác', 'số dư của người khác'];
+// Bỏ dấu thì "ngồi chờ trong lúc sạc" thành "chỗ trống"
+const WAIT_DURING = /(?<!\p{L})chờ trong(?!\p{L})/gu;
+
 // Có từ này thì câu đang nói về trạm sạc; từ khoá yếu mới được tính.
 // Không dùng "tram"/"cong" đứng riêng: bỏ dấu thì trùng "trăm", "công", "cộng".
 const DOMAIN = [
@@ -155,7 +160,7 @@ const DANGER_INTENT = {
 const POLITE = 'bạn mình tôi em anh chị ad admin shop bot ơi ôi à ạ a nhé nha với voi vậy nhiều rồi được cảm ơn'.split(' ');
 
 // strong: tự đủ nghĩa; weak: cần từ DOMAIN; social: chỉ khi cả câu là chữ xã giao và không khớp gì khác.
-// example: câu gợi ý khi phải hỏi lại. Điểm bằng nhau thì chủ đề đứng trước thắng.
+// example: câu gợi ý khi phải hỏi lại. alone: không ghép thêm chủ đề thứ hai. Điểm bằng nhau thì chủ đề đứng trước thắng.
 const INTENTS = [
   {
     id: 'freePorts',
@@ -172,7 +177,7 @@ const INTENTS = [
     strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'giu tru', 'dat truoc', 'dat tram', 'dat cong', 'huy dat', 'huy dat cho', 'huy booking', 'booking', 'check in', 'checkin', 'ma check in', 'ma checkin', 'tra coc', 'dat coc', 'tien coc', 'hoan coc', 'mat coc', 'giu tru truoc', 'giu cong', 'giu 30 phut', 'huy giu', 'het gio giu', 'qua gio giu'],
     weak: ['dat lich', 'coc', 'den tram', 'toi tram', 'giu'],
     answer: () =>
-      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Đổi ý thì bấm "Huỷ giữ" ở trang chủ hoặc trang sạc\n• Giữ mà không sạc đủ 90 phút trong 24 giờ thì tạm không giữ được, nhưng tới trạm quét QR vẫn sạc bình thường`,
+      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Đổi ý thì bấm "Huỷ giữ trụ" ở "Trang của tôi", hoặc "Huỷ giữ" ở trang sạc\n• Giữ mà không sạc đủ 90 phút trong 24 giờ thì tạm không giữ được, nhưng tới trạm quét QR vẫn sạc bình thường`,
   },
   {
     id: 'howToCharge',
@@ -191,6 +196,26 @@ const INTENTS = [
     weak: [],
   },
   {
+    id: 'topupPending',
+    kind: 'text',
+    example: 'Nạp rồi mà ví chưa có tiền?',
+    strong: ['nap tien roi', 'nap vi roi', 'nap roi', 'da nap tien', 'da nap vi', 'nap tien ma chua', 'nap vi ma chua', 'nap ma chua', 'thanh toan roi', 'chua thay cong', 'chua cong tien', 'chua thay tien', 'chua nhan duoc tien', 'chua vao vi', 'tien chua vao', 'vi chua co tien'],
+    weak: [],
+    answer: () =>
+      'Tiền chỉ vào ví khi VNPay xác nhận, thường mất ít phút. Bạn tải lại trang "Ví" sau ít phút nhé.\n• VNPay xác nhận muộn thì tiền vẫn được cộng, và chỉ cộng một lần.\n• Đừng thanh toán lại ngay cho cùng một lần nạp.',
+  },
+  {
+    id: 'history',
+    kind: 'text',
+    example: 'Lịch sử sạc ở đâu?',
+    // "Lần sạc gần nhất hết bao nhiêu" không hỏi bảng giá
+    alone: true,
+    strong: ['lich su sac', 'lan sac gan nhat', 'lan sac truoc', 'lan sac vua roi', 'phien gan nhat', 'phien sac gan nhat', 'phien truoc', 'phien da sac', 'thang nay toi', 'thang truoc toi', 'hom qua toi sac'],
+    weak: ['lich su'],
+    answer: () =>
+      'Bạn xem ở mục "Lịch sử": mỗi phiên có thời gian, số kWh, tiền điện, phí chiếm chỗ và lý do dừng.',
+  },
+  {
     id: 'wallet',
     kind: 'text',
     example: 'Nạp ví thế nào?',
@@ -203,7 +228,7 @@ const INTENTS = [
     id: 'idleFee',
     kind: 'text',
     example: 'Phí chiếm chỗ là gì?',
-    strong: ['chiem cho', 'day pin', 'xe day'],
+    strong: ['chiem cho', 'day pin', 'xe day', 'quen rut', 'chua rut sung', 'rut sung muon', 'rut sung tre'],
     weak: ['phat', 'qua gio', 'de xe', 'de lau'],
     answer: () =>
       `Sạc đã dừng (đủ mức bạn chọn, bạn bấm Dừng hoặc xe đầy pin) mà chưa rút súng thì sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)} mỗi phiên, trừ vào ví khi rút súng.`,
@@ -212,8 +237,8 @@ const INTENTS = [
     id: 'price',
     kind: 'text',
     example: 'Giá sạc bao nhiêu?',
-    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu', 'cao diem', 'thap diem', 'gio cao diem', 'gio thap diem'],
-    weak: ['gia', 'phi', 'bao nhieu tien', 'chi phi', 'het bao nhieu', 'tinh tien'],
+    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu', 'cao diem', 'thap diem', 'gio cao diem', 'gio thap diem', 'ban dem re', 'ban dem co re'],
+    weak: ['gia', 'phi', 'bao nhieu tien', 'chi phi', 'het bao nhieu', 'tinh tien', 're hon', 'dat hon', 're nhat'],
     answer: () =>
       `Giá mỗi kWh theo công suất trụ, đã gồm VAT (thấp điểm / bình thường / cao điểm):\n${priceLines()}\n${bandHoursText(RULES.priceBands)}.\nMỗi kWh tính theo giá của lúc điện vào xe. Tiền một phiên = tiền điện + phí chiếm chỗ (nếu có), trừ thẳng vào ví. Giá của từng trụ hiện ở trang sạc khi bạn quét QR.`,
   },
@@ -263,10 +288,15 @@ function score(text, phrases) {
   return phrases.reduce((sum, p) => (has(text, p) ? sum + p.split(' ').length : sum), 0);
 }
 
-function best(text, pick) {
+// Chào, cảm ơn chỉ là mào đầu khi câu còn hỏi việc khác
+const TOPICS = INTENTS.filter((i) => !i.social);
+const SMALL_TALK = INTENTS.filter((i) => i.social);
+const OPENERS = ['xin chao', 'chao ban', 'cam on'];
+
+function best(text, pick, intents = TOPICS) {
   let top = null;
   let topScore = 0;
-  for (const intent of INTENTS) {
+  for (const intent of intents) {
     const s = score(text, pick(intent));
     if (s > topScore) {
       top = intent;
@@ -292,6 +322,8 @@ const RELATED = {
   hold: ['Sạc thế nào?', 'Nạp ví thế nào?'],
   howToCharge: ['Nạp ví thế nào?', 'Phí chiếm chỗ là gì?'],
   balance: ['Nạp ví thế nào?', 'Giá sạc bao nhiêu?'],
+  topupPending: ['Ví tôi còn bao nhiêu?', 'Sạc thế nào?'],
+  history: ['Ví tôi còn bao nhiêu?', 'Giá sạc bao nhiêu?'],
   wallet: ['Sạc thế nào?', 'Giá sạc bao nhiêu?'],
   idleFee: ['Giá sạc bao nhiêu?', 'Sạc thế nào?'],
   price: ['Phí chiếm chỗ là gì?', 'Nạp ví thế nào?'],
@@ -314,7 +346,7 @@ function secondIntent(text, first, pick) {
   const firstHits = pick(first).filter((p) => has(text, p));
   let top = null;
   let topScore = 0;
-  for (const intent of INTENTS) {
+  for (const intent of TOPICS) {
     if (intent === first) continue;
     const own = pick(intent).filter((p) => has(text, p) && !firstHits.some((f) => f.includes(p)));
     const s = own.reduce((sum, p) => sum + p.split(' ').length, 0);
@@ -336,7 +368,11 @@ const FILLER = new Set(
 const MONEY_FILLER = { price: ['gia', 'phi', 'tien'], idleFee: ['phi', 'tien'], hold: ['gia', 'phi', 'tien'], wallet: ['tien'], balance: ['tien'] };
 
 // Đủ để đoán chủ đề khi AI lỗi, nhưng câu viết sẵn của chủ đề không trả lời ý này
-const TOPIC_ONLY = new Set(['het gio giu', 'qua gio giu', 'dang sac', 'hoan tien', 'den tram', 'toi tram']);
+const TOPIC_ONLY = new Set([
+  'het gio giu', 'qua gio giu', 'dang sac', 'hoan tien', 'den tram', 'toi tram', 'quen rut', 'chua rut sung', 'rut sung muon', 'rut sung tre',
+  're hon', 'dat hon', 're nhat', 'ban dem re', 'ban dem co re', 'lan sac gan nhat', 'lan sac truoc', 'lan sac vua roi', 'phien gan nhat', 'phien sac gan nhat', 'phien truoc',
+  'thang nay toi', 'thang truoc toi', 'hom qua toi sac',
+]);
 // "… được không" hỏi có làm được không, các câu viết sẵn này chỉ nói số tiền
 const AMOUNT_ONLY = new Set(['price', 'idleFee', 'balance']);
 
@@ -404,15 +440,16 @@ export function classify(rawText) {
 
 // Câu không có (hoặc đã bỏ) phần ngoài lề
 function classifyStation(raw, words) {
-  const text = normalize(words.join(' '));
+  const text = normalize(words.join(' ').replace(WAIT_DURING, 'chờ'));
+  if (without(words, NO_READY_ANSWER).length < words.length) return { type: 'clarify' };
   const inDomain = DOMAIN.some((p) => has(text, p));
 
   const pick = (i) => (inDomain ? [...i.strong, ...i.weak] : i.strong);
-  const strong = best(text, pick);
+  const strong = best(text, pick) ?? best(text, pick, SMALL_TALK);
   if (strong) {
-    const second = secondIntent(text, strong, pick);
+    const second = strong.alone ? null : secondIntent(text, strong, pick);
     const intents = second ? [strong, second].sort((a, b) => firstHit(text, pick(a)) - firstHit(text, pick(b))) : [strong];
-    return { type: 'answer', intent: strong, intents, text, local: isCovered(raw, text, intents, intents.flatMap(pick)) };
+    return { type: 'answer', intent: strong, intents, text, local: isCovered(raw, text, intents, [...intents.flatMap(pick), ...OPENERS]) };
   }
 
   const social = INTENTS.find((i) => i.social && isSocial(words, i.social));
