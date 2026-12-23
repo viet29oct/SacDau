@@ -15,8 +15,10 @@ const ALERTS_SHOWN = 5;
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
 const formatKwh = (n) => `${Number(n ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh`;
-const formatTime = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-const formatDateTime = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+// Giờ Việt Nam dù máy đặt múi giờ khác
+const VN_TZ = 'Asia/Ho_Chi_Minh';
+const formatTime = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit' });
+const formatDateTime = (iso) => new Date(iso).toLocaleString('vi-VN', { timeZone: VN_TZ, dateStyle: 'short', timeStyle: 'short' });
 
 const INCIDENT_LABEL = {
   fault: 'Lỗi thiết bị',
@@ -44,7 +46,7 @@ function portMetaText(port) {
 }
 
 // Ngày theo giờ Việt Nam (YYYY-MM-DD) dù máy đặt múi giờ khác, giống cách /reports cắt ngày
-const vnDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+const vnDay = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ });
 const isToday = (iso) => !!iso && vnDay.format(new Date(iso)) === vnDay.format(new Date());
 
 // Tính từ danh sách phiên + trạng thái cổng đang có, nên cập nhật theo WebSocket như các bảng bên dưới.
