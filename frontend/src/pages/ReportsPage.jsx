@@ -166,28 +166,31 @@ function ReportsPageContent() {
             <p className="ops-empty">Chưa có phiên sạc nào trong khoảng này.</p>
           ) : (
             <>
-              <div className="ops-hour-wrap">
-                <ol className="hour-chart ops-hour-chart" aria-label="Số phiên sạc bắt đầu theo từng giờ">
-                  {hours.map((h) => (
-                    <li
-                      key={h.hour}
-                      className="hour-chart__col"
-                      title={`${h.hour}h: ${h.count} lượt`}
-                      aria-label={`${h.hour} giờ: ${h.count} lượt`}
-                    >
-                      <span className="hour-chart__value">{h.count > 0 && h.count === maxHour ? h.count : ''}</span>
-                      <span
-                        className="hour-chart__bar"
-                        style={{ height: `${(h.count / maxHour) * 100}%` }}
-                        aria-hidden="true"
-                      />
-                      <span className="hour-chart__hour">{h.hour % 3 === 0 ? `${h.hour}h` : ''}</span>
-                    </li>
-                  ))}
-                </ol>
+              <div className="ops-hour">
+                <p className="form-note ops-hour-hint">Vuốt ngang để xem đủ 24 giờ.</p>
+                <div className="ops-hour-wrap">
+                  <ol className="hour-chart ops-hour-chart" aria-label="Số phiên sạc bắt đầu theo từng giờ">
+                    {hours.map((h) => (
+                      <li
+                        key={h.hour}
+                        className="hour-chart__col"
+                        style={{ '--hour-ratio': h.count / maxHour }}
+                        aria-label={`${h.hour} giờ: ${h.count} lượt`}
+                      >
+                        <span className="hour-chart__value" aria-hidden="true">{h.count > 0 ? h.count : ''}</span>
+                        <span
+                          className="hour-chart__bar"
+                          style={{ height: `${(h.count / maxHour) * 100}%` }}
+                          aria-hidden="true"
+                        />
+                        <span className="hour-chart__hour">{h.hour % 3 === 0 ? `${h.hour}h` : ''}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
               </div>
               <p className="ops-card__foot form-note">
-                Tính theo giờ bắt đầu phiên (giờ Việt Nam). Rê chuột lên cột để xem số lượt.
+                Tính theo giờ bắt đầu phiên (giờ Việt Nam).
               </p>
             </>
           )}

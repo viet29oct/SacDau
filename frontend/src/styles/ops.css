@@ -273,7 +273,7 @@
 }
 
 .ops-chip--down {
-  background: var(--color-error-bg, color-mix(in srgb, var(--color-error) 12%, var(--color-paper-3)));
+  background: var(--color-error-bg, color-mix(in srgb, var(--color-error) 7%, var(--color-paper-3)));
   color: var(--color-error);
 }
 
@@ -341,7 +341,7 @@
 }
 
 .ops-banner--err {
-  background: var(--color-error-bg, color-mix(in srgb, var(--color-error) 10%, var(--color-paper-3)));
+  background: var(--color-error-bg, color-mix(in srgb, var(--color-error) 7%, var(--color-paper-3)));
   color: var(--color-error);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-error) 28%, transparent);
 }
@@ -634,6 +634,28 @@
   display: none;
 }
 
+.ops-hour {
+  container-type: inline-size;
+}
+
+.ops-hour-hint {
+  display: none;
+  margin: var(--space-sm) var(--space-lg) 0;
+}
+
+/* Khớp min-width của biểu đồ: hẹp hơn mức này thì khung mới cuộn */
+@container (max-width: 711.98px) {
+  .ops-hour-hint {
+    display: block;
+  }
+}
+
+@media (max-width: 40rem) {
+  .ops-hour-hint {
+    margin-inline: var(--space-md);
+  }
+}
+
 .ops-hour-wrap {
   width: 100%;
   max-width: 100%;
@@ -643,7 +665,7 @@
 }
 
 .ops-hour-wrap .hour-chart {
-  min-width: 520px;
+  min-width: 712px;
 }
 
 .ops-hour-chart {
@@ -651,7 +673,7 @@
   grid-template-columns: repeat(24, minmax(0, 1fr));
   gap: 4px;
   height: 14rem;
-  min-width: 520px;
+  min-width: 712px;
   margin: 0;
   padding: 20px 24px 12px;
   list-style: none;
@@ -662,6 +684,26 @@
   display: grid;
   grid-template-rows: 1.25rem minmax(0, 1fr) 1.25rem;
   justify-items: center;
+}
+
+/* Số lượt bám theo đỉnh cột, 1.25rem là hàng ghi giờ ở đáy */
+.ops-hour-chart .hour-chart__col {
+  position: relative;
+}
+
+.ops-hour-chart .hour-chart__value {
+  position: absolute;
+  bottom: calc(1.25rem + (100% - 2.5rem) * var(--hour-ratio, 0) + 2px);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-hour-chart .hour-chart__bar {
+  grid-row: 2;
+}
+
+.ops-hour-chart .hour-chart__hour {
+  grid-row: 3;
 }
 
 .ops-hour-chart__bar {
