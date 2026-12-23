@@ -253,6 +253,7 @@ Chỉ cho tài xế đã đăng nhập, trên trang Tìm trạm và trang chủ.
 
 ```
 Tài xế gõ câu hỏi (≤ 300 ký tự)
+  ├─ báo cháy, khói, rò điện ──────────────────────────────► hướng dẫn an toàn viết sẵn, không chờ AI
   ├─ câu đơn giản: chào hỏi, 1–2 chủ đề có sẵn, số dư ví ─► luật if/else ở frontend trả lời ngay
   ├─ chủ đề ngoài lề rõ ràng (thời tiết, giá vàng…) ──────► câu từ chối có sẵn
   └─ còn lại ─► POST /assistant/chat
@@ -260,6 +261,8 @@ Tài xế gõ câu hỏi (≤ 300 ký tự)
 ```
 
 "Đơn giản" nghĩa là bỏ từ khoá của chủ đề và các từ đệm ("là gì", "thế nào", "bao nhiêu"…) thì câu không còn chữ nào. Còn chữ lạ, vd "quên rút súng thì sao", là câu có ý riêng, để AI trả lời.
+
+Câu báo cháy, khói, rò điện luôn được bộ luật trả lời ngay (tránh xa, gọi 114), kể cả khi AI hoặc API đang lỗi. Hỏi cho biết như "trời mưa sạc có bị giật điện không" thì vẫn để AI, AI lỗi mới dùng câu viết sẵn đó.
 
 Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết.
 

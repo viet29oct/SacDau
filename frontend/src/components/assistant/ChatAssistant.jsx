@@ -103,6 +103,8 @@ function loadConfig() {
 }
 
 async function answerIntent(intent, text) {
+  // Hướng dẫn khi cháy phải hiện được cả lúc API đang lỗi
+  if (intent.kind === 'fixed') return { text: intent.answer(), mood: 'oops' };
   if (intent.kind === 'text') {
     await loadConfig();
     return { text: intent.answer() };
@@ -152,12 +154,13 @@ async function answerByRules(result) {
     }
   }
   const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
+  const mood = found ? 'found' : parts.find((p) => p.mood)?.mood;
   return {
     text: parts.map((p) => p.text).join('\n\n'),
     cards: parts.flatMap((p) => p.cards ?? []),
     chips: relatedFor(result.intents),
     ...(failed ? { tone: 'error' } : {}),
-    ...(found ? { mood: 'found' } : {}),
+    ...(mood ? { mood } : {}),
   };
 }
 
@@ -310,11 +313,7 @@ export default function ChatAssistant() {
     ? 'thinking'
     : last?.tone === 'refuse' || last?.tone === 'error'
       ? 'oops'
-      : last?.mood === 'found'
-        ? 'found'
-        : offHours
-          ? 'sleepy'
-          : 'hello';
+      : (last?.mood ?? (offHours ? 'sleepy' : 'hello'));
 
   return (
     <div className="assistant">
