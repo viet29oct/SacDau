@@ -3,11 +3,13 @@ const { AppError } = require('../utils/http');
 const rules = require('../config/rules');
 const wallet = require('./wallet');
 const pricing = require('./pricing');
+const { bandAt } = require('./priceBands');
 const deviceCommands = require('./deviceCommands');
 const { isPortOnline } = require('./stations');
+const { findActiveHold } = require('./bookings');
 
 // Tài xế bắt đầu / dừng sạc (docs/LUONG_NGHIEP_VU.md, contracts.md mục 4). Mỗi hàm 1 transaction,
-// khoá cổng trước rồi mới tới phiên/ví, cùng thứ tự với engine. Lệnh MQTT do route gửi sau khi commit.
+// khoá theo thứ tự cổng → lượt giữ → phiên → ví, cùng thứ tự với engine. Lệnh MQTT do route gửi sau khi commit.
 
 const portUnavailable = () => new AppError(409, 'PORT_UNAVAILABLE', 'Cổng đang bận, bảo trì hoặc mất kết nối');
 const hasOtherSession = (sessionId) =>
@@ -20,7 +22,8 @@ const startSession = (user, { portCode, amountLimit }) =>
     const portNumber = Number(portCode.slice(dash + 1));
 
     const { rows: portRows } = await client.query(
-      `SELECT p.*, s.code AS station_code, s.is_active AS station_is_active
+      `SELECT p.*, s.code AS station_code, s.is_active AS station_is_active,
+              s.owner_id AS station_owner_id, s.partner_share_percent
        FROM ports p JOIN stations s ON s.id = p.station_id
        WHERE s.code = $1 AND p.port_number = $2
        FOR UPDATE OF p`,
@@ -28,6 +31,9 @@ const startSession = (user, { portCode, amountLimit }) =>
     );
     const port = portRows[0];
     if (!port) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy cổng sạc');
+    // Câu trên đọc trạm theo ảnh chụp trước khi chờ khoá cổng: admin có thể vừa ngừng trạm, phải đọc lại
+    const { rows: stationRows } = await client.query('SELECT is_active FROM stations WHERE id = $1', [port.station_id]);
+    port.station_is_active = stationRows[0].is_active;
     if (!port.station_is_active) throw new AppError(409, 'STATION_NOT_OPERATIONAL', 'Trạm đã ngừng hoạt động');
 
     // Cổng idle (chưa cắm súng) vẫn cho bắt đầu: mạch tự chờ cắm 120 giây
@@ -38,7 +44,11 @@ const startSession = (user, { portCode, amountLimit }) =>
     if (port.service_status === 'maintenance' || port.status === 'fault' || !isPortOnline(port.last_seen_at) || busy[0]) {
       throw portUnavailable();
     }
-    // mốc B: PORT_RESERVED
+    const now = new Date();
+    const hold = await findActiveHold(client, port.id, now);
+    if (hold && hold.user_id !== user.id) {
+      throw new AppError(409, 'PORT_RESERVED', 'Cổng đang được người khác giữ', { reservedUntil: hold.end_time });
+    }
 
     const { rows: mine } = await client.query(
       'SELECT id FROM charging_sessions WHERE user_id = $1 AND ended_at IS NULL LIMIT 1',
@@ -56,18 +66,35 @@ const startSession = (user, { portCode, amountLimit }) =>
     }
 
     // Giá chụp lúc bắt đầu: đổi bảng giá giữa phiên không ảnh hưởng phiên đang chạy
-    const unitPrice = await pricing.priceForPower(client, port.max_power_kw);
+    const prices = await pricing.pricesForPower(client, port.max_power_kw);
+    const unitPrice = prices[bandAt(now)];
     const limit = Math.min(amountLimit ?? rules.DEFAULT_AMOUNT_LIMIT_VND, balance);
     const maxEnergyKwh = pricing.maxEnergyFor(limit, unitPrice);
+
+    // Chụp như giá; trạm công ty tự vận hành thì không chia cho ai
+    const partnerShare = port.station_owner_id ? port.partner_share_percent : 0;
 
     let session;
     try {
       const { rows } = await client.query(
         `INSERT INTO charging_sessions
-           (user_id, port_id, state, started_at, energy_kwh, energy_start_kwh, unit_price, amount_limit, max_energy_kwh)
-         VALUES ($1, $2, 'starting', now(), 0, 0, $3, $4, $5)
+           (user_id, port_id, state, started_at, energy_kwh, energy_start_kwh, unit_price, amount_limit, max_energy_kwh,
+            off_peak_price, normal_price, peak_price, partner_id, partner_share_percent)
+         VALUES ($1, $2, 'starting', $3, 0, 0, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *`,
-        [user.id, port.id, unitPrice, limit, maxEnergyKwh],
+        [
+          user.id,
+          port.id,
+          now,
+          unitPrice,
+          limit,
+          maxEnergyKwh,
+          prices.offPeak,
+          prices.normal,
+          prices.peak,
+          port.station_owner_id,
+          partnerShare,
+        ],
       );
       [session] = rows;
     } catch (err) {

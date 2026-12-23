@@ -1,5 +1,5 @@
 // Lỗi nghiệp vụ có code nằm trong danh sách error.code của docs/contracts.md mục 2.
-// details (tuỳ chọn): dữ liệu kèm theo để client xử lý tiếp (vd check-in trả phiên cần xác nhận).
+// details (tuỳ chọn): dữ liệu kèm theo để client xử lý tiếp (vd PORT_RESERVED trả giờ hết giữ).
 class AppError extends Error {
   constructor(status, code, message, details) {
     super(message);

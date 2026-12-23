@@ -60,12 +60,12 @@ struct Port {
   int ledFaultPin;
   int buttonPin;
   int relayPin;
-  int ledBluePin;              // giữ trụ (mốc B): server gửi reserve/release
+  int ledBluePin;              // giữ trụ: server gửi reserve/release
   const char* status;          // "idle" | "plugged" | "charging" | "finished" | "fault"
   bool plugged;
   long sessionId;              // NO_SESSION = null
   const char* stopReason;      // nullptr = null
-  float energyKwh;
+  double energyKwh;            // cộng dồn mỗi vòng loop vài phần triệu kWh, float làm tròn mất
   float maxEnergyKwh;
   float chargeKw;              // min(maxPowerKw của lệnh, MAX_POWER_KW)
   bool waiting;                // đã nhận start nhưng chưa cắm súng
@@ -199,7 +199,7 @@ bool publishStatus(Port &p) {
   else doc["stopReason"] = nullptr;
   float kw = currentPowerKw(p);
   doc["powerKw"] = roundf(kw * 100) / 100;
-  doc["energyKwh"] = roundf(p.energyKwh * 1000) / 1000;
+  doc["energyKwh"] = round(p.energyKwh * 1000) / 1000;
   if (isnan(temperature)) doc["temperature"] = nullptr;
   else doc["temperature"] = roundf(temperature * 10) / 10;
   if (isnan(humidity)) doc["humidity"] = nullptr;
@@ -279,7 +279,7 @@ void updateSession(Port &p, unsigned long nowMs, unsigned long deltaMs) {
       setStatus(p, "finished");
       return;
     }
-    p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0f);   // chỉ tăng trong phiên
+    p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0);   // chỉ tăng trong phiên
     if (p.energyKwh >= p.maxEnergyKwh) {
       p.energyKwh = p.maxEnergyKwh;
       p.stopReason = "energy_limit";
@@ -320,6 +320,8 @@ const char* decide(JsonDocument &cmd, Port* p, unsigned long nowMs) {
     if (!cmd["sessionId"].is<long>() || !isNumber(cmd["maxEnergyKwh"]) || !isNumber(cmd["maxPowerKw"])) {
       return "bad_command";
     }
+    // Server chỉ gửi start khi lượt giữ đã xong, nên bị từ chối cũng phải tắt đèn giữ trụ
+    digitalWrite(p->ledBluePin, LOW);
     if (is(*p, "fault")) return overheated() ? "over_temp" : "fault";
     if (is(*p, "charging") || p->waiting) return "busy";
     p->energyKwh = 0;
@@ -354,7 +356,7 @@ const char* decide(JsonDocument &cmd, Port* p, unsigned long nowMs) {
     return nullptr;
   }
 
-  // reserve/release (mốc B): chỉ bật/tắt LED xanh dương
+  // reserve/release: chỉ bật/tắt LED xanh dương
   digitalWrite(p->ledBluePin, strcmp(action, "reserve") == 0);
   return nullptr;
 }

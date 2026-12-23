@@ -20,6 +20,12 @@ const errorHandler = (err, _req, res, _next) => {
     fail(res, 413, 'VALIDATION_ERROR', 'Dữ liệu gửi lên quá lớn');
     return;
   }
+  // Lỗi do request của body-parser/router: charset, Content-Encoding lạ, gzip hỏng, % hỏng trên URL
+  const status = err?.status ?? err?.statusCode;
+  if (status >= 400 && status < 500) {
+    fail(res, 400, 'VALIDATION_ERROR', 'Yêu cầu không hợp lệ');
+    return;
+  }
   console.error(err);
   // Không trả err.message ra ngoài để tránh lộ chi tiết nội bộ (câu SQL, stack...)
   fail(res, 500, 'INTERNAL_ERROR', 'Lỗi máy chủ');

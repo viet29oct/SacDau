@@ -48,6 +48,12 @@ export default function RegisterPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    // required của input vẫn cho qua tên toàn dấu cách
+    if (!form.name.trim()) {
+      setError('Hãy nhập họ tên');
+      document.getElementById('name')?.focus();
+      return;
+    }
     if (confirm !== form.password) {
       setError('Mật khẩu nhập lại không khớp');
       document.getElementById('password-confirm')?.focus();

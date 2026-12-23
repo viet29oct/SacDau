@@ -1,23 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Input from '../components/ui/Input';
 import {
+  BAND_LABEL,
   END_REASON_TEXT,
   FALLBACK_CONFIG,
   IDLE_FEE_REASONS,
+  cancelBooking,
   estimateCharge,
+  findActiveHold,
   findOpenSession,
   getConfig,
+  getMyBookings,
   getMySessions,
   getPortByCode,
   getWallet,
   idleGraceLeftMs,
   laterSession,
+  runningCost,
   startSession,
   stopSession,
   useLiveSession,
 } from '../api/charging';
-import { portState } from '../utils/portState';
+import { useSocketEvent } from '../api/socket';
+import { isReserved, portState } from '../utils/portState';
 import '../styles/driver.css';
 import '../styles/charge.css';
 
@@ -34,11 +40,15 @@ const mmss = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 };
+const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+const hhmm = (t) => vnTime.format(new Date(t));
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined;
+    // now đang là giờ lúc mở trang, lấy lại trước khi vẽ để đếm ngược không bị lệch
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [active]);
@@ -48,6 +58,7 @@ function useNow(active) {
 function startErrorText(err) {
   switch (err.code) {
     case 'PORT_UNAVAILABLE': return 'Trụ đang bận hoặc tạm ngưng, hãy chọn trụ khác';
+    case 'PORT_RESERVED': return 'Trụ đang được người khác giữ, hãy chọn trụ khác';
     case 'STATION_NOT_OPERATIONAL': return 'Trạm đã ngừng hoạt động';
     case 'SESSION_ACTION_NOT_ALLOWED': return 'Bạn đang có phiên sạc khác';
     case 'VALIDATION_ERROR': return err.message;
@@ -72,7 +83,9 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
         </section>
       );
     case 'charging': {
-      const pct = session.maxEnergyKwh ? Math.min(100, (session.energyKwh / session.maxEnergyKwh) * 100) : 0;
+      const cost = runningCost(session);
+      // Giá tăng giữa phiên thì hết tiền trước khi đủ kWh, nên lấy bên nào đầy hơn
+      const pct = Math.min(100, Math.max(session.energyKwh / session.maxEnergyKwh || 0, cost / session.amountLimit || 0) * 100);
       const stopRequested = !!session.stopRequestedAt;
       return (
         <section className="dv-hero dv-hero--charging" aria-live="polite">
@@ -81,7 +94,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
             <span className="dv-figure__unit">/ {kwh3(session.maxEnergyKwh)} kWh</span>
           </div>
           <p className="dv-hero__lead">
-            Tạm tính {vnd((Number(session.energyKwh) || 0) * session.unitPrice)} / {money(session.amountLimit)}
+            Tạm tính {vnd(cost)} / {money(session.amountLimit)}
           </p>
           <div className="ch-bar" role="img" aria-label={`${Math.round(pct)}%`}>
             <i style={{ width: `${pct}%` }} />
@@ -140,8 +153,14 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
         <section className="dv-hero dv-hero--ready" aria-live="polite">
           <p className="dv-hero__lead">Hoàn tất</p>
           <p className="dv-hero__note">{reason}</p>
+          {(session.endReason === 'over_temp' || session.endReason === 'device_fault') && (
+            <p className="dv-hero__note">Hãy rút súng khỏi xe</p>
+          )}
           <dl className="dv-facts">
             <div><dt>Điện năng</dt><dd>{kwh3(session.energyKwh)} kWh</dd></div>
+            {session.energyBands.length > 1 && session.energyBands.map((b) => (
+              <div key={b.band}><dt>Giờ {BAND_LABEL[b.band].toLowerCase()} ({vnd(b.pricePerKwh)}/kWh)</dt><dd>{vnd(b.cost)}</dd></div>
+            ))}
             <div><dt>Tiền điện</dt><dd>{money(session.energyCost)}</dd></div>
             {Number(session.idleFee) > 0 && (
               <div><dt>Phí chiếm chỗ ({session.idleMinutes ?? '—'} phút)</dt><dd>{vnd(session.idleFee)}</dd></div>
@@ -163,7 +182,7 @@ export default function ChargePage() {
   const { code: rawCode = '' } = useParams();
   const code = rawCode.toUpperCase();
 
-  const [data, setData] = useState(null); // { port, station, wallet, sessions }
+  const [data, setData] = useState(null); // { port, station, wallet, sessions, bookings }; bookings null là chưa tải được
   const [config, setConfig] = useState(FALLBACK_CONFIG);
   const [loadError, setLoadError] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -172,19 +191,31 @@ export default function ChargePage() {
   const [startError, setStartError] = useState(null); // ApiError
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState('');
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdError, setHoldError] = useState('');
+  // Vẽ lại mỗi giây khi trụ đang có người giữ, để hết giờ là mở khoá ngay cả khi mất WebSocket
+  useNow(Boolean(data?.port.reservedUntil));
+
+  // Lượt tải cũ về sau khi đã bấm sạc hoặc đã có lượt tải mới thì bỏ, không thì nó xoá mất thẻ phiên đang chạy
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    loadSeq.current += 1;
+    const seq = loadSeq.current;
     setLoadError(null);
     const cfgPromise = getConfig().then((c) => ({ ...FALLBACK_CONFIG, ...c })).catch(() => FALLBACK_CONFIG);
     try {
-      const [byCode, wallet, sessions, cfg] = await Promise.all([getPortByCode(code), getWallet(), getMySessions(), cfgPromise]);
+      const [byCode, wallet, sessions, cfg, bookings] = await Promise.all([
+        getPortByCode(code), getWallet(), getMySessions(), cfgPromise, getMyBookings().catch(() => null),
+      ]);
+      if (seq !== loadSeq.current) return cfg;
       setConfig(cfg);
-      setData({ port: byCode.port, station: byCode.station, wallet, sessions });
+      setData({ port: byCode.port, station: byCode.station, wallet, sessions, bookings });
       const current = findOpenSession(sessions);
       setActiveId(current && current.portCode === code ? current.id : null);
       return cfg;
     } catch (err) {
-      setLoadError(err);
+      if (seq === loadSeq.current) setLoadError(err);
       return null;
     }
   }, [code]);
@@ -196,6 +227,24 @@ export default function ChargePage() {
   const { session: live, setSession, refresh } = useLiveSession(activeId);
   const session = live?.id === activeId ? live : null;
 
+  // Trang này không nghe port:update, nhưng lượt giữ đổi thì nút Bắt đầu phải mở/khoá theo ngay
+  useSocketEvent('port:hold', ({ portId }) => {
+    if (!data || activeId) return;
+    if (portId === data.port.id || portId === findActiveHold(data.bookings ?? [])?.portId) {
+      setStartError((err) => (err?.code === 'PORT_RESERVED' ? null : err));
+      setHoldError('');
+      load();
+    }
+  });
+
+  // Trang mở qua mốc đổi giá thì tải lại giá. Cộng 5 giây phòng đồng hồ máy chạy nhanh hơn server.
+  const nextPriceAt = data?.port.nextPrice?.from;
+  useEffect(() => {
+    if (!nextPriceAt || activeId) return undefined;
+    const t = setTimeout(load, Math.max(0, new Date(nextPriceAt).getTime() - Date.now()) + 5000);
+    return () => clearTimeout(t);
+  }, [data, nextPriceAt, activeId, load]);
+
   async function reloadSessions() {
     const sessions = await getMySessions().catch(() => null);
     if (sessions) setData((d) => ({ ...d, sessions }));
@@ -203,14 +252,20 @@ export default function ChargePage() {
 
   async function start() {
     setStartError(null);
+    if (!Number.isInteger(Number(amount))) {
+      setStartError({ code: 'VALIDATION_ERROR', message: 'Số tiền phải là số nguyên' });
+      return;
+    }
     setBusy(true);
     try {
       const s = await startSession(code, Number(amount));
+      loadSeq.current += 1;
       setActiveId(s.id);
       setSession(s);
     } catch (err) {
       setStartError(err);
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED') reloadSessions();
+      if (err.code === 'PORT_RESERVED') load();
     } finally {
       setBusy(false);
     }
@@ -303,13 +358,32 @@ export default function ChargePage() {
     );
   }
 
+  const myHold = findActiveHold(data.bookings ?? []);
+  const mine = myHold?.portId === port.id;
+  // Chưa biết lượt giữ của mình thì không khoá nút: có thể chính mình đang giữ, server vẫn chặn khi bấm
+  const heldByOther = data.bookings !== null && isReserved(port) && !mine;
+
+  async function cancelHold() {
+    setHoldError('');
+    setHoldBusy(true);
+    try {
+      await cancelBooking(myHold.id);
+      await load();
+    } catch (err) {
+      setHoldError(err.message);
+      load();
+    } finally {
+      setHoldBusy(false);
+    }
+  }
+
   const ps = portState(port);
   const balance = Number(wallet.balance) || 0;
   const amountNum = Number(amount) || 0;
   const tooSmall = amountNum < MIN_AMOUNT;
   const used = Math.min(amountNum, balance);
   const est = estimateCharge(used, port.pricePerKwh, port.maxPowerKw);
-  const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished';
+  const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished' || heldByOther;
   const back = `/sac/${code}`;
   const lowBalance = startError?.code === 'INSUFFICIENT_BALANCE' ? startError.details ?? {} : null;
   // Dưới mức tối thiểu thì server chắc chắn từ chối: báo trước, khoá nút thay vì ước tính theo số dư 0đ
@@ -327,9 +401,22 @@ export default function ChargePage() {
           </p>
           <p className={`dv-chip${ps.tone === 'down' ? ' dv-chip--warn' : ''}`}>{ps.text}</p>
         </div>
+        {port.nextPrice && (
+          <p className="dv-hero__note">Từ {hhmm(port.nextPrice.from)} giá {vnd(port.nextPrice.pricePerKwh)}/kWh, điện sạc sau giờ đó tính giá mới</p>
+        )}
         <p className="dv-hero__note">
           Số dư: {vnd(balance)} · <Link to={`/vi?from=${back}`} className="link">Nạp tiền</Link>
         </p>
+        {heldByOther ? (
+          <p className="dv-hero__heads-up" role="status">Trụ đang được người khác giữ đến {hhmm(port.reservedUntil)}, hãy chọn trụ khác</p>
+        ) : mine ? (
+          <p className="dv-hero__note">
+            Bạn đang giữ trụ này đến {hhmm(myHold.endTime)} · <button type="button" className="dv-textbtn" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={cancelHold}>Huỷ giữ</button>
+          </p>
+        ) : (
+          myHold && <p className="dv-hero__note">Bạn đang giữ trụ {myHold.portCode}. Bắt đầu sạc ở đây thì lượt giữ đó tự huỷ.</p>
+        )}
+        {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
 
         {lowBalance ? (
           <div className="dv-confirm" role="alert">
@@ -347,7 +434,7 @@ export default function ChargePage() {
             </div>
           </div>
         ) : (
-          startError && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
+          startError && !(heldByOther && startError.code === 'PORT_RESERVED') && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
         )}
 
         <div className="ch-quick">

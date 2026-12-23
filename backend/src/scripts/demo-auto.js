@@ -1,7 +1,6 @@
 // Phần "hậu trường" của buổi demo luồng 2 chiều: tài xế bấm Nạp ví trên giao diện, VNPay sandbox không gọi
 // được localhost -> script gửi IPN đã ký (như fake-ipn) cho giao dịch nạp ví đang chờ mới nhất, ví được cộng.
 // Mạch do Wokwi hoặc `npm run fake-station -- --station ST01` đóng vai, script không gửi bản tin MQTT.
-// Bỏ phần tự check-in và phiên trái phép của luồng cũ (contract: đã bỏ POST /bookings/:id/check-in).
 //
 // Dùng: npm run demo:ipn   (cần backend đang chạy, ALLOW_DEV_SCRIPTS=1)
 require('dotenv/config');

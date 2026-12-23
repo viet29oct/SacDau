@@ -4,8 +4,6 @@
 
 Tài xế quét QR trên trụ, cắm súng, bấm sạc; tiền trừ vào ví nạp qua VNPay sandbox. Backend Node.js gửi lệnh đóng/ngắt điện xuống ESP32 (Wokwi) qua MQTT 2 chiều, frontend React hiển thị real-time qua WebSocket. Trạm không cần người trực.
 
-> Nhánh `feature/sac-2-chieu` đang chuyển sang luồng này. Tài liệu trong `docs/` đã là bản mới, code làm theo từng giai đoạn; các lệnh chạy thử bên dưới vẫn theo luồng cũ (cọc + check-in) cho tới khi code xong.
-
 ## Tài liệu
 
 | File | Đọc khi nào |
@@ -79,6 +77,6 @@ cd backend && npm run test:db:migrate && npm test
 
 **Chạy thử toàn luồng** không cần mạch/frontend: khi `npm run dev` đang chạy, mở terminal thứ hai `cd backend && npm run fake-station -- --station ST01` rồi gõ `plug 1`, terminal thứ ba `ALLOW_DEV_SCRIPTS=1 npm run e2e:demo`. Script đi qua nạp ví (IPN giả) → bắt đầu sạc 2.000đ ở `ST01-1` → mạch tự ngắt → kiểm số dư, bằng tài khoản `e2e-driver@sacdau.test` / `matkhau123`. Cần có sẵn trạm `ST01` và tài khoản MQTT của nó (`mosquitto/README.md`). Dọn dữ liệu demo: `ALLOW_DEV_SCRIPTS=1 npm run demo:reset`.
 
-**Demo VNPay thật:** VNPay không gọi được `localhost`, nên cần tunnel (vd `cloudflared tunnel --url http://localhost:3000`) rồi khai `https://<tunnel>/payments/vnpay-ipn` ở mục cấu hình IPN trên cổng merchant sandbox. Không có tunnel thì trả cọc xong booking vẫn bị huỷ sau 5 phút (tiền vào diện cần hoàn khi IPN đến sau).
+**Demo VNPay thật:** VNPay không gọi được `localhost`, nên cần tunnel (vd `cloudflared tunnel --url http://localhost:3000`) rồi khai `https://<tunnel>/payments/vnpay-ipn` ở mục cấu hình IPN trên cổng merchant sandbox. Không có tunnel thì trả xong ví vẫn chưa được cộng, vì chỉ IPN mới cộng tiền.
 
 **Demo mạch Wokwi:** xem `mosquitto/README.md` mục "Demo với Wokwi".

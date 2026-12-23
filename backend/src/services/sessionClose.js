@@ -1,6 +1,7 @@
 const { logger } = require('../logger');
 const rules = require('../config/rules');
 const wallet = require('./wallet');
+const { energyCostOf } = require('./sessionBilling');
 
 // Các cách kết thúc phiên, dùng chung cho engine, ack/hết hạn lệnh, job mất tín hiệu và đóng tay.
 // Người gọi đã khoá cổng rồi khoá phiên. Mỗi UPDATE có điều kiện theo state -> phiên đã bị nơi khác
@@ -8,8 +9,6 @@ const wallet = require('./wallet');
 
 const MINUTE_MS = rules.MINUTE_MS;
 const FEE_ELIGIBLE_REASONS = ['energy_limit', 'user_stop', 'vehicle_full'];
-
-const round3 = (value) => Math.round(value * 1000) / 1000;
 
 const charge = async (client, session, type, amount) => {
   if (amount <= 0 || !session.user_id) return null;
@@ -20,21 +19,21 @@ const charge = async (client, session, type, amount) => {
   return result;
 };
 
-const finishSession = async (client, session, { now, finalEnergy, endReason, nextState, needsReview = false }) => {
-  const energy = round3(finalEnergy);
-  const energyCost = Math.round(energy * Number(session.unit_price));
+// Tiền tính từ số kWh đã ghi trong phiên. Có số đo mới thì người gọi cộng vào phiên trước (sessionBilling).
+const finishSession = async (client, session, { now, endReason, nextState, needsReview = false }) => {
+  const energyCost = energyCostOf(session);
   const closing = nextState === 'closed';
   const { rows } = await client.query(
     `UPDATE charging_sessions
-     SET energy_kwh = $2, energy_cost = $3, end_reason = $4, finished_at = $5, state = $6, idle_since = NULL,
-         needs_review = needs_review OR $7,
-         ended_at = CASE WHEN $8 THEN $5 ELSE ended_at END,
-         idle_minutes = CASE WHEN $8 THEN 0 ELSE idle_minutes END,
-         idle_fee = CASE WHEN $8 THEN 0 ELSE idle_fee END,
-         cost = CASE WHEN $8 THEN $3 ELSE cost END
+     SET energy_cost = $2, end_reason = $3, finished_at = $4, state = $5, idle_since = NULL,
+         needs_review = needs_review OR $6,
+         ended_at = CASE WHEN $7 THEN $4 ELSE ended_at END,
+         idle_minutes = CASE WHEN $7 THEN 0 ELSE idle_minutes END,
+         idle_fee = CASE WHEN $7 THEN 0 ELSE idle_fee END,
+         cost = CASE WHEN $7 THEN $2 ELSE cost END
      WHERE id = $1 AND ended_at IS NULL AND state IN ('starting', 'charging')
      RETURNING *`,
-    [session.id, energy, energyCost, endReason, now, nextState, needsReview, closing],
+    [session.id, energyCost, endReason, now, nextState, needsReview, closing],
   );
   if (!rows[0]) return { session: null, wallet: null };
   return { session: rows[0], wallet: await charge(client, rows[0], 'charge', energyCost) };
@@ -74,10 +73,7 @@ const cancelSession = async (client, session, { now, endReason }) => {
   return { session: rows[0] ?? null, wallet: null };
 };
 
-const closeAtLastReading = (
-  client,
-  session,
-  { now, endReason, needsReview = false, finalEnergy = Number(session.energy_kwh) },
-) => finishSession(client, session, { now, finalEnergy, endReason, nextState: 'closed', needsReview });
+const closeAtLastReading = (client, session, { now, endReason, needsReview = false }) =>
+  finishSession(client, session, { now, endReason, nextState: 'closed', needsReview });
 
 module.exports = { finishSession, closeAfterUnplug, cancelSession, closeAtLastReading };

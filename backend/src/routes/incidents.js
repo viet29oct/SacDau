@@ -5,6 +5,7 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseBody } = require('../validation/validate');
 const { resolveIncidentSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
+const { parseId } = require('../utils/ids');
 
 const router = Router();
 
@@ -55,8 +56,8 @@ router.patch(
   authMiddleware,
   rbacMiddleware('owner', 'admin'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy sự cố');
+    const id = parseId(req.params.id);
+    if (!id) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy sự cố');
     const { note } = parseBody(resolveIncidentSchema, req.body);
     const { rows } = await query(`${INCIDENT_SELECT} WHERE i.id = $1`, [id]);
     const incident = rows[0];

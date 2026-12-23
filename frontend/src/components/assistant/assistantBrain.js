@@ -1,3 +1,5 @@
+import { PRICE_BANDS, bandHoursText } from '../../api/charging';
+
 // Trợ lý SacDau: chỉ trả lời trong phạm vi trạm sạc của web, không gọi AI bên ngoài.
 //
 // classify() trả về 1 trong 3 kết quả:
@@ -16,28 +18,34 @@
 // Số liệu theo backend/src/config/rules.js và docs/LUONG_NGHIEP_VU.md (luồng quét QR, ví trả trước).
 // Bậc giá, số dư tối thiểu, phí chiếm chỗ ChatAssistant lấy GET /config rồi gọi applyConfig()
 // trước khi trả lời; giá trị dưới đây chỉ là mặc định của backend.
-// Câu trả lời về đặt chỗ chỉ nói mốc này chưa có; viết lại trợ lý theo giữ trụ ở mốc B.
 export const RULES = {
   priceTiers: [
-    { minPowerKw: 0, pricePerKwh: 3900 },
-    { minPowerKw: 22, pricePerKwh: 4200 },
-    { minPowerKw: 60, pricePerKwh: 4800 },
-    { minPowerKw: 120, pricePerKwh: 5400 },
+    { minPowerKw: 0, prices: { offPeak: 2900, normal: 3900, peak: 5900 } },
+    { minPowerKw: 22, prices: { offPeak: 3200, normal: 4200, peak: 6200 } },
+    { minPowerKw: 60, prices: { offPeak: 3800, normal: 4800, peak: 6800 } },
+    { minPowerKw: 120, prices: { offPeak: 4400, normal: 5400, peak: 7400 } },
+  ],
+  priceBands: [
+    { band: 'offPeak', from: '00:00', to: '06:00', days: [0, 1, 2, 3, 4, 5, 6] },
+    { band: 'peak', from: '17:30', to: '22:30', days: [1, 2, 3, 4, 5, 6] },
   ],
   minBalance: 20000,
   defaultAmountLimit: 100000,
   idleGraceMinutes: 15,
   idleFeePerMin: 1000,
   idleFeeCap: 100000,
+  holdMinutes: 30,
 };
 
 export function applyConfig(cfg) {
   if (cfg.priceTiers?.length) RULES.priceTiers = cfg.priceTiers;
+  if (cfg.priceBands?.length) RULES.priceBands = cfg.priceBands;
   RULES.minBalance = cfg.minBalance ?? RULES.minBalance;
   RULES.defaultAmountLimit = cfg.defaultAmountLimit ?? RULES.defaultAmountLimit;
   RULES.idleGraceMinutes = cfg.idleGraceMinutes ?? RULES.idleGraceMinutes;
   RULES.idleFeePerMin = cfg.idleFeePerMin ?? RULES.idleFeePerMin;
   RULES.idleFeeCap = cfg.idleFeeCap ?? RULES.idleFeeCap;
+  RULES.holdMinutes = cfg.holdMinutes ?? RULES.holdMinutes;
 }
 
 // Key sessionStorage của lịch sử chat; AuthContext xoá key này khi logout
@@ -45,7 +53,7 @@ export const STORAGE_KEY = 'sacdau.assistant';
 
 const vnd = (n) => `${n.toLocaleString('vi-VN')}đ`;
 
-// "Dưới 22 kW: 3.900đ/kWh" cho từng bậc, theo cách ghi bảng giá ở docs/LUONG_NGHIEP_VU.md mục 3
+// "Dưới 22 kW: 2.900 / 3.900 / 5.900đ" cho từng bậc, theo cách ghi bảng giá ở docs/LUONG_NGHIEP_VU.md mục 3
 function priceLines() {
   const tiers = [...RULES.priceTiers].sort((a, b) => a.minPowerKw - b.minPowerKw);
   return tiers
@@ -54,7 +62,7 @@ function priceLines() {
       let range;
       if (next == null) range = t.minPowerKw === 0 ? 'Mọi trụ' : `Từ ${t.minPowerKw} kW`;
       else range = t.minPowerKw === 0 ? `Dưới ${next} kW` : `${t.minPowerKw} đến dưới ${next} kW`;
-      return `• ${range}: ${vnd(t.pricePerKwh)}/kWh`;
+      return `• ${range}: ${PRICE_BANDS.map((b) => t.prices[b].toLocaleString('vi-VN')).join(' / ')}đ`;
     })
     .join('\n');
 }
@@ -71,10 +79,10 @@ export function normalize(text) {
 }
 
 export const OUT_OF_SCOPE =
-  'Xin lỗi, câu này không thuộc phạm vi của SạcĐâu nên mình không trả lời được. Mình chỉ hỗ trợ về trạm sạc trên trang này: trạm và cổng còn trống, cách sạc, nạp ví, giá sạc và phí chiếm chỗ.';
+  'Xin lỗi, câu này không thuộc phạm vi của SạcĐâu nên mình không trả lời được. Mình chỉ hỗ trợ về trạm sạc trên trang này: trạm và cổng còn trống, cách sạc, giữ trụ, nạp ví, giá sạc và phí chiếm chỗ.';
 
 export const HELP =
-  'Mình có thể giúp bạn:\n• Xem trạm nào còn cổng trống\n• Cách sạc bằng mã QR trên trụ\n• Nạp ví, số dư cần có để sạc\n• Giá sạc, phí chiếm chỗ, giờ hoạt động';
+  'Mình có thể giúp bạn:\n• Xem trạm nào còn cổng trống\n• Cách sạc bằng mã QR trên trụ\n• Giữ trụ trước khi tới\n• Nạp ví, số dư cần có để sạc\n• Giá sạc, phí chiếm chỗ, giờ hoạt động';
 
 export const CLARIFY = `Mình chưa rõ bạn muốn hỏi gì về trạm sạc. ${HELP}`;
 
@@ -100,6 +108,7 @@ const OFF_TOPIC = [
 const DOMAIN = [
   'sac', 'tram sac', 'tram nao', 'cong sac', 'cong nao', 'coc', 'dat cho', 'kwh', 'sacdau', 'pin', 'vnpay', 'check in', 'checkin',
   'xe dien', 'o to dien', 'xe may dien', 'sung sac', 'tru sac', 'qr', 'nap vi', 'so du',
+  'giu tru', 'giu cho', 'giu cong',
 ];
 
 const SHORT_WORDS = 4;
@@ -115,14 +124,14 @@ const INTENTS = [
     weak: [],
   },
   {
-    // Luồng cũ (đặt chỗ, cọc, check-in) đã ẩn ở mốc A: hỏi gì về nó cũng chỉ sang quét QR
-    id: 'booking',
+    // Từ của luồng đặt chỗ + cọc cũ cũng dẫn về đây: người dùng quen gọi giữ trụ là "đặt chỗ"
+    id: 'hold',
     kind: 'text',
-    example: 'Có đặt chỗ trước được không?',
-    strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'giu tru', 'dat truoc', 'dat tram', 'dat cong', 'huy dat', 'huy dat cho', 'huy booking', 'booking', 'check in', 'checkin', 'ma check in', 'ma checkin', 'tra coc', 'dat coc', 'tien coc', 'hoan coc', 'mat coc'],
-    weak: ['dat lich', 'coc', 'den tram', 'toi tram'],
+    example: 'Giữ trụ trước thế nào?',
+    strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'giu tru', 'dat truoc', 'dat tram', 'dat cong', 'huy dat', 'huy dat cho', 'huy booking', 'booking', 'check in', 'checkin', 'ma check in', 'ma checkin', 'tra coc', 'dat coc', 'tien coc', 'hoan coc', 'mat coc', 'giu tru truoc', 'giu cong', 'giu 30 phut', 'huy giu', 'het gio giu', 'qua gio giu'],
+    weak: ['dat lich', 'coc', 'den tram', 'toi tram', 'giu'],
     answer: () =>
-      `Hiện SạcĐâu chưa có đặt chỗ trước, cũng không cần cọc hay check-in. Bạn tới trạm, quét mã QR trên trụ (hoặc nhập mã cổng ở trang "Sạc") là sạc được ngay. Ví cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.`,
+      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Đổi ý thì bấm "Huỷ giữ" ở trang chủ hoặc trang sạc\n• Giữ mà không sạc đủ 90 phút trong 24 giờ thì tạm không giữ được, nhưng tới trạm quét QR vẫn sạc bình thường`,
   },
   {
     id: 'howToCharge',
@@ -131,7 +140,7 @@ const INTENTS = [
     strong: ['sac the nao', 'cach sac', 'bat dau sac', 'huong dan sac', 'quet qr', 'ma qr', 'quet ma', 'ma cong', 'nhap ma', 'sac ngay', 'dung sac', 'huy sac', 'rut sung'],
     weak: ['qr', 'bat dau'],
     answer: () =>
-      `Cách sạc:\n1. Quét mã QR trên trụ, hoặc nhập mã cổng (vd ST01-1) ở trang "Sạc".\n2. Cắm súng vào xe, chọn số tiền muốn sạc (mặc định ${vnd(RULES.defaultAmountLimit)}) rồi bấm "Bắt đầu sạc".\n3. Trụ tự ngắt khi đủ số tiền; muốn dừng sớm thì bấm "Dừng". Tiền điện trừ thẳng vào ví.\nVí cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.`,
+      `Cách sạc:\n1. Quét mã QR trên trụ, hoặc nhập mã cổng (vd ST01-1) ở trang "Sạc".\n2. Cắm súng vào xe, chọn số tiền muốn sạc (mặc định ${vnd(RULES.defaultAmountLimit)}) rồi bấm "Bắt đầu sạc".\n3. Trụ tự ngắt khi đủ mức bạn chọn; muốn dừng sớm thì bấm "Dừng". Tiền điện trừ thẳng vào ví.\nVí cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.`,
   },
   {
     id: 'wallet',
@@ -149,16 +158,16 @@ const INTENTS = [
     strong: ['chiem cho', 'day pin', 'xe day'],
     weak: ['phat', 'qua gio', 'de xe', 'de lau'],
     answer: () =>
-      `Sạc đã dừng (đủ số tiền, bạn bấm Dừng hoặc xe đầy pin) mà chưa rút súng thì sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)} mỗi phiên, trừ vào ví khi rút súng.`,
+      `Sạc đã dừng (đủ mức bạn chọn, bạn bấm Dừng hoặc xe đầy pin) mà chưa rút súng thì sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)} mỗi phiên, trừ vào ví khi rút súng.`,
   },
   {
     id: 'price',
     kind: 'text',
     example: 'Giá sạc bao nhiêu?',
-    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu'],
+    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu', 'cao diem', 'thap diem', 'gio cao diem', 'gio thap diem'],
     weak: ['gia', 'phi', 'bao nhieu tien', 'chi phi', 'het bao nhieu', 'tinh tien'],
     answer: () =>
-      `Giá theo công suất trụ, đã gồm VAT:\n${priceLines()}\nTiền một phiên = số kWh × đơn giá + phí chiếm chỗ (nếu có), trừ thẳng vào ví. Giá của từng trụ hiện ở trang sạc khi bạn quét QR.`,
+      `Giá mỗi kWh theo công suất trụ, đã gồm VAT (thấp điểm / bình thường / cao điểm):\n${priceLines()}\n${bandHoursText(RULES.priceBands)}.\nMỗi kWh tính theo giá của lúc điện vào xe. Tiền một phiên = tiền điện + phí chiếm chỗ (nếu có), trừ thẳng vào ví. Giá của từng trụ hiện ở trang sạc khi bạn quét QR.`,
   },
   {
     id: 'hours',
@@ -173,10 +182,10 @@ const INTENTS = [
     id: 'portStatus',
     kind: 'text',
     example: 'Cổng mất kết nối là sao?',
-    strong: ['mat ket noi', 'bao tri', 'loi thiet bi', 'trang thai cong', 'cong dang sac', 'mau cong'],
+    strong: ['mat ket noi', 'bao tri', 'loi thiet bi', 'trang thai cong', 'cong dang sac', 'mau cong', 'tru hong', 'tru bi hong', 'tru loi', 'tru bi loi', 'tram hong', 'tram bi hong', 'tram bi loi', 'cong hong', 'cong bi hong', 'cong bi loi'],
     weak: ['trang thai', 'dang sac'],
     answer: () =>
-      'Trạng thái cổng cập nhật trực tiếp từ thiết bị:\n• Đang trống: quét QR để sạc ngay.\n• Đang sạc: có xe đang dùng.\n• Lỗi thiết bị / Mất kết nối: tạm không sạc được, hãy chọn trụ khác.\n• Bảo trì: quản lý trạm tạm đóng cổng.',
+      'Trạng thái cổng cập nhật trực tiếp từ thiết bị:\n• Đang trống: quét QR để sạc ngay.\n• Đã cắm súng: có xe vừa cắm, chưa bắt đầu sạc.\n• Đang sạc: có xe đang dùng.\n• Chờ rút súng: đã sạc xong, xe chưa rời trụ.\n• Đang giữ chỗ: có người giữ trước, hết giờ hoặc họ huỷ thì trống lại.\n• Lỗi thiết bị / Mất kết nối: tạm không sạc được, hãy chọn trụ khác.\n• Bảo trì: quản lý trạm tạm đóng cổng.',
   },
   {
     id: 'greeting',
@@ -230,8 +239,8 @@ function firstHit(text, phrases) {
 
 // Câu hỏi gợi ý tiếp theo sau mỗi câu trả lời
 const RELATED = {
-  freePorts: ['Sạc thế nào?', 'Giá sạc bao nhiêu?'],
-  booking: ['Sạc thế nào?', 'Nạp ví thế nào?'],
+  freePorts: ['Giữ trụ trước thế nào?', 'Sạc thế nào?'],
+  hold: ['Sạc thế nào?', 'Nạp ví thế nào?'],
   howToCharge: ['Nạp ví thế nào?', 'Phí chiếm chỗ là gì?'],
   wallet: ['Sạc thế nào?', 'Giá sạc bao nhiêu?'],
   idleFee: ['Giá sạc bao nhiêu?', 'Sạc thế nào?'],

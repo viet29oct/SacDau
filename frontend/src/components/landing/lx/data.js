@@ -1,8 +1,8 @@
 // Số liệu minh hoạ cho landing (quảng cáo), cố định trên FE theo thống nhất với nhóm trưởng.
 // Không đọc từ backend. Bậc giá theo bảng price_tiers mặc định, ví/phí theo backend/src/config/rules.js.
 export const FARE = {
-  tiers: [[0, 3900], [22, 4200], [60, 4800], [120, 5400]],
-  refKw: 22, // biểu đồ tiền điện minh hoạ cho cổng 22 kW
+  tiers: [[0, 2900, 5900], [22, 3200, 6200], [60, 3800, 6800], [120, 4400, 7400]], // kW, giá thấp điểm, giá cao điểm
+  refKw: 22, // biểu đồ tiền điện minh hoạ cho cổng 22 kW, giờ bình thường
   refPrice: 4200,
   minBalance: 20000,
   plugWaitMin: 2,

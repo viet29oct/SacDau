@@ -113,3 +113,31 @@ export function useSocketEvent(event, handler) {
   ref.current = handler;
   useEffect(() => subscribe(event, (payload) => ref.current(payload)), [event]);
 }
+
+// Event phát lúc đang mất kết nối là mất luôn, nên nối lại được hoặc quay lại tab thì tải lại dữ liệu.
+// Lần open đầu bỏ qua vì trang vừa tải xong.
+export function useSocketResync(refresh) {
+  const ref = useRef(refresh);
+  ref.current = refresh;
+  const current = useSocketStatus();
+  const opened = useRef(false);
+  const dropped = useRef(false);
+
+  useEffect(() => {
+    if (current !== 'open') {
+      if (opened.current) dropped.current = true;
+      return;
+    }
+    if (dropped.current) ref.current();
+    opened.current = true;
+    dropped.current = false;
+  }, [current]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') ref.current();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+}

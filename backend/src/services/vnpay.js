@@ -41,7 +41,7 @@ const toVnpDate = (date = new Date()) => {
 };
 
 // Tạo URL redirect sang VNPay sandbox — amount tính bằng VNĐ (contracts.md), VNPay yêu cầu *100.
-// expireDate: quá thời điểm này VNPay không cho thanh toán nữa (chặn trả cọc sau khi slot đã nhả).
+// expireDate: quá thời điểm này VNPay không cho thanh toán nữa.
 const buildPaymentUrl = ({ txnRef, amount, orderInfo, ipAddr, createDate = toVnpDate(), expireDate }) => {
   const tmnCode = requireEnv('VNPAY_TMN_CODE');
   const hashSecret = requireEnv('VNPAY_HASH_SECRET');
@@ -74,6 +74,8 @@ const verifySignature = (queryParams) => {
   const hashSecret = requireEnv('VNPAY_HASH_SECRET');
   const { vnp_SecureHash: receivedHash, vnp_SecureHashType: _ignored, ...rest } = queryParams;
   if (!receivedHash) return false;
+  // VNPay chỉ gửi chuỗi; a[b]=1 hay a=1&a=2 thành object/array, String() lên đó có thể ném lỗi
+  if (Object.values(queryParams).some((value) => typeof value !== 'string')) return false;
 
   const expected = sign(sortParams(rest), hashSecret);
   const expectedBuf = Buffer.from(expected, 'utf-8');

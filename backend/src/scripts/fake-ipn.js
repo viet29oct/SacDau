@@ -34,7 +34,7 @@ async function main() {
 
   const { rows } = await query('SELECT id, purpose, amount, status FROM payments WHERE vnpay_txn_ref = $1', [txnRef]);
   const payment = rows[0];
-  // Giao dịch đã xong/failed mà giả IPN thành công thì backend có thể ghi khoản "cần hoàn" không có thật.
+  // Giao dịch đã xong/failed mà giả IPN thành công thì ví sẽ được cộng tiền không có thật.
   // Không có trong DB thì vẫn gọi để in đúng mã backend trả (01).
   if (payment && payment.status !== 'pending') {
     console.error(`Giao dịch ${txnRef} đang ở trạng thái ${payment.status}, không gửi IPN`);

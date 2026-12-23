@@ -4,7 +4,7 @@ const pool = require('../src/db');
 const { withTransaction } = require('../src/db/transaction');
 const publisher = require('../src/services/mqttPublisher');
 const { applyTransaction } = require('../src/services/wallet');
-const { createAdmin, createOwner, createStationWithPort, insertSession, registerUser, resetDb } = require('./helpers');
+const { createAdmin, createOwner, createStationWithPort, insertBooking, insertSession, registerUser, resetDb, useFlatPrices } = require('./helpers');
 
 let publishSpy;
 beforeEach(async () => {
@@ -37,6 +37,8 @@ const stopCommands = async (sessionId) =>
   ).rows;
 
 describe('POST /sessions — bắt đầu sạc', () => {
+  beforeEach(useFlatPrices);
+
   it('bắt đầu sạc: tạo phiên starting, gửi lệnh start đúng payload', async () => {
     await createStationWithPort();
     const driver = await driverWith(30000);
@@ -141,18 +143,17 @@ describe('POST /sessions — bắt đầu sạc', () => {
       .put('/price-tiers')
       .set(auth(admin.accessToken))
       .send([
-        { minPowerKw: 0, pricePerKwh: 3900 },
-        { minPowerKw: 22, pricePerKwh: 5000 },
-        { minPowerKw: 60, pricePerKwh: 4800 },
-        { minPowerKw: 120, pricePerKwh: 5400 },
+        { minPowerKw: 0, prices: { offPeak: 2900, normal: 3900, peak: 5900 } },
+        { minPowerKw: 22, prices: { offPeak: 3000, normal: 5000, peak: 7000 } },
       ]);
     expect(put.status).toBe(200);
 
     const d2 = await driverWith(50000, 'b@example.com');
     const second = await start(d2.accessToken, { portCode: 'ST01-2' });
-    expect(second.body.data.unitPrice).toBe(5000);
-    const { rows } = await pool.query('SELECT unit_price FROM charging_sessions WHERE id = $1', [first.body.data.id]);
-    expect(Number(rows[0].unit_price)).toBe(4200);
+    expect(second.body.data.prices).toEqual({ offPeak: 3000, normal: 5000, peak: 7000 });
+    expect([3000, 5000, 7000]).toContain(second.body.data.unitPrice);
+    const old = await request(app).get(`/sessions/${first.body.data.id}`).set(auth(d1.accessToken));
+    expect(old.body.data).toMatchObject({ unitPrice: 4200, prices: { offPeak: 4200, normal: 4200, peak: 4200 } });
   });
 
   it('2 tài xế bấm cùng cổng cùng lúc -> 1 thành công', async () => {
@@ -225,8 +226,8 @@ describe('Đọc phiên, cổng, bảng giá', () => {
     const [item] = res.body.data;
     expect(Object.keys(item)).toEqual([
       'id', 'userId', 'portId', 'stationId', 'stationName', 'portCode', 'state', 'startedAt', 'finishedAt',
-      'endedAt', 'stopRequestedAt', 'unitPrice', 'amountLimit', 'maxEnergyKwh', 'energyKwh', 'energyCost',
-      'idleMinutes', 'idleFee', 'cost', 'needsReview', 'endReason',
+      'endedAt', 'stopRequestedAt', 'unitPrice', 'prices', 'amountLimit', 'maxEnergyKwh', 'energyKwh', 'energyCost',
+      'energyBands', 'idleMinutes', 'idleFee', 'cost', 'needsReview', 'endReason',
     ]);
     expect(item).toMatchObject({
       id: session.id,
@@ -237,11 +238,42 @@ describe('Đọc phiên, cổng, bảng giá', () => {
     });
   });
 
+  it('trạm đổi đối tác: người mới không thấy phiên cũ, người cũ vẫn xem được', async () => {
+    const { stationId, portId, owner: before } = await createStationWithPort();
+    const after = await createOwner({ email: 'owner2@example.com' });
+    const admin = await createAdmin();
+    const driver = await driverWith(0);
+    const session = await insertSession({ portId, userId: driver.user.id, state: 'charging' });
+    await pool.query('UPDATE stations SET owner_id = $2 WHERE id = $1', [stationId, after.user.id]);
+    const get = (token, url) => request(app).get(url).set(auth(token));
+
+    const list = await get(after.accessToken, `/stations/${stationId}/sessions`);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual([]);
+    expect((await get(after.accessToken, `/sessions/${session.id}`)).status).toBe(403);
+
+    const old = await get(before.accessToken, `/sessions/${session.id}`);
+    expect(old.status).toBe(200);
+    expect(old.body.data).not.toHaveProperty('partnerId');
+    expect((await get(admin.accessToken, `/stations/${stationId}/sessions`)).body.data).toHaveLength(1);
+  });
+
+  it('id lớn hơn integer của Postgres -> 404', async () => {
+    const admin = await createAdmin();
+    for (const url of ['/sessions/99999999999', '/stations/99999999999/sessions']) {
+      expect((await request(app).get(url).set(auth(admin.accessToken))).status).toBe(404);
+    }
+  });
+
   it('GET /ports/by-code trả cổng kèm giá; mã sai -> 404', async () => {
     await createStationWithPort();
     const res = await request(app).get('/ports/by-code/ST01-1');
     expect(res.status).toBe(200);
-    expect(res.body.data.port).toMatchObject({ code: 'ST01-1', maxPowerKw: 22, pricePerKwh: 4200 });
+    const { port } = res.body.data;
+    expect(port).toMatchObject({ code: 'ST01-1', maxPowerKw: 22, prices: { offPeak: 3200, normal: 4200, peak: 6200 } });
+    expect(Object.values(port.prices)).toContain(port.pricePerKwh);
+    expect(port.nextPrice.pricePerKwh).not.toBe(port.pricePerKwh);
+    expect(new Date(port.nextPrice.from).getTime()).toBeGreaterThan(Date.now() - 1000);
     expect(res.body.data.station).toMatchObject({ name: 'Trạm test', location: { lat: 21.0368, lng: 105.7829 } });
 
     expect((await request(app).get('/ports/by-code/ST01-9')).status).toBe(404);
@@ -255,7 +287,7 @@ describe('Đọc phiên, cổng, bảng giá', () => {
 
     const res = await patch(admin.accessToken, { maxPowerKw: 60 });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ maxPowerKw: 60, pricePerKwh: 4800, code: 'ST01-1' });
+    expect(res.body.data).toMatchObject({ maxPowerKw: 60, prices: { normal: 4800 }, code: 'ST01-1' });
     expect((await patch(owner.accessToken, { maxPowerKw: 22 })).status).toBe(403);
 
     const driver = await driverWith(0);
@@ -265,28 +297,51 @@ describe('Đọc phiên, cổng, bảng giá', () => {
     expect(busy.body.error.code).toBe('PORT_UNAVAILABLE');
   });
 
+  it('PATCH /ports/:id: đang có người giữ -> 409; lượt đã quá giờ -> đổi được', async () => {
+    const { portId } = await createStationWithPort();
+    const admin = await createAdmin();
+    const driver = await driverWith(0);
+    const patch = () => request(app).patch(`/ports/${portId}`).set(auth(admin.accessToken)).send({ maxPowerKw: 60 });
+
+    const hold = await insertBooking({ userId: driver.user.id, portId });
+    const held = await patch();
+    expect(held.status).toBe(409);
+    expect(held.body.error).toMatchObject({
+      code: 'PORT_UNAVAILABLE',
+      message: 'Cổng đang có người giữ, chưa đổi được công suất',
+    });
+
+    await pool.query(
+      "UPDATE bookings SET start_time = now() - interval '31 minutes', end_time = now() - interval '1 minute' WHERE id = $1",
+      [hold.id],
+    );
+    const after = await patch();
+    expect(after.status).toBe(200);
+    expect(after.body.data.maxPowerKw).toBe(60);
+  });
+
   it('PUT /price-tiers: admin thay bảng, có audit; thiếu bậc 0 -> 400; driver -> 403', async () => {
     const admin = await createAdmin();
     const driver = await driverWith(0);
     const put = (token, body) => request(app).put('/price-tiers').set(auth(token)).send(body);
 
     const res = await put(admin.accessToken, [
-      { minPowerKw: 50, pricePerKwh: 5000 },
-      { minPowerKw: 0, pricePerKwh: 3500 },
+      { minPowerKw: 50, prices: { offPeak: 3000, normal: 5000, peak: 7000 } },
+      { minPowerKw: 0, prices: { offPeak: 2000, normal: 3500, peak: 5000 } },
     ]);
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([
-      { minPowerKw: 0, pricePerKwh: 3500 },
-      { minPowerKw: 50, pricePerKwh: 5000 },
+      { minPowerKw: 0, prices: { offPeak: 2000, normal: 3500, peak: 5000 } },
+      { minPowerKw: 50, prices: { offPeak: 3000, normal: 5000, peak: 7000 } },
     ]);
     expect((await request(app).get('/price-tiers')).body.data).toEqual(res.body.data);
     const { rows } = await pool.query("SELECT 1 FROM audit_logs WHERE action = 'price_tiers.replace'");
     expect(rows).toHaveLength(1);
 
-    const bad = await put(admin.accessToken, [{ minPowerKw: 22, pricePerKwh: 4200 }]);
+    const bad = await put(admin.accessToken, [{ minPowerKw: 22, prices: { offPeak: 3200, normal: 4200, peak: 6200 } }]);
     expect(bad.status).toBe(400);
     expect(bad.body.error.code).toBe('VALIDATION_ERROR');
-    expect((await put(driver.accessToken, [{ minPowerKw: 0, pricePerKwh: 1 }])).status).toBe(403);
+    expect((await put(driver.accessToken, [{ minPowerKw: 0, prices: { offPeak: 1, normal: 1, peak: 1 } }])).status).toBe(403);
   });
 
   it('POST /stations với ports có công suất từng cổng', async () => {
@@ -297,6 +352,6 @@ describe('Đọc phiên, cổng, bảng giá', () => {
       .send({ name: 'Trạm Cầu Giấy', code: 'ST01', lat: 21.0368, lng: 105.7829, ports: [{ maxPowerKw: 22 }, { maxPowerKw: 60 }] });
     expect(res.status).toBe(201);
     expect(res.body.data.ports).toHaveLength(2);
-    expect(res.body.data.ports[1]).toMatchObject({ maxPowerKw: 60, code: 'ST01-2', pricePerKwh: 4800 });
+    expect(res.body.data.ports[1]).toMatchObject({ maxPowerKw: 60, code: 'ST01-2', prices: { normal: 4800 } });
   });
 });

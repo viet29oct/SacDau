@@ -292,7 +292,6 @@ small, th, figcaption { font-weight: 500; }
 
 /* Trang tài xế: nút trong bảng và mã check-in */
 .board__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-xs); }
-.checkin-code { font-size: var(--text-lg); font-weight: 800; letter-spacing: 0.15em; }
 
 /* Hàng bộ lọc (bản đồ trạm, báo cáo): field + nút xếp ngang, tự xuống dòng khi hẹp */
 .app-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-md); }
@@ -354,7 +353,7 @@ small, th, figcaption { font-weight: 500; }
 }
 
 /* UI_fix: chữ thân dùng Archivo (cùng xưởng với Chivo), số liệu và mã vẫn dùng Chivo Mono */
-.num, td.num, .plate__figure, .fares__figure, .checkin-code, .board__port, .board__title, .livemap__count, .slot-cell { font-family: var(--font-display); }
+.num, td.num, .plate__figure, .fares__figure, .board__port, .board__title, .livemap__count, .slot-cell { font-family: var(--font-display); }
 
 /* UI_fix: bảng cổng trên trang chủ dùng dữ liệu thật */
 .board__empty { padding: var(--space-lg); color: var(--color-muted); }
@@ -393,7 +392,7 @@ small, th, figcaption { font-weight: 500; }
 body { font-variant-numeric: normal; }
 h1, h2, h3 { font-stretch: 70%; font-weight: 850; letter-spacing: -0.005em; line-height: 1.14; }
 h1 { line-height: 1.12; }
-.num, td.num, .figure, .plate__figure, .checkin-code, .board__port { font-variant-numeric: tabular-nums; }
+.num, td.num, .figure, .plate__figure, .board__port { font-variant-numeric: tabular-nums; }
 ::selection { background: var(--color-lime-2); }
 
 /* Nút: viên thuốc, lime cho nút chính, trắng có bóng cho nút thường */
@@ -498,7 +497,6 @@ h1 { line-height: 1.12; }
 .app-stack { gap: 20px; }
 .app-list li { border-bottom: 1px solid var(--color-line); }
 .app-list__time { font-weight: 700; color: var(--color-green-2); }
-.checkin-code { display: inline-block; padding: 2px 10px; border-radius: 10px; background: var(--color-lime-2); color: var(--color-ink); font-weight: 800; letter-spacing: 0.12em; }
 .loading { color: var(--color-muted); }
 
 /* Báo cáo: thanh màu xanh bo tròn */

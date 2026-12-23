@@ -25,11 +25,11 @@ export default function useLiveStations() {
     };
   }, []);
 
-  const applyUpdate = useCallback(({ portId, status: portStatus, powerKw, online }) => {
+  const applyUpdate = useCallback(({ portId, status: portStatus, serviceStatus, powerKw, online }) => {
     setStations((list) =>
       list.map((s) =>
         s.ports?.some((p) => p.id === portId)
-          ? { ...s, ports: s.ports.map((p) => (p.id === portId ? { ...p, status: portStatus, powerKw, online } : p)) }
+          ? { ...s, ports: s.ports.map((p) => (p.id === portId ? { ...p, status: portStatus, serviceStatus: serviceStatus ?? p.serviceStatus, powerKw, online } : p)) }
           : s,
       ),
     );

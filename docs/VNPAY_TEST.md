@@ -19,7 +19,7 @@ Lấy key bằng một trong hai cách:
 - **Xin key của người trong nhóm**: gửi riêng qua Zalo/Messenger, tự dán vào `backend/.env`. Không commit key lên repo, kể cả key sandbox.
 - **Tự đăng ký merchant sandbox** tại `sandbox.vnpayment.vn` để có `TMN_CODE` + `HASH_SECRET` riêng. Nên chọn cách này nếu nhiều người cùng test.
 
-Lý do nên có key riêng: DB chỉ được cập nhật khi VNPay gọi IPN, mà mỗi `TMN_CODE` chỉ khai được **một** IPN URL trên cổng merchant. Dùng chung key thì IPN về máy người đã khai URL, máy mình thanh toán xong vẫn thấy trang kết quả nhưng booking không được ghi nhận và tự huỷ sau 5 phút.
+Lý do nên có key riêng: DB chỉ được cập nhật khi VNPay gọi IPN, mà mỗi `TMN_CODE` chỉ khai được **một** IPN URL trên cổng merchant. Dùng chung key thì IPN về máy người đã khai URL, máy mình thanh toán xong vẫn thấy trang kết quả nhưng ví không được cộng.
 
 | Có gì | Thanh toán + trang kết quả | DB cập nhật (IPN) |
 |---|---|---|

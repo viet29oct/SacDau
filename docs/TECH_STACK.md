@@ -51,17 +51,17 @@ Topic, payload, ý nghĩa trạng thái: `contracts.md` mục 1. **Không** dùn
 |---|---|---|
 | Framework | `express` | ✅ |
 | CSDL | `pg` (truy vấn tham số hoá), migration bằng `node-pg-migrate` (`backend/migrations/*.js`) | ✅ |
-| MQTT client | `mqtt` (subscribe `stations/+/status`) | ✅ |
+| MQTT client | `mqtt` (subscribe `stations/+/status`, `stations/+/ack`; gửi `stations/{mã}/cmd`) | ✅ |
 | Real-time | `ws` — WebSocket `/ws`, event ở `contracts.md` mục 1b | ✅ |
 | Validate | `zod` (`src/validation/`) | ✅ |
 | Log | `pino` + `pino-http`; `src/services/audit.js` ghi thao tác nhạy cảm vào `audit_logs` | ✅ |
 | Biến môi trường | `dotenv` | ✅ |
-| Hằng số nghiệp vụ | `src/config/rules.js` (đơn giá, cọc, giờ phục vụ, phí chiếm chỗ, các mốc thời gian) | ✅ |
-| Job định kỳ | `src/services/scheduler.js` (hết hạn cọc, no-show, watchdog offline) | ✅ |
+| Hằng số nghiệp vụ | `src/config/rules.js` (mức ví, phí chiếm chỗ, giữ trụ, mức chia đối tác, các mốc thời gian) | ✅ |
+| Job định kỳ | `src/services/scheduler.js` (lệnh quá hạn, hết giờ giữ trụ, phiên mất tín hiệu, nạp ví hết hạn, watchdog offline) | ✅ |
 | Test | `jest` + `supertest` trên DB thật `sacdau_test` | ✅ |
 | Tài liệu API | `swagger-ui-express` + OpenAPI | 🕓 |
 
-Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`. Extension `postgis` + `btree_gist` (exclusion constraint chống đặt trùng giờ).
+Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`, `price_tiers`, `wallet_transactions`, `device_commands`. Extension `postgis` + `btree_gist` (exclusion constraint chống 2 người giữ cùng cổng).
 
 ### 3.3 Thanh toán
 
@@ -69,7 +69,7 @@ Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `c
 |---|---|---|
 | Cổng | VNPay **sandbox** (`VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` tự đăng ký tại `sandbox.vnpayment.vn`) | ✅ |
 | Ký/verify | `crypto` built-in, HMAC-SHA512 (`src/services/vnpay.js`, không dùng SDK) | ✅ |
-| Luồng | Cọc khi đặt chỗ + phần còn lại sau phiên; chỉ IPN cập nhật DB | ✅ |
+| Luồng | Chỉ để nạp ví; chỉ IPN cộng tiền | ✅ |
 | Đối soát `querydr` | Lưới an toàn khi IPN không tới | 🕓 |
 
 ### 3.4 Bảo mật (môn Web an toàn)
@@ -81,7 +81,7 @@ Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `c
 | Phân quyền | RBAC `driver`/`owner`/`admin`, chống IDOR theo `owner` được phân công; đọc lại `role`/`is_active` từ DB mỗi request | ✅ |
 | SQL Injection | Tham số hoá `$1, $2`, không nối chuỗi | ✅ |
 | Header, CORS | `helmet`, `cors` whitelist `FRONTEND_URL` | ✅ |
-| Brute force | `express-rate-limit` cho `/auth/login`; khoá check-in sau 5 lần sai mã | ✅ |
+| Brute force | `express-rate-limit` cho `/auth/login`, `/auth/register` | ✅ |
 | Bot đăng nhập/đăng ký | Cloudflare Turnstile (script tải từ `challenges.cloudflare.com`, backend kiểm qua `siteverify` bằng `fetch` có sẵn, không thêm gói npm) | ✅ |
 | Dò email | Thời gian phản hồi ổn định ở `/auth/login` khi email không tồn tại | ✅ |
 | MQTT | Broker bắt buộc đăng nhập, ACL theo trạm | ✅ |

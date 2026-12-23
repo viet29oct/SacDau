@@ -14,12 +14,17 @@ const resetDb = () =>
     DELETE FROM payments; DELETE FROM incidents; DELETE FROM telemetry; DELETE FROM charging_sessions;
     DELETE FROM bookings; DELETE FROM ports; DELETE FROM stations; DELETE FROM audit_logs; DELETE FROM users;
     DELETE FROM price_tiers;
-    INSERT INTO price_tiers (min_power_kw, price_per_kwh) VALUES (0, 3900), (22, 4200), (60, 4800), (120, 5400);
+    INSERT INTO price_tiers (min_power_kw, off_peak_price, price_per_kwh, peak_price)
+    VALUES (0, 2900, 3900, 5900), (22, 3200, 4200, 6200), (60, 3800, 4800, 6800), (120, 4400, 5400, 7400);
     ALTER SEQUENCE users_id_seq RESTART; ALTER SEQUENCE stations_id_seq RESTART; ALTER SEQUENCE ports_id_seq RESTART;
     ALTER SEQUENCE bookings_id_seq RESTART; ALTER SEQUENCE charging_sessions_id_seq RESTART;
     ALTER SEQUENCE payments_id_seq RESTART; ALTER SEQUENCE incidents_id_seq RESTART;
     ALTER SEQUENCE wallet_transactions_id_seq RESTART;
   `);
+
+// Một giá cả ngày: test đi qua API lấy giờ thật, không làm vậy thì số tiền đổi theo giờ CI chạy
+const useFlatPrices = () =>
+  pool.query('UPDATE price_tiers SET off_peak_price = price_per_kwh, peak_price = price_per_kwh');
 
 // Chèn user thẳng vào DB rồi ký token qua services/token.js — không gọi /auth/login
 // (rate limit 10 lần/15 phút/IP sẽ làm test chập chờn khi tạo nhiều user).
@@ -101,16 +106,6 @@ const createStationWithPort = async ({ code = 'ST01', portsCount = 1, ownerId, o
   return { stationId, portId: portIds[0], portIds, owner };
 };
 
-// Mốc giờ Việt Nam cụ thể (vd vnTime(1, 10) = 10h sáng mai giờ VN) — để test không phụ thuộc giờ chạy
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const vnTime = (daysAhead, hour, minute = 0) => {
-  const nowVn = new Date(Date.now() + VN_OFFSET_MS);
-  return new Date(
-    Date.UTC(nowVn.getUTCFullYear(), nowVn.getUTCMonth(), nowVn.getUTCDate() + daysAhead, hour, minute) - VN_OFFSET_MS,
-  );
-};
-const minutesFromNow = (minutes) => new Date(Date.now() + minutes * 60 * 1000);
-
 // Ký giống đúng thuật toán của services/vnpay.js để giả lập callback VNPay
 const signVnpay = (params) => {
   const sorted = Object.keys(params)
@@ -140,51 +135,15 @@ const simulateIpn = (txnRef, { amount, responseCode = '00', transactionNo = '142
       }),
     );
 
-const latestPayment = async ({ bookingId, sessionId }) => {
-  const { rows } = bookingId
-    ? await pool.query(
-        "SELECT * FROM payments WHERE booking_id = $1 AND purpose = 'booking_deposit' ORDER BY id DESC LIMIT 1",
-        [bookingId],
-      )
-    : await pool.query(
-        "SELECT * FROM payments WHERE charging_session_id = $1 AND purpose = 'session' ORDER BY id DESC LIMIT 1",
-        [sessionId],
-      );
-  return rows[0];
-};
-
-// IPN thành công cho giao dịch cọc mới nhất của booking
-const payDeposit = async (bookingId) => {
-  const payment = await latestPayment({ bookingId });
-  return simulateIpn(payment.vnpay_txn_ref, { amount: Number(payment.amount) });
-};
-
-// Chèn booking thẳng DB (bỏ qua luật đặt chỗ) — dùng khi cần booking ở thời điểm/trạng thái cụ thể.
-// depositPaid: kèm giao dịch cọc 20.000đ đã thành công.
-const insertBooking = async ({
-  userId,
-  portId,
-  startOffsetMin = 0,
-  durationMin = 60,
-  status = 'confirmed',
-  code = '123456',
-  depositPaid = true,
-}) => {
+// Chèn lượt giữ trụ thẳng DB (bỏ qua luật giữ) — dùng khi cần lượt ở thời điểm/trạng thái cụ thể.
+const insertBooking = async ({ userId, portId, startOffsetMin = 0, durationMin = 30, status = 'confirmed' }) => {
   const { rows } = await pool.query(
-    `INSERT INTO bookings (user_id, port_id, start_time, end_time, status, deposit_amount, check_in_code)
-     VALUES ($1, $2, now() + make_interval(mins => $3), now() + make_interval(mins => $3 + $4), $5, 20000, $6)
+    `INSERT INTO bookings (user_id, port_id, start_time, end_time, status)
+     VALUES ($1, $2, now() + make_interval(mins => $3), now() + make_interval(mins => $3 + $4), $5)
      RETURNING *`,
-    [userId, portId, startOffsetMin, durationMin, status, code],
+    [userId, portId, startOffsetMin, durationMin, status],
   );
-  const booking = rows[0];
-  if (depositPaid) {
-    await pool.query(
-      `INSERT INTO payments (purpose, booking_id, user_id, amount, status, vnpay_txn_ref, paid_at)
-       VALUES ('booking_deposit', $1, $2, 20000, 'success', $3, now())`,
-      [booking.id, userId, `DEP${booking.id}`],
-    );
-  }
-  return booking;
+  return rows[0];
 };
 
 // Chèn phiên luồng 2 chiều thẳng DB (bỏ qua POST /sessions) — dùng khi cần phiên ở state cụ thể.
@@ -195,6 +154,7 @@ const insertSession = async ({
   startedAt = new Date(),
   energyKwh = 0,
   unitPrice = 4200,
+  prices = { offPeak: unitPrice, normal: unitPrice, peak: unitPrice },
   amountLimit = 100000,
   maxEnergyKwh = 23.809,
   finishedAt = null,
@@ -205,30 +165,29 @@ const insertSession = async ({
   const { rows } = await pool.query(
     `INSERT INTO charging_sessions
        (port_id, user_id, state, started_at, energy_kwh, energy_start_kwh, unit_price, amount_limit, max_energy_kwh,
-        finished_at, end_reason, energy_cost, stop_requested_at)
-     VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12)
+        finished_at, end_reason, energy_cost, stop_requested_at, normal_kwh, off_peak_price, normal_price, peak_price,
+        partner_id)
+     VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12, $5, $13, $14, $15,
+             (SELECT s.owner_id FROM ports p JOIN stations s ON s.id = p.station_id WHERE p.id = $1))
      RETURNING *`,
     [portId, userId, state, startedAt, energyKwh, unitPrice, amountLimit, maxEnergyKwh, finishedAt, endReason, energyCost,
-      stopRequestedAt],
+      stopRequestedAt, prices.offPeak, prices.normal, prices.peak],
   );
   return rows[0];
 };
 
 module.exports = {
   resetDb,
+  useFlatPrices,
   createUser,
   registerUser,
   readSetCookies,
   createAdmin,
   createOwner,
   createStationWithPort,
-  vnTime,
-  minutesFromNow,
   signVnpay,
   withValidSignature,
   simulateIpn,
-  latestPayment,
-  payDeposit,
   insertBooking,
   insertSession,
 };

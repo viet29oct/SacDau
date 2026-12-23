@@ -1,3 +1,5 @@
+const { energyBandsOf, pricesOf } = require('./sessionBilling');
+
 // Object ChargingSession chuẩn theo docs/contracts.md mục 3 (luồng 2 chiều, bản 20/12/2026).
 // Kèm tên trạm + mã cổng để trang lịch sử không phải gọi thêm API.
 const SESSION_SELECT = `
@@ -5,19 +7,6 @@ const SESSION_SELECT = `
   FROM charging_sessions cs
   JOIN ports p ON p.id = cs.port_id
   JOIN stations s ON s.id = p.station_id`;
-
-// Điều kiện "phiên đã đóng mà tài xế còn nợ" — dùng chặn đặt chỗ mới (UNPAID_SESSION_EXISTS).
-// Phiên đã trừ vào ví (luồng 2 chiều, hoặc phiên cũ chuyển vào ví lúc migrate) không còn nợ.
-const UNPAID_SESSION_CONDITION = `
-  cs.ended_at IS NOT NULL
-  AND cs.user_id IS NOT NULL
-  AND cs.cost - cs.deposit_applied > 0
-  AND NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.session_id = cs.id)
-  AND NOT EXISTS (
-    SELECT 1 FROM payments p
-    WHERE p.charging_session_id = cs.id AND p.purpose = 'session'
-      AND p.status = 'success' AND p.refund_status IS NULL
-  )`;
 
 const num = (value) => (value === null || value === undefined ? null : Number(value));
 const round3 = (value) => Math.round(value * 1000) / 1000;
@@ -42,10 +31,12 @@ const toChargingSession = (row) => {
     endedAt: row.ended_at ?? null,
     stopRequestedAt: row.stop_requested_at ?? null,
     unitPrice: num(row.unit_price),
+    prices: pricesOf(row),
     amountLimit: num(row.amount_limit),
     maxEnergyKwh: num(row.max_energy_kwh),
     energyKwh: billedEnergy(row),
     energyCost: running ? null : num(row.energy_cost),
+    energyBands: energyBandsOf(row, running ? undefined : num(row.energy_cost) ?? undefined),
     idleMinutes: ended ? row.idle_minutes ?? 0 : null,
     idleFee: ended ? num(row.idle_fee) ?? 0 : null,
     cost: ended ? num(row.cost) : null,
@@ -54,4 +45,4 @@ const toChargingSession = (row) => {
   };
 };
 
-module.exports = { SESSION_SELECT, UNPAID_SESSION_CONDITION, billedEnergy, toChargingSession };
+module.exports = { SESSION_SELECT, toChargingSession };

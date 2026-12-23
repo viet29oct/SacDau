@@ -3,12 +3,14 @@ const { query } = require('../db');
 const { withTransaction } = require('../db/transaction');
 const { authMiddleware, rbacMiddleware, assertOwnerOrAdmin } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
+const { parseId } = require('../utils/ids');
 const { parseBody } = require('../validation/validate');
 const { forceCloseSchema, startSessionSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
 const { SESSION_SELECT, toChargingSession } = require('../services/chargingSessions');
 const { findStationRowById, isPortOnline, stationNotFoundError } = require('../services/stations');
+const { addEnergy, maxBillableKwh, offlineCutoff, saveEnergy } = require('../services/sessionBilling');
 const { closeAtLastReading } = require('../services/sessionClose');
 const { startSession, stopSession } = require('../services/sessionActions');
 const deviceCommands = require('../services/deviceCommands');
@@ -17,8 +19,8 @@ const notify = require('../services/notify');
 const router = Router();
 
 const parseSessionId = (raw) => {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy phiên sạc');
+  const id = parseId(raw);
+  if (id === null) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy phiên sạc');
   return id;
 };
 
@@ -68,7 +70,7 @@ router.get(
   }),
 );
 
-// GET /sessions/:id — chủ phiên, quản lý của trạm chứa cổng, hoặc admin
+// GET /sessions/:id — chủ phiên, đối tác lúc phiên bắt đầu (trạm đổi đối tác thì phiên cũ vẫn của người cũ), hoặc admin
 router.get(
   '/sessions/:id',
   authMiddleware,
@@ -82,34 +84,32 @@ router.get(
     const row = rows[0];
     if (!row) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy phiên sạc');
 
-    const { rows: ownerRows } = await query(
-      'SELECT s.owner_id FROM ports p JOIN stations s ON s.id = p.station_id WHERE p.id = $1',
-      [row.port_id],
-    );
     const isAdmin = req.user.role === 'admin';
-    const isStationOwner = req.user.id === ownerRows[0]?.owner_id;
+    const isSessionPartner = row.partner_id === req.user.id;
     const isSessionDriver = row.user_id !== null && req.user.id === row.user_id;
-    if (!isAdmin && !isStationOwner && !isSessionDriver) {
+    if (!isAdmin && !isSessionPartner && !isSessionDriver) {
       throw new AppError(403, 'FORBIDDEN', 'Không có quyền xem phiên sạc này');
     }
     ok(res, toChargingSession(row));
   }),
 );
 
-// GET /stations/:id/sessions — chỉ owner được phân công hoặc admin (lịch sử vận hành/doanh thu trạm)
+// GET /stations/:id/sessions — chỉ owner được phân công hoặc admin (lịch sử vận hành/doanh thu trạm).
+// Đối tác chỉ thấy phiên của mình, không thấy phiên thời đối tác trước.
 router.get(
   '/stations/:id/sessions',
   authMiddleware,
   asyncHandler(async (req, res) => {
-    const stationId = Number(req.params.id);
-    if (!Number.isInteger(stationId) || stationId <= 0) throw stationNotFoundError();
+    const stationId = parseId(req.params.id);
+    if (stationId === null) throw stationNotFoundError();
     const station = await findStationRowById(stationId);
     if (!station) throw stationNotFoundError();
     assertOwnerOrAdmin(req.user, station.owner_id);
 
+    const isAdmin = req.user.role === 'admin';
     const { rows } = await query(
-      `${SESSION_SELECT} WHERE p.station_id = $1 ORDER BY cs.started_at DESC`,
-      [stationId],
+      `${SESSION_SELECT} WHERE p.station_id = $1 ${isAdmin ? '' : 'AND cs.partner_id = $2'} ORDER BY cs.started_at DESC`,
+      isAdmin ? [stationId] : [stationId, req.user.id],
     );
     ok(res, rows.map(toChargingSession));
   }),
@@ -117,7 +117,7 @@ router.get(
 
 // POST /sessions/:id/force-close { energyKwh, note } — admin đóng phiên đang sạc khi mạch mất kết nối
 // hoặc phiên đang chờ kiểm tra. Chặn dưới: không nhỏ hơn số đo cuối (không xoá tiền điện đã sạc).
-// Chặn trên: số đo cuối + công suất cổng × thời gian mất tín hiệu, không vượt giới hạn tiền của phiên.
+// Chặn trên: số đo cuối + công suất cổng × thời gian từ lần cuối nhận số điện, không vượt giới hạn kWh và tiền của phiên.
 router.post(
   '/sessions/:id/force-close',
   authMiddleware,
@@ -144,13 +144,13 @@ router.post(
       }
 
       const minEnergy = Number(session.energy_kwh);
-      const lostSince = new Date(port.last_seen_at ?? session.started_at).getTime();
-      const lostHours = Math.max(now.getTime() - lostSince, 0) / (60 * 60 * 1000);
-      const limit = session.max_energy_kwh === null ? Infinity : Number(session.max_energy_kwh);
-      const maxEnergy =
-        Math.round(
-          Math.min(minEnergy + Number(port.max_power_kw) * lostHours + rules.ENERGY_TOLERANCE_KWH, limit) * 1000,
-        ) / 1000;
+      // Tính từ lần cuối nhận số điện: phiên từng bị bỏ số thì admin mới nhập được số thật
+      const lostSince = new Date(session.energy_at ?? port.last_seen_at ?? session.started_at);
+      const lostHours = Math.max(now.getTime() - lostSince.getTime(), 0) / (60 * 60 * 1000);
+      const cutoff = offlineCutoff(new Date(port.last_seen_at ?? lostSince), now);
+      const poweredUntil = cutoff < lostSince ? lostSince : cutoff;
+      const possible = minEnergy + Number(port.max_power_kw) * lostHours + rules.ENERGY_TOLERANCE_KWH;
+      const maxEnergy = Math.round(Math.min(possible, maxBillableKwh(session, lostSince, poweredUntil)) * 1000) / 1000;
       if (energyKwh < minEnergy || energyKwh > maxEnergy) {
         throw notAllowed(`Số kWh phải nằm trong khoảng ${minEnergy} - ${maxEnergy}`, {
           minEnergyKwh: minEnergy,
@@ -158,7 +158,9 @@ router.post(
         });
       }
 
-      const result = await closeAtLastReading(client, session, { now, endReason: 'manual_close', finalEnergy: energyKwh });
+      const energy = addEnergy(session, { deltaKwh: energyKwh - minEnergy, from: lostSince, to: poweredUntil });
+      const billed = await saveEnergy(client, session.id, energy, now);
+      const result = await closeAtLastReading(client, billed, { now, endReason: 'manual_close' });
       if (!result.session) throw notAllowed('Phiên vừa được thiết bị đóng');
       return { closed: result.session, wallet: result.wallet, before: minEnergy };
     });

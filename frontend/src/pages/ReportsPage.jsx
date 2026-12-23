@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client';
 import { getRevenueReport, getUsageReport } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import PageErrorBoundary from '../components/PageErrorBoundary';
@@ -31,20 +30,14 @@ function ReportsPageContent() {
   const [applied, setApplied] = useState(range);
   const [revenue, setRevenue] = useState(null);
   const [usage, setUsage] = useState(null);
-  const [stationNames, setStationNames] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async ({ from, to }) => {
     const qs = `from=${from}&to=${to}`;
-    const [r, u, stations] = await Promise.all([
-      getRevenueReport(qs),
-      getUsageReport(qs),
-      api.get('/stations/managed'),
-    ]);
+    const [r, u] = await Promise.all([getRevenueReport(qs), getUsageReport(qs)]);
     setRevenue(r);
     setUsage(u);
-    setStationNames(Object.fromEntries(stations.map((s) => [s.id, s.name])));
   }, []);
 
   useEffect(() => {
@@ -64,7 +57,6 @@ function ReportsPageContent() {
     setApplied(range);
   }
 
-  const nameOf = (id) => stationNames[id] ?? `Trạm #${id}`;
   const stationRevenue = [...(revenue?.byStation ?? [])].sort((a, b) => b.revenue - a.revenue);
   const stationUsage = [...(usage?.byStation ?? [])].sort((a, b) => b.count - a.count);
   const totalUsage = stationUsage.reduce((sum, s) => sum + s.count, 0);
@@ -82,7 +74,7 @@ function ReportsPageContent() {
           <h1 className="ops-title">Báo cáo</h1>
           <p className="ops-lead">
             {isAdmin
-              ? 'Doanh thu, phí chiếm chỗ, tiền nạp ví và giờ cao điểm của toàn hệ thống.'
+              ? 'Doanh thu, phí chiếm chỗ, tiền nạp ví và giờ đông khách của toàn hệ thống.'
               : 'Doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
           </p>
         </div>
@@ -146,6 +138,10 @@ function ReportsPageContent() {
           </section>
 
           <div className="ops-summary-strip" aria-label="Thông số bổ sung">
+            <span className="ops-chip ops-chip--neutral">Phần đối tác: {formatVnd(revenue.partnerShare)}</span>
+            <span className="ops-chip ops-chip--neutral">
+              Phần công ty: {formatVnd(revenue.companyShare)} (gồm phí chiếm chỗ)
+            </span>
             {revenue.walletTopups != null && (
               <span className="ops-chip ops-chip--neutral">
                 Tiền nạp ví: {formatVnd(revenue.walletTopups)} (không phải doanh thu)
@@ -163,7 +159,7 @@ function ReportsPageContent() {
           <div className="ops-card__head">
             <h2 className="ops-card__title">Lượt sạc theo giờ trong ngày</h2>
             <span className={`ops-chip ${peak ? 'ops-chip--free' : 'ops-chip--neutral'}`}>
-              {peak ? `Cao điểm: ${peak.hour}h (${peak.count} lượt)` : 'Chưa có lượt sạc'}
+              {peak ? `Đông nhất: ${peak.hour}h (${peak.count} lượt)` : 'Chưa có lượt sạc'}
             </span>
           </div>
           {maxHour === 0 ? (
@@ -199,7 +195,7 @@ function ReportsPageContent() {
       )}
 
       {revenue && usage && (
-        <div className="ops-split-even">
+        <>
           <section className="ops-card" aria-label="Doanh thu theo trạm">
             <div className="ops-card__head">
               <h2 className="ops-card__title">Doanh thu theo trạm</h2>
@@ -216,18 +212,26 @@ function ReportsPageContent() {
                       <th scope="col" className="num">
                         Điện năng (kWh)
                       </th>
+                      <th scope="col" className="num">
+                        Phần đối tác
+                      </th>
+                      <th scope="col" className="num">
+                        Phần công ty
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {stationRevenue.map((s) => (
                       <tr key={s.stationId}>
-                        <td>{nameOf(s.stationId)}</td>
+                        <td>{s.stationName}</td>
                         <td className="bar-td">
                           <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
                         </td>
                         <td className="num">
                           {Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
                         </td>
+                        <td className="num">{formatVnd(s.partnerShare)}</td>
+                        <td className="num">{formatVnd(s.companyShare)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -254,7 +258,7 @@ function ReportsPageContent() {
                   <tbody>
                     {stationUsage.map((s) => (
                       <tr key={s.stationId}>
-                        <td>{nameOf(s.stationId)}</td>
+                        <td>{s.stationName}</td>
                         <td className="bar-td">
                           <BarCell
                             value={s.count}
@@ -269,7 +273,7 @@ function ReportsPageContent() {
               </div>
             )}
           </section>
-        </div>
+        </>
       )}
     </div>
   );

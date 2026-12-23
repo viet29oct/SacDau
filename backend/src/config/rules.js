@@ -1,5 +1,5 @@
 // Toàn bộ hằng số nghiệp vụ ở 1 chỗ — đặc tả ở docs/LUONG_NGHIEP_VU.md.
-// Giá trị tiền/giờ phục vụ đọc được từ env (có mặc định); các mốc thời gian còn lại cố định
+// Giá trị tiền đọc được từ env (có mặc định); các mốc thời gian còn lại cố định
 // theo đặc tả, muốn đổi thì sửa ở đây + cập nhật tài liệu.
 
 const fromEnv = (name, fallback) => {
@@ -15,38 +15,32 @@ module.exports = {
   MINUTE_MS,
 
   // Tiền (VNĐ)
-  BOOKING_DEPOSIT_VND: fromEnv('BOOKING_DEPOSIT_VND', 20000),
   IDLE_FEE_PER_MIN: fromEnv('IDLE_FEE_PER_MIN', 1000),
   IDLE_FEE_CAP: fromEnv('IDLE_FEE_CAP', 100000),
 
-  // Giờ phục vụ (giờ Việt Nam, UTC+7): booking phải nằm trọn trong [OPEN, CLOSE]
-  SERVICE_OPEN_HOUR: fromEnv('SERVICE_OPEN_HOUR', 6),
-  SERVICE_CLOSE_HOUR: fromEnv('SERVICE_CLOSE_HOUR', 22),
-  SERVICE_TZ_OFFSET_MINUTES: 7 * 60,
+  SERVICE_TZ_OFFSET_MINUTES: 7 * 60, // giờ Việt Nam, để lọc báo cáo theo ngày và tính khung giá
 
-  // Đặt chỗ
-  BOOKING_HOLD_MINUTES: 5, // giữ chỗ chờ cọc
-  HOLD_EXPIRY_GRACE_SECONDS: 60, // đệm cho IPN đến trễ trước khi job huỷ booking
-  BOOKING_MIN_MINUTES: 15,
-  BOOKING_MAX_MINUTES: 4 * 60,
-  BOOKING_MAX_ADVANCE_DAYS: 7,
-  BOOKING_START_TOLERANCE_SECONDS: 60, // cho phép startTime lệch 1 phút về quá khứ (độ trễ mạng)
-  MAX_PENDING_BOOKINGS: 1,
-  MAX_CONFIRMED_BOOKINGS: 2,
-  MAX_EXPIRED_HOLDS_24H: 3,
-  PORT_HEALTH_WINDOW_MINUTES: 60, // cổng fault/offline chỉ chặn booking bắt đầu trong khoảng này
-  REFUND_CANCEL_BEFORE_HOURS: 2, // tài xế huỷ trước giờ bắt đầu ít nhất 2h thì được hoàn cọc
+  // Khung giá theo giờ Việt Nam (phút trong ngày, days: 0 = Chủ nhật). Giờ còn lại là khung bình thường.
+  // Bám khung giờ cao/thấp điểm của giá điện để giá bán không thấp hơn giá mua.
+  PRICE_BANDS: [
+    { band: 'offPeak', from: 0, to: 6 * 60, days: [0, 1, 2, 3, 4, 5, 6] },
+    { band: 'peak', from: 17 * 60 + 30, to: 22 * 60 + 30, days: [1, 2, 3, 4, 5, 6] },
+  ],
+  // Giá điện hạ áp cho trạm sạc theo QĐ 2892/QĐ-BCT mục 3.2.2 (đồng/kWh, chưa VAT), đối chiếu ở trang Điện lực Đồng Nai
+  ELECTRICITY_COST: { offPeak: 1620, normal: 2700, peak: 4212 },
+  ELECTRICITY_VAT_PERCENT: 10, // đang giảm còn 8%, dự kiến về 10% từ 01/01/2027
 
-  // Check-in
-  CHECKIN_EARLY_MINUTES: 15,
-  CHECKIN_LATE_MINUTES: 15,
-  AUTO_ATTACH_WINDOW_MINUTES: 15, // chỉ tự gán phiên mở trong 15' sau check-in
-  CHECKIN_MAX_FAILED: 5,
-  CHECKIN_LOCK_MINUTES: 10,
+  // Giữ trụ
+  HOLD_MINUTES: 30,
+  MAX_UNUSED_HOLD_MINUTES_24H: 90, // tổng số phút giữ mà không sạc
+
+  // Chia cho đối tác mặt bằng (% tiền điện của phiên)
+  DEFAULT_PARTNER_SHARE_PERCENT: 18,
+  MAX_PARTNER_SHARE_PERCENT: 50,
 
   // Phiên sạc / thiết bị
   ENERGY_TOLERANCE_KWH: 0.05, // sai số làm tròn khi kiểm tra điện năng tăng vô lý
-  ENERGY_BASELINE_THRESHOLD_KWH: 0.5, // energyKwh đầu tiên lớn hơn mức này -> lấy làm mốc
+  ENERGY_LATE_SECONDS: 10, // bản tin có thể tới trễ, contracts.md cho nhịp gửi tới 10 giây
   DEVICE_CLOCK_SKEW_MINUTES: 5,
   IDLE_POWER_KW: 0.1, // công suất <= mức này coi như xe đã đầy
   IDLE_DETECT_MINUTES: 5, // công suất thấp liên tục 5' -> báo xe đầy
@@ -79,6 +73,7 @@ module.exports = {
   COMMAND_SCAN_SECONDS: 2,
   START_STALE_SECONDS: 150, // phiên starting quá 120s chờ cắm + 30s dư mà mạch im -> huỷ
   LOST_SIGNAL_CLOSE_MINUTES: 30,
+  DEVICE_OFFLINE_CUTOFF_MINUTES: 10, // mạch mất broker quá mức này thì tự ngắt điện (contracts.md mục 1)
 
   // Thanh toán
   PAYMENT_EXPIRE_MINUTES: 15,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { isReserved } from '../../utils/portState';
 import Button from '../ui/Button';
 import BatteryBuddy from './BatteryBuddy';
 import {
@@ -22,7 +23,7 @@ const STATIONS_SHOWN = 5;
 
 const GREETING = {
   from: 'bot',
-  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, nạp ví và giá sạc trên trang này.',
+  text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, giữ trụ, nạp ví và giá sạc trên trang này.',
   chips: STARTERS,
 };
 
@@ -35,14 +36,17 @@ const MIN_THINK_MS = 1100;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function isFree(p) {
-  return p.serviceStatus !== 'maintenance' && p.online && p.status === 'idle';
+  return p.serviceStatus !== 'maintenance' && p.online && p.status === 'idle' && !isReserved(p);
 }
 
 function portText(p) {
   if (p.serviceStatus === 'maintenance') return 'bảo trì';
   if (!p.online) return 'mất kết nối';
   if (p.status === 'fault') return 'lỗi';
-  return p.status === 'charging' ? 'đang sạc' : 'trống';
+  if (p.status === 'charging') return 'đang sạc';
+  if (p.status === 'finished') return 'chờ rút súng';
+  if (isReserved(p)) return 'đang giữ chỗ';
+  return p.status === 'plugged' ? 'đã cắm súng' : 'trống';
 }
 
 // Tên trạm có trong câu hỏi không ("trạm Cầu Giấy còn trống không")
@@ -249,7 +253,7 @@ export default function ChatAssistant() {
             <img className="assistant__avatar" src={mascotSrc(mood)} width="64" height="64" alt="" />
             <div className="assistant__who">
               <h2 className="assistant__title">Trợ lý SạcĐâu</h2>
-              <p className="assistant__scope">Hỏi về trạm, cách sạc, ví, giá sạc</p>
+              <p className="assistant__scope">Hỏi về trạm, giữ trụ, cách sạc, ví, giá</p>
             </div>
             <div className="assistant__tools">
               <button type="button" className="assistant__tool" onClick={clear} disabled={thinking}>
@@ -303,7 +307,7 @@ export default function ChatAssistant() {
               className="field__input"
               autoComplete="off"
               maxLength={MAX_LENGTH}
-              placeholder="Hỏi về cách sạc, nạp ví, giá…"
+              placeholder="Hỏi về cách sạc, giữ trụ, giá…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />

@@ -2,10 +2,7 @@
 
 File này là **đặc tả luồng nghiệp vụ đã chốt**: ai làm gì, theo thứ tự nào, hệ thống chặn những kịch bản xấu nào và bằng cách nào. Field/endpoint/error code chính xác nằm ở `docs/contracts.md`; phạm vi tính năng ở `docs/FEATURES.md`. Muốn đổi luồng nào ở đây → báo nhóm, sửa file này trước rồi mới sửa code.
 
-Bản này thay luồng cọc + check-in bằng mã (18/11/2026), lý do ở `DECISIONS.md` ngày 20/12/2026. Code làm theo 2 mốc:
-
-- **Mốc A** (bản demo lại): mạch 2 chiều, ví, giá theo công suất, sạc bằng QR.
-- **Mốc B**: giữ trụ (mục 4), chia doanh thu cho đối tác (mục 3), xoá code cũ. Phần nào thuộc mốc B có ghi rõ.
+Bản này thay luồng cọc + check-in bằng mã (18/11/2026), lý do ở `DECISIONS.md` ngày 20/12/2026.
 
 ---
 
@@ -21,7 +18,7 @@ Bản cũ, mạch chỉ gửi dữ liệu lên. Server không khoá hay ngắt �
 | Quản lý đóng phiên tay khi mất mạng | Có mạng lại thì tự đối chiếu theo `sessionId`; quá 30 phút server tự chốt |
 | Trạm phải có người trực 6h–22h | Không cần người trực, phục vụ cả ngày |
 
-Trạm không cần người trực nên đặt được ở mặt bằng có sẵn (quán cà phê, bãi xe). Chủ mặt bằng hưởng một mức đồng/kWh thay cho tiền thuê cố định.
+Trạm không cần người trực nên đặt được ở mặt bằng có sẵn (quán cà phê, bãi xe). Chủ mặt bằng hưởng phần trăm tiền điện bán được, thay cho tiền thuê cố định.
 
 ## 1. Nguyên tắc
 
@@ -51,39 +48,56 @@ Mọi khách hàng **bắt buộc có tài khoản** — không có khách vãng
 
 - Admin tạo trạm (`code` khớp mã trong mạch, số cổng khớp mạch), khai **công suất từng cổng**, gắn đối tác nếu có. Trạm chưa có đối tác vẫn hoạt động: đó là trạm công ty tự vận hành.
 - Mỗi cổng có mã `<mã trạm>-<số cổng>` (vd `ST01-1`), in thành QR dán trên trụ, trỏ tới trang `/sac/ST01-1`.
-- Ngừng hoạt động trạm (không xoá cứng) bị từ chối nếu còn phiên đang mở (`409 STATION_IN_USE`).
-- Đối tác chỉ bật/tắt bảo trì cổng; dữ liệu gốc của trạm chỉ admin sửa. Bật bảo trì không cắt phiên đang chạy, chỉ chặn phiên mới.
+- Ngừng hoạt động trạm (không xoá cứng) bị từ chối nếu còn phiên đang mở hoặc lượt giữ trụ (`409 STATION_IN_USE`).
+- Đối tác chỉ bật/tắt bảo trì cổng; dữ liệu gốc của trạm chỉ admin sửa. Bật bảo trì không cắt phiên đang chạy, chỉ chặn phiên mới; lượt giữ trên cổng đó bị huỷ.
 
-### Giá theo công suất
+### Giá theo công suất và khung giờ
 
-Trụ công suất cao sạc nhanh hơn nên giá mỗi kWh cao hơn. Công suất gắn với cổng vì một trạm có thể có cả trụ chậm và trụ nhanh. Admin sửa bảng bậc giá (`price_tiers`); cổng lấy bậc cao nhất không vượt công suất của nó.
+Trụ công suất cao sạc nhanh hơn nên giá mỗi kWh cao hơn. Công suất gắn với cổng vì một trạm có thể có cả trụ chậm và trụ nhanh. Điện đầu vào giờ cao điểm đắt gấp hơn hai lần giờ thấp điểm, nên mỗi bậc công suất có 3 giá. Admin sửa bảng bậc giá (`price_tiers`); cổng lấy bậc cao nhất không vượt công suất của nó.
 
-| Công suất cổng | Giá/kWh (giá mẫu để demo) |
-|---|---|
-| dưới 22 kW | 3.900đ |
-| 22 đến dưới 60 kW | 4.200đ |
-| 60 đến dưới 120 kW | 4.800đ |
-| từ 120 kW | 5.400đ |
+| Khung (giờ Việt Nam) | <22 kW | 22 kW | 60 kW | 120 kW | Giá vốn điện | Giá sàn khi chia 18% |
+|---|---|---|---|---|---|---|
+| Thấp điểm: 0h–6h hằng ngày | 2.900đ | 3.200đ | 3.800đ | 4.400đ | 1.782đ | 2.174đ |
+| Bình thường: các giờ còn lại | 3.900đ | 4.200đ | 4.800đ | 5.400đ | 2.970đ | 3.622đ |
+| Cao điểm: 17h30–22h30, thứ 2 đến thứ 7 | 5.900đ | 6.200đ | 6.800đ | 7.400đ | 4.634đ | 5.651đ |
 
-- Giá **đã gồm VAT**, là giá tài xế thấy và bị trừ ví.
+- Giá **đã gồm VAT**, là giá tài xế thấy và bị trừ ví. Giá bán là giá mẫu để demo.
 - Tính theo **kWh**, không theo phút: xe nhận điện chậm thì khách không bị thiệt.
-- Đơn giá chụp vào phiên lúc bắt đầu. Admin đổi giá không ảnh hưởng phiên đang chạy.
+- Mỗi kWh tính theo giá của lúc điện chạy vào xe. Phiên vắt qua mốc giờ thì chia: phần trước 17h30 tính giá bình thường, phần sau tính giá cao điểm. Bản tin vắt qua mốc thì chia kWh theo thời gian mỗi bên. Phiên kết thúc trong lúc trụ mất mạng thì server ước giờ ngắt điện = số kWh mới ÷ công suất gần nhất, tối đa 10 phút sau khi mất mạng (sau đó trụ đã tự ngắt), rồi chia trong khoảng đó. Số kWh lớn hơn mức chạy hết công suất trong 10 phút thì trụ vẫn sạc suốt, chỉ server mất bản tin, nên không áp mốc 10 phút.
+- Cả 3 giá chụp vào phiên lúc bắt đầu. Admin đổi giá không ảnh hưởng phiên đang chạy.
+- Ngày lễ chưa có lịch riêng, tính như ngày thường.
+
+**Không bán lỗ tiền điện.** Giá vốn = giá điện hạ áp cho trạm sạc (1.620 / 2.700 / 4.212đ) + VAT 10%. Giá sàn = giá vốn ÷ (1 − % chia đối tác), làm tròn lên. Admin đổi bảng giá, đổi % chia, tạo trạm hoặc đổi công suất cổng mà có cổng nào bán dưới giá sàn thì hệ thống từ chối, báo rõ trạm, khung giờ và giá tối thiểu. Phần dư sau tiền điện còn phải trả thiết bị, bảo trì và phí VNPay.
+
 - Trang sạc hiện "50.000đ ≈ bao nhiêu kWh, khoảng bao nhiêu phút" và ghi rõ là ước tính: xe có thể nhận ít hơn công suất trụ, gần đầy pin sẽ chậm lại.
 
-### Chia doanh thu cho đối tác (mốc B)
+### Chia doanh thu cho đối tác
 
-Mỗi trạm có mức chia đồng/kWh (mặc định 750đ, admin sửa được), chụp vào phiên lúc bắt đầu như đơn giá. Báo cáo tách doanh thu, phần đối tác, phần công ty; đối tác chỉ thấy trạm của mình.
+Đối tác hưởng phần trăm **tiền điện** của phiên. Mỗi trạm một mức, mặc định 18%, admin sửa được từ 0 đến 50% nhưng phải qua giá sàn ở trên. Giá đổi thì tiền chia tự đổi theo.
 
-## 4. Giữ trụ (mốc B)
+- Phiên lưu lại đối tác và mức chia lúc bắt đầu. Trạm đổi đối tác hay đổi mức chia thì phiên cũ vẫn thuộc về người cũ, theo mức cũ.
+- Phần đối tác = tiền điện của phiên × % chia, làm tròn từng phiên. Phần công ty = doanh thu − phần đối tác.
+- Phí chiếm chỗ thuộc về công ty, không chia: đối tác tự quản mặt bằng của mình.
+- Trạm công ty tự vận hành (chưa gắn đối tác) thì phần đối tác bằng 0.
+
+Báo cáo tách doanh thu, phần đối tác, phần công ty. Đối tác chỉ thấy các phiên bắt đầu lúc mình đang giữ trạm, ở cả trang báo cáo lẫn trang vận hành.
+
+## 4. Giữ trụ
 
 Luồng chính là tới nơi quét QR, không cần đặt. Ai muốn chắc chỗ thì bấm giữ trụ **30 phút**.
 
-- Miễn phí, mỗi người giữ 1 trụ; ví phải đủ 20.000đ. Để hết hạn 3 lần trong 24 giờ → tạm không giữ được (`409 BOOKING_LIMIT_REACHED`).
+- Miễn phí, mỗi người giữ 1 trụ; ví phải đủ 20.000đ. Giữ mà không sạc tổng cộng 90 phút trong 24 giờ → tạm không giữ được (`409 BOOKING_LIMIT_REACHED`), nhưng tới trụ quét QR vẫn sạc bình thường.
 - Chỉ giữ được cổng đang trống, online, không bảo trì. Hai người bấm cùng lúc thì exclusion constraint của PostgreSQL chỉ cho 1 người thành công (`409 BOOKING_CONFLICT`).
-- Server gửi `reserve`, mạch bật LED xanh dương. Người khác bấm sạc → `409 PORT_RESERVED`.
-- Người giữ bắt đầu sạc → lượt giữ hoàn tất. Huỷ hoặc hết giờ → server gửi `release`.
-
-Ở mốc A, đặt chỗ và check-in được ẩn khỏi giao diện.
+- Server gửi `reserve`, mạch bật LED xanh dương; gửi lại mỗi 30 giây nên mạch khởi động lại thì đèn tự sáng lại. Người khác bấm sạc → `409 PORT_RESERVED`.
+- Lượt giữ hoàn tất khi **đã có điện vào xe**, không phải lúc bấm "Bắt đầu sạc". Phiên bị huỷ trước đó (trụ im, trụ từ chối, chưa cắm súng) thì lượt giữ còn nguyên, giờ hết hạn không đổi, server gửi lại `reserve` để đèn sáng.
+- Huỷ hoặc hết giờ → server gửi `release`. Đối tác của trạm và admin cũng huỷ được.
+- Đang có phiên sạc chưa đóng thì không giữ thêm trụ (`409 SESSION_ACTION_NOT_ALLOWED`): một xe không cần 2 trụ.
+- Đang giữ trụ A mà sạc ở trụ B → vẫn sạc được; trụ B có điện thì lượt giữ A tự huỷ.
+- Cổng chuyển sang bảo trì, hoặc admin khoá tài khoản người giữ → lượt giữ tự huỷ.
+- Cổng đang có người giữ hoặc đang có phiên thì admin chưa đổi được công suất, để cổng không nhảy sang bậc giá khác khi tài xế đang chạy tới.
+- Cách tính 90 phút: hết giờ tính 30 phút, tự huỷ tính từ lúc giữ tới lúc huỷ. Không tính lượt đã sạc, trụ lỗi hoặc mất kết nối lúc hết giờ, cổng chuyển bảo trì, tài khoản bị khoá, đối tác/admin huỷ, và lượt tự huỷ do sạc ở trụ khác.
+- Hết giờ giữ đúng lúc đang chờ trụ cấp điện (trụ này hoặc trụ khác) → chờ phiên có kết quả rồi mới đóng lượt giữ.
+- Lượt quá giờ hết hiệu lực ngay theo giờ server. Job mỗi 30 giây chỉ ghi trạng thái, tắt đèn và báo cho web.
 
 ## 5. Bắt đầu sạc
 
@@ -95,13 +109,18 @@ Mạch gửi "charging" kèm sessionId ─► phiên "charging"
 
 Chưa đăng nhập thì đăng nhập xong quay lại đúng trang trụ đó. Không quét được QR thì nhập mã cổng trong web.
 
-Luật khi bắt đầu, kiểm tra trong 1 transaction, khoá theo thứ tự cổng → phiên → user:
+Luật khi bắt đầu, kiểm tra trong 1 transaction, khoá theo thứ tự cổng → lượt giữ → phiên → user:
 
-1. Trạm ngừng hoạt động → `409 STATION_NOT_OPERATIONAL`. Cổng bảo trì, `fault`, offline hoặc đang có phiên khác → `409 PORT_UNAVAILABLE`. Cổng người khác đang giữ → `409 PORT_RESERVED` (mốc B).
+1. Trạm ngừng hoạt động → `409 STATION_NOT_OPERATIONAL`. Cổng bảo trì, `fault`, offline hoặc đang có phiên khác → `409 PORT_UNAVAILABLE`. Cổng người khác đang giữ → `409 PORT_RESERVED`.
 2. Tài xế đang có phiên khác chưa đóng → `409 SESSION_ACTION_NOT_ALLOWED`. Mỗi người 1 phiên để 2 phiên không cùng tiêu một số dư.
 3. Số dư dưới 20.000đ → `409 INSUFFICIENT_BALANCE`, app hiện nút nạp tiền.
 
-**Giới hạn điện năng của phiên** = min(số tiền tài xế chọn, số dư ví) ÷ đơn giá, làm tròn xuống 3 số lẻ. Không chọn thì lấy 100.000đ. Chọn từ 1.000đ; chọn quá số dư thì lấy theo số dư. Vd ví 30.000đ, giá 4.200đ → 7,142 kWh. Giới hạn gửi trong lệnh `start` nên mạch tự ngắt đúng mức cả khi mất mạng.
+**Giới hạn điện năng của phiên** = min(số tiền tài xế chọn, số dư ví) ÷ giá lúc bắt đầu, làm tròn xuống 3 số lẻ. Không chọn thì lấy 100.000đ. Chọn từ 1.000đ; chọn quá số dư thì lấy theo số dư. Vd ví 30.000đ, giá 4.200đ → 7,142 kWh. Giới hạn gửi trong lệnh `start` nên mạch tự ngắt đúng mức cả khi mất mạng.
+
+Mạch chỉ biết số kWh, không biết giá, nên phiên vắt qua mốc giờ có hai trường hợp:
+
+- Giá tăng giữa phiên: server gửi `stop` khi đủ số tiền đã chọn. Khách không bị trừ quá số đó; điện chạy thêm trong lúc chờ mạch ngắt thì công ty chịu, ghi vào `unbilledEnergyKwh`.
+- Giá giảm giữa phiên: mạch dừng ở số kWh đã tính lúc đầu, khách trả ít hơn số đã chọn.
 
 Phiên không bắt đầu được (không trừ tiền):
 
@@ -124,7 +143,7 @@ Mạch báo lý do ngắt (`stopReason`), server đổi thành `endReason` để
 
 | Vì sao dừng | `endReason` | App hiện |
 |---|---|---|
-| Đủ số tiền đã chọn hoặc hết số dư | `energy_limit` | Đã sạc đủ số tiền bạn chọn |
+| Đủ số tiền hoặc số kWh tính từ số tiền đã chọn | `energy_limit` | Đã sạc đủ mức bạn chọn |
 | Tài xế bấm Dừng | `user_stop` | Bạn đã dừng sạc |
 | Đối tác hoặc admin dừng | `staff_stop` | Trạm đã dừng phiên sạc |
 | Pin đầy (mục 7) | `vehicle_full` | Xe đã đầy pin |
@@ -137,7 +156,8 @@ Mạch báo lý do ngắt (`stopReason`), server đổi thành `endReason` để
 | Admin đóng tay | `manual_close` | Phiên được nhân viên đóng |
 
 - Dừng sạc → trừ tiền điện vào ví ngay, phiên sang `finished`. Rút súng → phiên `closed`.
-- Rút súng sau khi đã `finished` không ghi đè lý do trước đó.
+- **Trụ báo `fault` → phiên `closed` luôn**, dù đang sạc hay đang chờ rút súng. Trụ đang lỗi không báo được lúc rút súng, chờ thì khách không sang trụ khác được.
+- Rút súng sau khi đã `finished` không ghi đè lý do trước đó, kể cả khi trụ tự ngắt lúc mất mạng và bản tin đầu tiên sau đó đã là `idle`.
 - **Bấm Dừng khi trụ mất mạng:** quá 10 giây không có phản hồi → chốt tiền theo số đo cuối server đã nhận, đóng phiên, báo tài xế rút súng. Điện mạch cấp thêm sau đó công ty chịu.
 
 ## 7. Pin đầy và phí chiếm chỗ
@@ -148,6 +168,7 @@ Mạch báo lý do ngắt (`stopReason`), server đổi thành `endReason` để
 | Dừng vì `energy_limit`, `user_stop` hoặc `vehicle_full` mà chưa rút súng | **15 phút ân hạn**, sau đó phí chiếm chỗ 1.000đ/phút, **trần 100.000đ mỗi phiên**, trừ ví khi rút súng |
 | Dừng vì lý do khác | **Không tính phí chiếm chỗ** |
 | Trụ mất mạng trong lúc chờ rút súng | Chỉ tính phí tới bản tin cuối cùng server nhận được |
+| Trụ báo lỗi trong lúc chờ rút súng | Chỉ tính phí tới lúc trụ báo lỗi, kể cả khi súng vẫn cắm |
 
 Danh sách trên là danh sách **được** tính phí: thêm lý do dừng mới thì mặc định không tính, muốn tính phải ghi thêm vào đây.
 
@@ -161,8 +182,8 @@ Phí chiếm chỗ là khoản duy nhất có thể làm ví âm, tối đa kho�
 4. **Đối chiếu mỗi bản tin:** mạch báo `charging` mà server không muốn phiên đó chạy (id lạ, đã huỷ, đã chốt, đã bấm Dừng) → gửi lại `stop`. Lệnh `stop` bị mất vì thế được gửi lại. Id lạ thì cảnh báo thêm cho admin.
 5. `charging` thiếu `sessionId` là firmware cũ: không mở phiên, ghi log rõ.
 6. Phiên `starting` nhận `idle`/`plugged` → bỏ qua, đó là bản tin gửi trước khi mạch thực hiện lệnh. Phiên `charging` nhận bản tin không có `sessionId` → mạch đã khởi động lại, chốt theo số điện cuối.
-7. Điện năng chỉ tăng (lấy giá trị lớn hơn). Tăng vô lý, vượt công suất cổng × thời gian → bỏ giá trị đó, gắn `needsReview`.
-8. **Mất tín hiệu, phiên chưa chốt:** im lặng > 60 giây → cổng offline, mở `incident`. Có mạng lại thì nhận số kWh mới theo `sessionId` và tính tiền bình thường. Quá 30 phút → server tự chốt theo số đo cuối, gắn `needsReview`.
+7. Điện năng chỉ tăng (lấy giá trị lớn hơn). Tăng vô lý, vượt công suất cổng × thời gian → bỏ giá trị đó, gắn `needsReview`. Thời gian tính từ lần gần nhất **nhận** được số điện, cộng 10 giây cho bản tin tới trễ, nên số đúng gửi sau đó vẫn được nhận.
+8. **Mất tín hiệu, phiên chưa chốt:** im lặng > 60 giây → cổng offline, mở `incident`. Có mạng lại thì nhận số kWh mới theo `sessionId` và tính tiền bình thường. Quá 30 phút → server tự chốt theo số đo cuối, gắn `needsReview`. Trụ đã nhận lệnh dừng rồi mới mất mạng cũng chờ như vậy, vì chưa biết chắc relay đã ngắt; admin đóng tay sớm hơn được.
 9. **Phiên đã chốt là bất biến:** mạch báo kWh lớn hơn thì chỉ ghi phần chênh là hao hụt của công ty, gửi `stop` nếu còn cấp điện. Không trừ thêm ví, không mở lại phiên, không tính phí chiếm chỗ.
 10. Watchdog bỏ qua 90 giây đầu sau khi backend khởi động/kết nối lại broker, và bỏ qua cổng chưa từng gửi bản tin.
 11. **Đóng tay** (`POST /sessions/:id/force-close`): chỉ admin, khi cổng offline hoặc phiên `needsReview`; số kWh nằm trong khoảng từ số đo cuối tới số đo cuối + công suất cổng × thời gian mất tín hiệu, và không vượt giới hạn của phiên; có audit log.
@@ -179,7 +200,7 @@ POST /wallet/topup ─► link VNPay ─► tài xế trả ─► VNPay gọi I
 - Mỗi lần nạp tối đa 5.000.000đ, số dư sau khi nạp không quá 10.000.000đ, để giới hạn thiệt hại khi tài khoản bị chiếm. Kiểm tra lúc tạo giao dịch; tiền VNPay đã báo trả thì luôn cộng, kể cả khi vượt trần.
 - Mọi thay đổi số dư là một dòng trong sổ giao dịch, có số dư sau giao dịch; sổ chỉ thêm, không sửa, không xoá. Loại: `topup`, `charge`, `idle_fee`, `adjustment` (admin điều chỉnh).
 - Mỗi phiên chỉ có 1 dòng `charge` và 1 dòng `idle_fee`, DB chặn trùng.
-- Số dư nằm ở `users.wallet_balance`. Đổi số dư phải khoá dòng user; mọi transaction khoá theo thứ tự cổng → phiên → user, để 2 thao tác cùng lúc không làm sai số dư.
+- Số dư nằm ở `users.wallet_balance`. Đổi số dư phải khoá dòng user; mọi transaction khoá theo thứ tự cổng → lượt giữ → phiên → user, để 2 thao tác cùng lúc không làm sai số dư.
 - Số dư ví chỉ dùng để trả tiền sạc trong SacDau, không chuyển cho người khác, không rút ra.
 
 **Chuyển dữ liệu cũ:** cọc của booking sắp tới và khoản đang cần hoàn cộng vào ví; phiên chưa trả trừ vào ví; phiên cũ giữ làm lịch sử.
@@ -197,14 +218,16 @@ Cổng (mạch):  idle ─cắm─► plugged ─start─► charging ─ngắt 
               charging ─rút súng─► idle
               bất kỳ ─lỗi / ≥ 80°C─► fault ─hết lỗi─► idle hoặc plugged
 
-Phiên:        starting ─charging─► charging ─dừng─► finished ─rút súng─► closed
+Phiên:        starting ─charging─► charging ─dừng─► finished ─rút súng / trụ lỗi─► closed
               starting ─không trả lời / từ chối / không cắm / Dừng trước khi cắm─► cancelled
-              charging ─rút súng / mất tín hiệu 30 phút / trụ mất mạng mà bấm Dừng─► closed
+              charging ─rút súng / trụ lỗi / mất tín hiệu 30 phút / trụ mất mạng mà bấm Dừng─► closed
 
 Nạp tiền:     pending ─IPN─► success (cộng ví)
               pending ─hết hạn / thất bại─► failed ─IPN thành công đến muộn─► success (cộng ví)
 
-Giữ trụ (B):  confirmed ─bắt đầu sạc─► completed | ─huỷ─► cancelled | ─hết 30 phút─► no_show
+Giữ trụ:      confirmed ─có điện vào xe─► completed
+              confirmed ─huỷ / bảo trì / sạc ở trụ khác / hết giờ lúc trụ lỗi─► cancelled
+              confirmed ─hết 30 phút─► no_show
 ```
 
 ---
@@ -215,7 +238,8 @@ Giữ trụ (B):  confirmed ─bắt đầu sạc─► completed | ─huỷ─�
 - Server ngăn được lấy điện, **không ngăn được** xe đỗ chắn trụ.
 - **Pháp lý của ví:** NĐ 52/2024 xếp ví điện tử vào dịch vụ trung gian thanh toán, cần giấy phép của Ngân hàng Nhà nước. Chưa tìm được căn cứ nói số dư chỉ dùng trong một doanh nghiệp được miễn. Chạy thật phải hỏi tư vấn pháp lý hoặc dùng ví của đối tác có phép.
 - **QR bị dán đè:** trang giả có thể chép y mã trụ. Giảm rủi ro bằng cách in tên miền và mã cổng lên trụ, cho nhập mã cổng trong web đã đăng nhập, và chỉ nhập thẻ trên trang VNPay.
-- **Giá chưa theo khung giờ:** giá điện đầu vào giờ cao điểm buổi tối cao hơn nhiều, nên các bậc giá thấp có thể lỗ trong khung đó. Giá theo giờ là hướng mở rộng.
+- **Giá vốn điện** theo QĐ 2892/QĐ-BCT, đã đối chiếu với biểu giá Điện lực Đồng Nai đăng lại (23/12/2026), chưa mở được bản gốc, và ghi cứng trong `backend/src/config/rules.js`. Trạm dùng điện trung áp có giá vốn thấp hơn nhưng vẫn áp chung giá sàn hạ áp. Chưa có lịch nghỉ lễ.
+- **Mất mạng đúng lúc giá tăng:** mạch vẫn cấp điện tới số kWh đã tính lúc đầu, tối đa 10 phút. Phần vượt số tiền khách chọn thì công ty chịu.
 - VNPay là sandbox; chưa có rút tiền từ ví.
 - Mạch khởi động lại thì mất phiên đang chạy và `stopReason` (chỉ giữ trong RAM).
 - Cảnh báo pin đầy/phí chiếm chỗ chỉ đi qua WebSocket: tài xế chỉ nhận được khi đang mở trang. Không có web push hay email.

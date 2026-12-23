@@ -7,14 +7,12 @@ import RegisterPage from './pages/RegisterPage';
 import DriverDashboardPage from './pages/DriverDashboardPage';
 import StationDashboardPage from './pages/StationDashboardPage';
 import StationsPage from './pages/StationsPage';
-import BookingsPage from './pages/BookingsPage';
 import ReportsPage from './pages/ReportsPage';
 import InfoPlaceholderPage from './pages/InfoPlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
 import PaymentResultPage from './pages/PaymentResultPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import AdminStationsPage from './pages/AdminStationsPage';
-import AdminRefundsPage from './pages/AdminRefundsPage';
 import ChargeCodePage from './pages/ChargeCodePage';
 import ChargePage from './pages/ChargePage';
 import WalletPage from './pages/WalletPage';
@@ -45,11 +43,9 @@ export default function App() {
         <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/stations" element={<AdminStationsPage />} />
-          <Route path="/admin/refunds" element={<AdminRefundsPage />} />
         </Route>
         <Route element={<ProtectedRoute />}>
           <Route path="/stations" element={<StationsPage />} />
-          <Route path="/bookings" element={<BookingsPage />} />
         </Route>
         <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
           <Route path="/reports" element={<ReportsPage />} />

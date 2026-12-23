@@ -72,8 +72,8 @@ export default function Fares() {
     <section id="bang-gia" ref={ref} className={`lx-sec lx-fares${inView ? ' is-in' : ''}`} aria-labelledby="fares-title">
       <div className="lx-wrap lx-fares__grid">
         <div className="lx-head lx-reveal">
-          <h2 id="fares-title">Giá theo công suất cổng, phí chiếm chỗ.</h2>
-          <p>Cổng càng mạnh giá càng cao, giống nhau ở mọi trạm. Kéo trên biểu đồ để xem một lần sạc ở cổng {FARE.refKw} kW tốn bao nhiêu.</p>
+          <h2 id="fares-title">Giá theo công suất cổng và giờ sạc.</h2>
+          <p>Cổng càng mạnh giá càng cao, sạc đêm rẻ hơn giờ cao điểm. Kéo trên biểu đồ để xem một lần sạc ở cổng {FARE.refKw} kW vào giờ bình thường tốn bao nhiêu.</p>
         </div>
 
         <div className="lx-wallet lx-reveal">
@@ -137,19 +137,20 @@ export default function Fares() {
               <span className="lx-wcard__label">Giá điện</span>
               <p className="lx-wcard__fig lx-num"><small>từ </small>{fmtVnd(FARE.tiers[0][1])}<small>/kWh</small></p>
               <ul className="lx-wcard__facts">
-                {FARE.tiers.map(([kw, price], i) => {
+                {FARE.tiers.map(([kw, low, high], i) => {
                   const next = FARE.tiers[i + 1]?.[0];
                   const range = i === 0 ? `Dưới ${next} kW` : next ? `${kw}–${next - 1} kW` : `Từ ${kw} kW`;
-                  return <li key={kw}>{range}: {fmtVnd(price)}/kWh</li>;
+                  return <li key={kw}>{range}: {low.toLocaleString('vi-VN')}–{fmtVnd(high)}/kWh</li>;
                 })}
-                <li>Giữ nguyên đơn giá lúc bắt đầu phiên sạc</li>
+                <li>Thấp điểm 0:00–6:00, cao điểm 17:30–22:30 thứ 2–7</li>
+                <li>Bảng giá giữ nguyên trong cả phiên sạc</li>
               </ul>
             </div>
             <div className="lx-mini lx-mini--deposit">
               <img className="lx-deco lx-deco--coin" src="/images/3d/coin.webp" width="760" height="730" alt="" loading="lazy" decoding="async" />
               <span className="lx-mini__label">Ví tối thiểu</span>
               <span className="lx-mini__fig lx-num">{fmtVnd(FARE.minBalance)}</span>
-              <span className="lx-mini__note">Nạp qua VNPay. Trụ tự dừng khi đủ số tiền bạn chọn hoặc hết số dư.</span>
+              <span className="lx-mini__note">Nạp qua VNPay. Trụ tự dừng khi đủ mức bạn chọn hoặc hết số dư.</span>
             </div>
             <div className="lx-mini lx-mini--idle">
               <span className="lx-mini__label">Phí chiếm chỗ</span>

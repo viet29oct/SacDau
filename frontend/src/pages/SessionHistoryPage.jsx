@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { END_REASON_LABEL, END_REASON_TEXT, OPEN_STATES, getMySessions } from '../api/charging';
-import { useSocketEvent } from '../api/socket';
+import { BAND_LABEL, END_REASON_LABEL, END_REASON_TEXT, OPEN_STATES, getMySessions } from '../api/charging';
+import { useSocketEvent, useSocketResync } from '../api/socket';
 import '../styles/history.css';
 
-// Lịch sử phiên sạc bằng ví (luồng mới); bảng viết theo phần lịch sử của BookingsPage
+// Lịch sử phiên sạc bằng ví (luồng mới)
 
 const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 const money = (n) => (n == null ? '—' : vnd(n));
@@ -59,6 +59,16 @@ export default function SessionHistoryPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Tải lại ngầm: lỗi thì giữ danh sách đang có, không hiện lỗi
+  useSocketResync(() => {
+    getMySessions()
+      .then((list) => {
+        setSessions(list);
+        setLoadError('');
+      })
+      .catch(() => {});
+  });
 
   useSocketEvent('session:update', (s) => {
     setSessions((list) => (list ? [s, ...list.filter((x) => x.id !== s.id)] : list));
@@ -200,9 +210,14 @@ export default function SessionHistoryPage() {
                                   <div><dt>Bắt đầu</dt><dd>{when(s.startedAt)}</dd></div>
                                   <div><dt>Dừng sạc</dt><dd>{when(s.finishedAt)}</dd></div>
                                   <div><dt>Rút súng</dt><dd>{when(s.endedAt)}</dd></div>
-                                  <div><dt>Đơn giá</dt><dd>{s.unitPrice == null ? '—' : `${vnd(s.unitPrice)}/kWh`}</dd></div>
+                                  {s.energyBands.length < 2 && (
+                                    <div><dt>Đơn giá</dt><dd>{s.unitPrice == null ? '—' : `${vnd(s.energyBands[0]?.pricePerKwh ?? s.unitPrice)}/kWh`}</dd></div>
+                                  )}
                                   <div><dt>Mức tiền đã chọn</dt><dd>{money(s.amountLimit)} (≈ {kwh3(s.maxEnergyKwh)} kWh)</dd></div>
                                   <div><dt>Điện năng</dt><dd>{kwh3(s.energyKwh)} kWh</dd></div>
+                                  {s.energyBands.length > 1 && s.energyBands.map((b) => (
+                                    <div key={b.band}><dt>Giờ {BAND_LABEL[b.band].toLowerCase()}</dt><dd>{kwh3(b.energyKwh)} kWh × {vnd(b.pricePerKwh)} = {vnd(b.cost)}</dd></div>
+                                  ))}
                                   <div><dt>Tiền điện</dt><dd>{money(s.energyCost)}</dd></div>
                                   <div><dt>Phí chiếm chỗ</dt><dd>{money(s.idleFee)} ({s.idleMinutes ?? '—'} phút)</dd></div>
                                   <div><dt>Tổng</dt><dd>{money(s.cost)}</dd></div>

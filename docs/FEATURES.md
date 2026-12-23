@@ -4,8 +4,6 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 
 **Mô hình vận hành:** 1 công ty vận hành nhiều trạm, đặt ở mặt bằng có sẵn của đối tác (quán cà phê, bãi xe). Trạm không cần người trực: server điều khiển mạch qua MQTT 2 chiều, tài xế tự quét QR để sạc. Mọi khách hàng phải có tài khoản, tiền nạp ví qua VNPay.
 
-Bản này (20/12/2026) làm theo 2 mốc, xem `LUONG_NGHIEP_VU.md`. Mục ghi *(mốc B)* làm sau buổi demo lại.
-
 ---
 
 ## 1. Theo vai trò
@@ -17,20 +15,20 @@ Bản này (20/12/2026) làm theo 2 mốc, xem `LUONG_NGHIEP_VU.md`. Mục ghi *
 - Dừng sạc trên app; tự dừng khi đủ tiền hoặc pin đầy, app nói rõ vì sao dừng
 - Theo dõi kWh và số tiền real-time, nhận cảnh báo pin đầy / phí chiếm chỗ (khi đang mở trang)
 - Ví trả trước: nạp qua VNPay, xem lịch sử cộng trừ
-- Giữ trụ miễn phí 30 phút *(mốc B)*
+- Giữ trụ miễn phí 30 phút
 - Trợ lý hỏi đáp trên trang Trạm sạc: trả lời theo luật viết sẵn, không gọi dịch vụ AI bên ngoài
 
 **Đối tác mặt bằng** (`owner`, admin tạo — không tự đăng ký)
 - Xem trạng thái, phiên sạc, sự cố, doanh thu của trạm mình
 - Bật/tắt bảo trì cổng, dừng phiên từ xa, đóng sự cố
 - Nhận cảnh báo: pin đầy chiếm cổng, cổng lỗi/mất kết nối
-- Xem phần doanh thu được chia theo kWh *(mốc B)*
+- Xem phần doanh thu được chia theo % tiền điện
 - Không thu/chi tiền mặt
 
 **Admin**
 - Tạo tài khoản đối tác, khoá/mở tài khoản
-- Tạo/sửa/ngừng hoạt động trạm, khai công suất từng cổng, gắn đối tác, in QR
-- Sửa bảng giá theo bậc công suất
+- Tạo/sửa/ngừng hoạt động trạm, khai công suất từng cổng, gắn đối tác, đặt % chia, in QR
+- Sửa bảng giá theo bậc công suất và 3 khung giờ; hệ thống từ chối giá làm lỗ tiền điện
 - Đóng phiên thủ công khi thiết bị mất kết nối (có giới hạn kWh, ghi audit)
 - Báo cáo tổng: doanh thu, tiền nạp ví, phí chiếm chỗ, điện thất thoát do lỗi kết nối, giờ cao điểm
 
@@ -61,7 +59,6 @@ Ghi lại để không ai đề xuất lại giữa đường. Muốn thêm lạ
 - Môn Phân tích & trực quan hoá dữ liệu (K-Means, dự đoán nhu cầu, Power BI)
 - Đặt chỗ theo khung giờ, cọc, check-in bằng mã, phiên trái phép (bản 18/11/2026) — thay bằng điều khiển từ xa và ví ngày 20/12/2026
 - Rút tiền từ ví, chuyển tiền giữa các ví
-- Giá theo khung giờ cao điểm/thấp điểm — hướng mở rộng
 - Cài đủ chuẩn OCPP, giao tiếp với xe (IEC 61851)
 - Routing thật tới trạm (OSRM/pgRouting) — dùng đường chim bay
 - Quên/đặt lại mật khẩu (phải gửi email: thêm thư viện, cấu hình SMTP)
