@@ -528,6 +528,7 @@
 }
 
 .st-panel__title {
+  max-width: 30ch; /* h1 chung chỉ 20ch, tên trạm dài bị xuống thêm dòng */
   margin: 0;
   padding-block: 0.04em 0.06em;
   font-family: var(--font-display);
@@ -1093,6 +1094,11 @@
     padding: 0 16px 86px;
   }
 
+  /* Nấc giữa đẩy 42% panel ra ngoài màn hình, phải chừa thêm phần đó thì mới cuộn được dòng cuối lên trên nút chuyển */
+  .st-panel--half .st-panel__body {
+    padding-bottom: calc(86dvh * 0.42 + 86px);
+  }
+
   .st-ports {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1171,12 +1177,14 @@
   background: rgb(255 255 255 / 0.92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 1px 0 var(--color-line);
 }
+/* Điện thoại xoay ngang: nút "Danh sách" và tên trạm chung một hàng để tên không nằm dưới nút chuyển;
+   đầu khung cao gần bằng phần nhìn thấy nên không dính nữa */
+@media (max-width: 40rem) and (max-height: 30rem) {
+  .st-detail-head { position: static; flex-direction: row; gap: 12px; }
+}
 
 /* Theo Phi (11/12): vòng sóng trên ghim bản đồ chỉ chạy 3 lần */
 .st-pin__pulse, .st-me-pin__pulse { animation-iteration-count: 3; }
-
-/* Nhãn khi chưa có cập nhật trực tiếp: giờ của dữ liệu, màu trung tính */
-.st-live-badge--off { background: var(--color-paper); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 
 /* ---------- UI_fix 11/12 (Phi): header trong suốt nổi trên bản đồ, chỉ giữ cụm nút chính ----------
    Giữ nguyên khung, padding, khoảng cách của header các trang khác để logo và menu đứng đúng một chỗ khi chuyển trang;

@@ -1,5 +1,10 @@
 /* Trang sạc /sac/:code: chỉ phần driver.css chưa có */
 
+/* Máy tính: thẻ hẹp vừa một form, để số tiền và nút không cách nhau cả màn hình */
+@media (min-width: 60.01rem) {
+  .ch-page > .dv-hero, .ch-page > .dv-skel { width: 100%; max-width: 640px; }
+}
+
 /* Thanh tiến độ liền theo %, dv-meter là các vạch rời nên không dùng được cho số kWh */
 .ch-bar { height: 12px; border-radius: 999px; background: var(--color-line); overflow: hidden; }
 .ch-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width 0.4s ease; }

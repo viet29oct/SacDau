@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Input from '../components/ui/Input';
 import { TX_TYPE_LABEL, getCheckoutUrl, getWallet, topupWallet } from '../api/charging';
@@ -34,26 +34,28 @@ export default function WalletPage() {
   const [error, setError] = useState('');
   const [pendingPaymentId, setPendingPaymentId] = useState(null);
 
+  const loadSeq = useRef(0); // lượt tải cũ về sau lượt mới thì bỏ, không để số dư cũ đè số mới
+  const amountFilled = useRef(false); // chỉ điền sẵn ở lần tải được đầu tiên
+
   const load = useCallback(async () => {
+    loadSeq.current += 1;
+    const seq = loadSeq.current;
     setLoadError('');
     try {
       const w = await getWallet();
+      if (seq !== loadSeq.current) return;
       setWallet(w);
-      return w;
-    } catch (err) {
-      setLoadError(err.message);
-      return null;
-    }
-  }, []);
-
-  useEffect(() => {
-    load().then((w) => {
-      if (!w) return;
+      if (!w || amountFilled.current) return;
+      amountFilled.current = true;
       const ok = askedAmount >= w.minTopup && askedAmount <= w.maxTopup;
       setAmount(String(ok ? askedAmount : w.minTopup));
-    });
-    // chỉ điền sẵn lúc mở trang
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    } catch (err) {
+      if (seq === loadSeq.current) setLoadError(err.message);
+    }
+  }, [askedAmount]);
+
+  useEffect(() => {
+    load();
   }, [load]);
 
   useSocketEvent('wallet:update', ({ balance, transaction }) => {
@@ -62,6 +64,7 @@ export default function WalletPage() {
       balance,
       transactions: transaction ? [transaction, ...(w.transactions ?? []).filter((t) => t.id !== transaction.id)] : w.transactions,
     } : w));
+    load(); // mức nạp tối thiểu, tối đa đổi theo số dư mà sự kiện không gửi kèm
   });
 
   async function topup() {
@@ -164,6 +167,7 @@ export default function WalletPage() {
               max={maxTopup}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              hint={amountNum > 0 && Number.isInteger(amountNum) ? vnd(amountNum) : ''}
             />
             <p className="dv-hero__note">Từ {money(minTopup)} đến {money(maxTopup)}</p>
             {error && <p className="form-error dv-error" role="alert">{error}</p>}

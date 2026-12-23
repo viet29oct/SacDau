@@ -250,7 +250,7 @@ Bảng trong `.ops-table-wrap` được phép cuộn ngang bên trong khung củ
 | Interactive & States | Nút đổi "Đăng nhập" → "Đang đăng nhập…" → "Đã sạc đầy · đang vào…". **Chuyển trang sau 1,6 giây**, chờ ít nhất 2,5 giây. Nút "Hiện"/"Ẩn" mật khẩu |
 | Forms & Validation | Lỗi hiện ở **một** `role="alert"` trên nút gửi, không gắn từng ô: đây là thiết kế hiện tại. Gửi lỗi xong dữ liệu trong form còn nguyên. Câu cần khớp ở bảng dưới |
 | Data & Network | 401, 403 `ACCOUNT_DISABLED`, 409, 429 đều hiện `error.message` |
-| Navigation | Link "Đăng ký" ↔ "Đăng nhập" giữ trang cần quay lại. Đã đăng nhập mà mở `/login`: phải về trang chính theo vai trò, hiện vẫn thấy form (Q14) |
+| Navigation | Link "Đăng ký" ↔ "Đăng nhập" giữ trang cần quay lại. Đã đăng nhập mà mở `/login`: phải về trang chính theo vai trò (Q14). `/register` chưa chốt, vẫn thấy form |
 | Accessibility | Tên toàn dấu cách, mật khẩu nhập lại sai: focus nhảy về ô sai |
 
 | Trường hợp | Câu phải hiện |
@@ -292,7 +292,7 @@ Thẻ lớn chỉ hiện **một** trạng thái, ưu tiên từ trên xuống. 
 | Phiên `charging` | Đang sạc ở | Mở trang sạc |
 | Phiên `finished` | Đã dừng sạc, hãy rút súng | Mở trang sạc |
 | Đang giữ trụ | đang giữ cho bạn | Mở trang sạc, "Huỷ giữ trụ" |
-| Số dư < 20.000đ | Số dư thấp | Nạp tiền |
+| Số dư < `minBalance` của `/config` (đang là 20.000đ) | Số dư thấp | Nạp tiền |
 | Không có gì | Quét mã QR trên trụ để bắt đầu sạc | Nhập mã cổng |
 
 | Nhóm | Kiểm |
@@ -316,10 +316,10 @@ Thẻ lớn chỉ hiện **một** trạng thái, ưu tiên từ trên xuống. 
 | Layout & Visual | Số lớn (`3,200 / 11,904 kWh`) không vỡ dòng ở M, S. Thanh tiến độ không quá 100% |
 | Typography & Copy | Câu theo `endReason` khớp `LUONG_NGHIEP_VU.md` mục 5, 6 |
 | Interactive & States | Đủ các thẻ ở bảng dưới. "Bắt đầu sạc" khoá khi: cổng bảo trì, mất kết nối, lỗi, đang có phiên, người khác giữ, số tiền < 1.000đ, số dư < 20.000đ |
-| Forms & Validation | Trống hoặc `999`: "Tối thiểu 1.000đ" gắn đúng ô (`aria-invalid`, `aria-describedby`). `1000.5`: "Số tiền phải là số nguyên". Lớn hơn số dư: "Số dư chỉ đủ …, trụ sẽ dừng ở mức này" và vẫn bấm được. Nút nhanh đổi `aria-pressed` |
+| Forms & Validation | Mở trang: ô điền sẵn mức nhỏ hơn giữa số dư và `defaultAmountLimit`; sạc xong bấm "Xong" thì điền lại theo số dư mới (R12). Dưới ô ghi lại số đã định dạng (R13). Trống hoặc `999`: "Tối thiểu 1.000đ" gắn đúng ô (`aria-invalid`, `aria-describedby`). `1000.5`: "Số tiền phải là số nguyên". Lớn hơn số dư: "Số dư chỉ đủ …, trụ sẽ dừng ở mức này" và vẫn bấm được. Nút nhanh đổi `aria-pressed` |
 | Data & Network | Mã sai: "Không tìm thấy mã cổng ABC." + "Nhập lại mã". `/config` lỗi: dùng số mặc định, trang vẫn chạy. Mất WebSocket lúc `starting` hoặc chờ dừng: hỏi `GET /sessions/:id` mỗi 5 giây |
 | Navigation | `/sac/st01-1` chữ thường vẫn chạy. F5 lúc đang sạc: hiện lại đúng phiên. Đang có phiên ở trụ khác: "Bạn đang có phiên ở trụ …" + link |
-| Accessibility | Bắt đầu và dừng được bằng bàn phím. Kiểm vùng `aria-live` có đọc lại mỗi giây không (Q30) |
+| Accessibility | Bắt đầu và dừng được bằng bàn phím. Đếm ngược mỗi giây có `aria-live="off"`, trình đọc màn hình không đọc lại từng giây; lúc hết giờ chuyển sang tính phí thì vẫn đọc (Q30) |
 
 | Trạng thái phiên | Chữ phải thấy |
 |---|---|
@@ -375,8 +375,8 @@ Lỗi khi bấm "Bắt đầu sạc":
 | Interactive & States | Lọc "Còn trống", "Gần tôi", "Tất cả". Bấm ghim và bấm dòng danh sách ra cùng một trạm. M: kéo tay cầm lên/xuống, chạm để đổi nấc, nút "Bản đồ"/"Danh sách". Nhãn "Live" chỉ hiện khi có `port:update` trong 30 giây |
 | Forms & Validation | Giữ trụ: "Giữ 30 phút" → "Bạn đang giữ, đến hh:mm" + "Huỷ giữ". Đang giữ một trụ thì nút "Giữ" ở mọi cổng khác ẩn. Lỗi: `BOOKING_CONFLICT`, `BOOKING_LIMIT_REACHED`, `INSUFFICIENT_BALANCE` (kèm link "Nạp tiền") |
 | Data & Network | `/stations` lỗi: "Thử lại". `/stations/:id` lỗi: panel vẫn hiện dữ liệu cũ + cảnh báo. Từ chối quyền vị trí: "Chưa lấy được vị trí…". Không có trạm: "Chưa có trạm sạc nào đang hoạt động." |
-| Navigation | "Danh sách" quay lại danh sách. Trạm đang chọn không nằm trên URL |
-| Accessibility | Mở trạm bằng Enter: focus đi đâu, đọc được gì. Tay cầm đổi nấc bằng Enter/Space. Ghim bản đồ Tab tới được |
+| Navigation | "Danh sách" và nút Back đều quay lại danh sách, đúng dòng trạm vừa xem (Q18). Trạm đang chọn không nằm trên URL; F5 thì vẫn mở trạm đó |
+| Accessibility | Mở trạm bằng Enter: focus vào khung chi tiết, tên trạm là `h1`; về danh sách thì focus về đúng dòng trạm (Q17). Tay cầm đổi nấc bằng Enter/Space. Ghim bản đồ Tab tới được |
 | Theo vai trò | owner, admin: không có nút Sạc/Giữ, có câu "Tài khoản quản lý/quản trị chỉ xem trạng thái trạm và cổng." admin: thêm nút "Hiện vùng trống" |
 
 #### S12 — Vận hành trạm `/station-dashboard`
@@ -635,7 +635,11 @@ Với từng trang, mock lần lượt: `400`, `401` (cả refresh cũng 401), `
 
 Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. Dòng nào đã hết thì ghi "không còn".
 
-**Đã sửa, chưa vào `main`:** Q05, Q06, Q07, Q08, trên nhánh `feature/sua-ui-dot-2`. Q02, Q03, Q04 sửa ở nhánh `fix/man-hinh-loi`.
+**Đã sửa, đã vào `main`:** Q02, Q03, Q04 (PR #73).
+
+**Đã sửa, chưa vào `main`:** Q05, Q06, Q07, Q08, trên nhánh `feature/sua-ui-dot-2` (PR #74); Q09, Q10, Q14, Q17, Q18, Q19, Q22, Q26, Q30, trên nhánh `feature/sua-ui-dot-3` (tách từ nhánh trước).
+
+**Không còn:** Q20, kiểm lại 23/12.
 
 | Mã | Màn hình | Hiện tượng | Nguồn | Gợi ý |
 |---|---|---|---|---|
@@ -652,15 +656,15 @@ Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. 
 | Q11 | S01, ≤ 760px | Header chỉ còn "Đăng ký", mất link "Đăng nhập" và menu; phải cuộn xuống cuối trang mới thấy | Đã chạy | Minor |
 | Q12 | S01, M | Thẻ "Cổng sạc lúc này" thu nhỏ còn khoảng 117px, chữ không đọc được, nút cổng 13×13px, mép thẻ chạm tiêu đề | Đã chạy | Minor |
 | Q13 | S01 | Tài xế bấm "Vào trang quản lý": vẫn ở `/`, không có thông báo. Chiều ngược lại với owner tương tự (đọc code) | Đã chạy | Minor |
-| Q14 | S02 | Đã đăng nhập mà mở `/login` vẫn thấy form | Đã chạy | Minor. Chốt 23/12: chuyển về trang chính theo vai trò. Chưa sửa |
+| Q14 | S02 | Đã đăng nhập mà mở `/login` vẫn thấy form | Đã chạy | Minor. Chốt 23/12: chuyển về trang chính theo vai trò |
 | Q15 | S14, M | "Sửa trạm" đổ dữ liệu vào form nằm phía trên tầm nhìn, không cuộn, không chuyển focus. "In mã QR" và dòng báo kết quả ở đầu trang cũng vậy (đọc code) | Đã chạy | Minor |
 | Q16 | S13 (S14: đọc code) | Lỗi 500 mà vẫn ghi "Chưa có tài khoản nào." ngay dưới câu lỗi, không có "Thử lại" | Đã chạy | Minor |
 | Q17 | S11 | Mở trạm bằng Enter: focus rơi về `body`, Tab tiếp theo nhảy qua "Danh sách". Khung chi tiết không có `h1` | Đã chạy | Minor |
-| Q18 | S11 | Đang xem chi tiết trạm mà bấm Back: rời khỏi trang, không về danh sách | Đã chạy | Minor. Chốt 23/12: Back thì về danh sách. Chưa sửa |
+| Q18 | S11 | Đang xem chi tiết trạm mà bấm Back: rời khỏi trang, không về danh sách | Đã chạy | Minor. Chốt 23/12: Back thì về danh sách |
 | Q19 | S11, S12, S06 | Giờ theo múi giờ của máy, còn `/sac`, `/vi`, `/lich-su` theo giờ Việt Nam. Máy đặt UTC: cùng một lượt giữ hiện 12:48 và 19:48. S12, S06: đọc code | Đã chạy | Minor |
-| Q20 | S11, T | Lúc mở trang, ghim của trạm phía đông nằm dưới panel | Đã chạy | Minor |
+| Q20 | S11, T | Lúc mở trang, ghim của trạm phía đông nằm dưới panel | Đã chạy | Không còn. 23/12 đo với toạ độ 47 trạm ở 8 cỡ màn 375–1440px: 0 ghim nằm dưới panel. Hết nhờ lần sửa bản đồ ở PR #72, đợt 3 không sửa gì thêm |
 | Q21 | S17, ≤ 960px | Esc không đóng menu | Đã chạy | Minor |
-| Q22 | S10 | `data: null`: đứng mãi ở "Đang tải lịch sử…" | Đã chạy | Minor |
+| Q22 | S10, S06, S08 | `GET /sessions/me` trả `data: null`: S10 đứng mãi ở "Đang tải lịch sử…". Kiểm lại 23/12: S06 và S08 cũng hỏng theo | Đã chạy | Minor |
 | Q23 | chung | Tương phản thiếu. Số đo trên trang thật ở R05. Viền ô nhập trên trắng 1,39:1 (chuẩn 3:1), tính từ CSS | Đã chạy | Minor |
 | Q24 | chung | Tiêu đề tab giống nhau ở mọi trang | Đọc code | Minor |
 | Q25 | S05 | `npm run dev`: F5 sau khi nạp thành công thì "Nạp tiền thành công" thành "Đã nhận kết quả từ VNPay.". Trên **bản build không bị**, F5 vẫn ra "Nạp tiền thành công". Do StrictMode, không ghi thành bug | Đã chạy (dev và build) | bỏ qua |
@@ -668,7 +672,7 @@ Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. 
 | Q27 | S01 | Thẻ hero ghi tên trạm thật nhưng % pin và kW là số minh hoạ; thẻ bước 1 ghi "19 cổng đang trống quanh bạn". Hai chỗ này không có nhãn "Số liệu minh hoạ" như khối bản đồ. Dùng số cố định trên trang chủ là việc nhóm đã thống nhất (`components/landing/lx/data.js`), chỉ hỏi chuyện nhãn. Cổng mất kết nối ghi "Bảo trì", cổng có người giữ ghi "Đang sạc" | Đã chạy | Minor. Chốt 23/12: gắn nhãn "Số liệu minh hoạ". Chưa sửa |
 | Q28 | S01, S08 | Trang chủ: "Bảng giá giữ nguyên trong cả phiên sạc". Trang sạc: "điện sạc sau giờ đó tính giá mới". Khách dễ hiểu là mâu thuẫn | Đọc code | Minor. Chốt 23/12: sửa câu ở trang chủ, nói rõ bảng giá chốt lúc bắt đầu sạc nhưng sang khung giờ khác thì tính theo giá khung đó. Chưa sửa |
 | Q29 | chung | Giao diện gọi "Quản lý trạm", tài liệu gọi "đối tác mặt bằng" | Đọc code | Không phải lỗi. Chốt 23/12: giao diện giữ "Quản lý trạm" |
-| Q30 | S08 | Đếm ngược mỗi giây nằm trong vùng `aria-live="polite"`, trình đọc màn hình có thể đọc liên tục | Đọc code | Minor |
+| Q30 | S08, S06 | Đếm ngược mỗi giây nằm trong vùng `aria-live="polite"`, trình đọc màn hình có thể đọc liên tục | Đọc code. Bản sửa đã xem trên DOM, chưa nghe bằng trình đọc màn hình | Minor |
 
 Đã chạy và **đạt**, vẫn nên chạy lại: bấm đúp "Bắt đầu sạc", "Nạp", "Tạo tài khoản" chỉ gửi 1 request; mở `/sac/st01-1` khi chưa đăng nhập rồi quay lại đúng trang; Esc đóng hộp thoại và trả focus về nút.
 
@@ -676,7 +680,9 @@ Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. 
 
 Làm bằng skill `ui-design-review:ui-review` ngày 23/12/2026, trên bản build của commit `dd0e3c6` với API giả. Đã nhìn tận mắt 17 màn hình ở 375, 768, 1440px và khoảng 30 trạng thái (đang sạc, chờ rút súng, lỗi, rỗng, form mở, menu, trợ lý), thêm một lượt 640×360 tương đương phóng to 200%. Phần trợ lý AI đang viết dở không nằm trong lượt này.
 
-**Đã sửa, chưa vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28, trên nhánh `feature/sua-ui-review`; R04, R17, trên nhánh `feature/sua-ui-dot-2` (tách từ nhánh trước). Test nhánh khác thì vẫn gặp. Test hai nhánh này thì kiểm lại đúng số đo trong bảng: còn lỗi thì ghi là lỗi tái phát.
+**Đã sửa, đã vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28 (PR #72).
+
+**Đã sửa, chưa vào `main`:** R04, R17, trên nhánh `feature/sua-ui-dot-2` (PR #74); R12, R13, R14, R20, R21, R22, trên nhánh `feature/sua-ui-dot-3` (tách từ nhánh trước). Test nhánh khác thì vẫn gặp. Điểm nào đã sửa thì kiểm lại đúng số đo trong bảng: còn lỗi thì ghi là lỗi tái phát.
 
 **Phải sửa** (gợi ý Major)
 
@@ -806,7 +812,7 @@ Không cần tạo thật mọi trạng thái: phiên sạc thật tốn vài ph
 7. ~~Gọi vai trò `owner` là gì~~ Chốt 23/12: giao diện giữ "Quản lý trạm" (Q29).
 8. Câu lỗi "code trạm đã tồn tại" có đổi sang tiếng Việt không.
 9. Sai vai trò bị đưa về `/` không thông báo: giữ hay thêm câu báo (Q13).
-10. Bộ lọc, trạm đang chọn, khoảng ngày báo cáo có cần giữ sau F5 không. Hiện không giữ.
+10. Bộ lọc, khoảng ngày báo cáo có cần giữ sau F5 không. Hiện không giữ. Trạm đang chọn thì giữ, là hệ quả của Q18; có muốn vậy không.
 11. Mức accessibility phải đạt. File này tạm lấy WCAG 2.2 AA vì repo không ghi.
 12. ~~Tài xế bấm "Dừng" có cần hỏi lại không~~ Chốt 23/12: có, khi đang sạc (R04).
 13. Trình duyệt phải hỗ trợ. Repo không ghi; tạm lấy Chrome mới nhất, xem thêm Safari iOS nếu có máy.
