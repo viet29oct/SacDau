@@ -1,12 +1,25 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { AttributionControl, CircleMarker, GeoJSON, MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import { AttributionControl, CircleMarker, GeoJSON, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import { clusterStations } from '../../utils/clusterStations';
 import { getStationTone } from '../../utils/portState';
 
 // Khi chưa có trạm nào thì đứng ở Hà Nội
 const FALLBACK_CENTER = [21.0285, 105.8542];
 const SINGLE_ZOOM = 14;
+// Từ mức này không gộp nữa, để trạm trùng toạ độ vẫn mở được
+const NO_CLUSTER_ZOOM = 17;
+const PIN_SIZE = 36;
+// Khớp .st-cluster trong stations.css, đủ rộng cho "999 trạm"
+const CLUSTER_SIZE = { w: 84, h: 36 };
+
+// Chừa chỗ cho .st-panel: nổi bên phải, từ 640px trở xuống thì nằm ở đáy
+const panelPadding = () => {
+  const w = window.innerWidth;
+  const right = w >= 1024 ? 448 : Math.min(420, w * 0.52) + 36;
+  return { paddingTopLeft: [36, 36], paddingBottomRight: w <= 640 ? [28, 290] : [right, 72] };
+};
 
 const escapeHtml = (str = '') =>
   String(str)
@@ -38,9 +51,113 @@ function createStationIcon(station, free, total, tone, active) {
   return L.divIcon({
     className: `st-mk st-mk--${tone}`,
     html: `<span class="st-pin st-pin--${tone} keep-motion"><span class="st-pin__num">${free}</span></span>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    iconSize: [PIN_SIZE, PIN_SIZE],
+    iconAnchor: [PIN_SIZE / 2, PIN_SIZE / 2],
   });
+}
+
+function createClusterIcon(count, tone) {
+  return L.divIcon({
+    className: 'st-mk',
+    html: `<span class="st-cluster st-cluster--${tone} keep-motion">${count} trạm</span>`,
+    iconSize: [CLUSTER_SIZE.w, CLUSTER_SIZE.h],
+    iconAnchor: [CLUSTER_SIZE.w / 2, CLUSTER_SIZE.h / 2],
+  });
+}
+
+function zoomToStations(map, stations) {
+  const { paddingTopLeft, paddingBottomRight } = panelPadding();
+  const topLeft = L.point(paddingTopLeft);
+  const bottomRight = L.point(paddingBottomRight);
+  const bounds = L.latLngBounds(stations.map((s) => [s.location.lat, s.location.lng]));
+  // NaN khi bản đồ thấp hơn phần chừa cho panel (điện thoại xoay ngang)
+  const fitZoom = map.getBoundsZoom(bounds, false, topLeft.add(bottomRight)) || 0;
+  const zoom = Math.min(Math.max(fitZoom, map.getZoom() + 1), NO_CLUSTER_ZOOM);
+  const center = map.project(bounds.getCenter(), zoom).add(bottomRight.subtract(topLeft).divideBy(2));
+  map.flyTo(map.unproject(center, zoom), zoom, { duration: 0.65, easeLinearity: 0.35 });
+}
+
+// react-leaflet không cập nhật title sau khi tạo, mà số cổng, số trạm còn trống đổi liên tục
+const syncTitle = (title) => (marker) => {
+  if (!marker) return;
+  marker.options.title = title;
+  marker.getElement()?.setAttribute('title', title);
+};
+
+// Leaflet không đổi Enter thành click cho ghim
+const onActivate = (action) => ({
+  click: action,
+  keydown: (e) => {
+    if (e.originalEvent.key === 'Enter') action();
+  },
+});
+
+function StationMarkers({ points, icons, selectedId, onSelect }) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+
+  const { singles, clusters } = useMemo(() => {
+    if (zoom >= NO_CLUSTER_ZOOM) return { singles: points, clusters: [] };
+    const byId = new Map(points.map((s) => [s.id, s]));
+    const items = points
+      .filter((s) => s.id !== selectedId)
+      .map((s) => {
+        const { x, y } = map.project([s.location.lat, s.location.lng], zoom);
+        return { id: s.id, x, y, w: PIN_SIZE, h: PIN_SIZE };
+      });
+    const groups = clusterStations(items, CLUSTER_SIZE);
+    const clustered = groups.filter((g) => g.ids.length > 1);
+    const hidden = new Set(clustered.flatMap((g) => g.ids));
+    return {
+      singles: points.filter((s) => !hidden.has(s.id)),
+      clusters: clustered.map((g) => {
+        const tones = g.ids.map((id) => icons.get(id).tone);
+        const tone = ['free', 'busy'].find((t) => tones.includes(t)) ?? 'down';
+        const freeStations = tones.filter((t) => t === 'free').length;
+        return {
+          key: g.ids.join('-'),
+          stations: g.ids.map((id) => byId.get(id)),
+          position: map.unproject([g.x, g.y], zoom),
+          icon: createClusterIcon(g.ids.length, tone),
+          title: `${g.ids.length} trạm, ${freeStations} trạm còn cổng trống. Bấm để phóng to`,
+        };
+      }),
+    };
+  }, [map, points, icons, selectedId, zoom]);
+
+  return (
+    <>
+      {singles.map((s) => {
+        const meta = icons.get(s.id);
+        const title = `${s.name}: ${meta.free}/${meta.total} cổng trống`;
+        return (
+          <Marker
+            key={s.id}
+            ref={syncTitle(title)}
+            position={[s.location.lat, s.location.lng]}
+            icon={meta.icon}
+            zIndexOffset={meta.zIndex}
+            keyboard
+            title={title}
+            eventHandlers={onActivate(() => onSelect(s.id))}
+          />
+        );
+      })}
+      {clusters.map((c) => (
+        <Marker
+          key={c.key}
+          ref={syncTitle(c.title)}
+          position={c.position}
+          icon={c.icon}
+          zIndexOffset={120}
+          keyboard
+          title={c.title}
+          eventHandlers={onActivate(() => zoomToStations(map, c.stations))}
+        />
+      ))}
+    </>
+  );
 }
 
 // Vùng trống (chỉ admin) vẽ ở overlayPane, nằm dưới markerPane nên ghim trạm vẫn bấm được
@@ -71,15 +188,13 @@ function MapController({ points, selectedId, userLocation, layoutNonce }) {
   useEffect(() => {
     if (fittedRef.current || points.length === 0) return;
     fittedRef.current = true;
-    const isDesktop = window.innerWidth >= 1024;
     if (points.length === 1) {
       map.setView([points[0].location.lat, points[0].location.lng], SINGLE_ZOOM, { animate: false });
       return;
     }
     const bounds = L.latLngBounds(points.map((s) => [s.location.lat, s.location.lng]));
     map.fitBounds(bounds, {
-      paddingTopLeft: [36, 36],
-      paddingBottomRight: isDesktop ? [448, 72] : [28, 290],
+      ...panelPadding(),
       maxZoom: 14,
       animate: false,
     });
@@ -155,6 +270,7 @@ export default function StationMap({
         icon: createStationIcon(s, free, total, tone, active),
         free,
         total,
+        tone,
         zIndex: active ? 1000 : tone === 'free' ? 120 : tone === 'busy' ? 60 : 10,
       });
     }
@@ -183,20 +299,7 @@ export default function StationMap({
           />
           {/* data của GeoJSON chỉ đọc lúc tạo; file chỉ tải một lần nên không cần key */}
           {gaps && <GeoJSON data={gaps} style={GAP_STYLE} onEachFeature={gapTooltip} />}
-          {points.map((s) => {
-            const meta = icons.get(s.id);
-            return (
-              <Marker
-                key={s.id}
-                position={[s.location.lat, s.location.lng]}
-                icon={meta.icon}
-                zIndexOffset={meta.zIndex}
-                keyboard
-                title={`${s.name}: ${meta.free}/${meta.total} cổng trống`}
-                eventHandlers={{ click: () => onSelect(s.id) }}
-              />
-            );
-          })}
+          <StationMarkers points={points} icons={icons} selectedId={selectedId} onSelect={onSelect} />
           {userLocation && (
             <Marker
               position={[userLocation.lat, userLocation.lng]}
