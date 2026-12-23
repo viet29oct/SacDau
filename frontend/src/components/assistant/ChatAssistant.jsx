@@ -172,8 +172,12 @@ const RULES_CAN_ANSWER = new Set(['ASSISTANT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 
 async function answerByAi(text, result, previous) {
   try {
     const { reply, sources, cards } = await api.post('/assistant/chat', { message: text, history: historyFor(previous) });
-    // Thẻ phiên cần mức phí chiếm chỗ; không lấy được thì dùng số mặc định trong RULES
-    if (cards.some((c) => c.session?.state === 'finished')) await loadConfig().catch(() => {});
+    const waiting = cards.find((c) => c.session?.state === 'finished');
+    if (waiting) {
+      // Không lấy được mức phí thì dùng số mặc định trong RULES. Tính sẵn ở đây vì tải lại trang là RULES về mặc định.
+      await loadConfig().catch(() => {});
+      waiting.idleFee = idleFeeLine(waiting.session, Date.now());
+    }
     return { text: reply, sources, cards, ai: true, chips: relatedFor(result.intents ?? []) };
   } catch (err) {
     // Mất mạng, hết phiên đăng nhập: bộ luật cũng không lấy được dữ liệu
@@ -191,12 +195,12 @@ async function answerByAi(text, result, previous) {
 function idleFeeLine(session, at) {
   if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return 'Không tính phí chiếm chỗ';
   const left = idleGraceLeftMs(session, at, RULES.idleGraceMinutes);
-  if (left > 0) return `Sau ${clock(at + left)} sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút`;
+  if (left > 0) return `Từ ${clock(at + left)} sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút`;
   const fee = Math.min(Math.floor(-left / 60000) * RULES.idleFeePerMin, RULES.idleFeeCap);
   return `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(RULES.idleFeeCap)})`;
 }
 
-function cardContent(card, at) {
+function cardContent(card) {
   if (card.type === 'wallet') {
     const low = card.balance < card.minBalance ? `, chưa đủ mức tối thiểu ${vnd(card.minBalance)} để sạc` : '';
     return { text: `Số dư ví: ${vnd(card.balance)}${low}`, to: '/vi', label: 'Mở ví' };
@@ -217,7 +221,7 @@ function cardContent(card, at) {
     return { text: `Đang sạc ở ${session.portCode}: ${energy}, tạm tính ${vnd(runningCost(session))}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
   }
   if (session.state === 'finished') {
-    return { text: `Đã dừng sạc ở ${session.portCode}, chờ rút súng: ${energy}, ${money(session.energyCost)}${why}`, more: idleFeeLine(session, at), to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+    return { text: `Đã dừng sạc ở ${session.portCode}, chờ rút súng: ${energy}, ${money(session.energyCost)}${why}`, more: card.idleFee, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
   }
   const total = session.state === 'cancelled' ? 'không trừ tiền' : `${energy}, ${money(session.cost)}`;
   return { text: `Phiên gần nhất ở ${session.portCode}: ${total}${why}`, to: '/lich-su', label: 'Xem lịch sử' };
@@ -225,7 +229,7 @@ function cardContent(card, at) {
 
 // Dữ liệu tài khoản backend trả thẳng cho web, AI không thấy. at: tin nhắn cũ vẫn nằm trong khung chat nên phải ghi giờ
 function AccountCard({ card, at }) {
-  const { text, more, to, label } = cardContent(card, at);
+  const { text, more, to, label } = cardContent(card);
   return (
     <p className="assistant__card">
       {text}
