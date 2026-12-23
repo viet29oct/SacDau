@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { useSocketEvent, useSocketResync } from '../api/socket';
+import { useSocketEvent, useSocketResync, useSocketStatus } from '../api/socket';
 import { CANCEL_REASONS, END_REASON_LABEL, OPEN_STATES, getStationSessions, laterSession, nextPriceChange, stopSession } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import { isReserved, portState } from '../utils/portState';
@@ -90,6 +90,8 @@ function StationDashboardPageContent() {
   const [alerts, setAlerts] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [loadedAt, setLoadedAt] = useState(null);
+  const isLive = useSocketStatus() === 'open';
+  const [droppedAt, setDroppedAt] = useState(null);
 
   const [incidents, setIncidents] = useState([]);
   const [incidentView, setIncidentView] = useState('open');
@@ -137,6 +139,13 @@ function StationDashboardPageContent() {
     if (stationId) loadStationData(stationId).catch(() => {});
     loadIncidents(incidentView).catch(() => {});
   });
+
+  // Nhãn ghi giờ mất kết nối chứ không ghi loadedAt: qua mốc đổi giá chỉ danh sách trạm được tải lại,
+  // phiên và cảnh báo vẫn cũ
+  useEffect(() => {
+    if (!isLive) return undefined;
+    return () => setDroppedAt(Date.now());
+  }, [isLive]);
 
   // Trang mở qua mốc đổi giá thì tải lại giá. Cộng 5 giây phòng đồng hồ máy chạy nhanh hơn server.
   const nextPriceAt = nextPriceChange(stations?.flatMap((s) => s.ports) ?? []);
@@ -295,6 +304,18 @@ function StationDashboardPageContent() {
     );
   }
 
+  const liveChip = (text, tone) =>
+    isLive ? (
+      <span className={`ops-chip ops-chip--${tone}`}>
+        <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
+        {text}
+      </span>
+    ) : (
+      <span className="ops-chip ops-chip--neutral" title="Chưa nhận được cập nhật trực tiếp từ trạm">
+        Dữ liệu lúc {formatTime(droppedAt ?? loadedAt)}
+      </span>
+    );
+
   const stats = station ? todayStats(station, sessions) : null;
   const stationIncidents = incidents.filter((i) => i.stationId === station?.id);
   // Phiên cần kiểm tra đứng trước. Phiên đang chạy hiện hết, không tính vào giới hạn của bảng bên dưới
@@ -390,10 +411,7 @@ function StationDashboardPageContent() {
         <section className="ops-card ops-alert-card" aria-label="Cảnh báo" aria-live="polite">
           <div className="ops-card__head">
             <h2 className="ops-card__title">Cảnh báo</h2>
-            <span className="ops-chip ops-chip--warn">
-              <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
-              Trực tiếp
-            </span>
+            {liveChip('Trực tiếp', 'warn')}
           </div>
           <ul className="ops-bookings-list">
             {alerts.map((a) => (
@@ -423,10 +441,7 @@ function StationDashboardPageContent() {
           <section className="ops-card" aria-label="Cổng sạc">
             <div className="ops-card__head">
               <h2 className="ops-card__title">Cổng sạc</h2>
-              <span className="ops-chip ops-chip--free">
-                <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
-                Cập nhật trực tiếp
-              </span>
+              {liveChip('Cập nhật trực tiếp', 'free')}
             </div>
             <div className="ops-card__body">
               <div className="ops-ports-grid">
@@ -485,10 +500,7 @@ function StationDashboardPageContent() {
         <section className="ops-card" aria-label="Phiên sạc">
           <div className="ops-card__head">
             <h2 className="ops-card__title">Phiên sạc</h2>
-            <span className="ops-chip ops-chip--free">
-              <span className="ops-dot ops-dot--pulse keep-motion" aria-hidden="true" />
-              Cập nhật trực tiếp
-            </span>
+            {liveChip('Cập nhật trực tiếp', 'free')}
           </div>
           {sessions.length === 0 ? (
             <p className="ops-empty">Trạm chưa có phiên sạc nào.</p>

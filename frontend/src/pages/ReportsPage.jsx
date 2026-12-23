@@ -54,7 +54,13 @@ function ReportsPageContent() {
       setError('Ngày bắt đầu phải trước ngày kết thúc.');
       return;
     }
-    setApplied(range);
+    // Số của khoảng cũ mà để lại thì bị đọc nhầm thành của khoảng mới, nhất là khi tải lỗi
+    if (range.from !== applied.from || range.to !== applied.to) {
+      setRevenue(null);
+      setUsage(null);
+    }
+    // Object mới để bấm lại cùng khoảng ngày vẫn tải lại
+    setApplied({ ...range });
   }
 
   const stationRevenue = [...(revenue?.byStation ?? [])].sort((a, b) => b.revenue - a.revenue);

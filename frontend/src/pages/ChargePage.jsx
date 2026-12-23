@@ -78,7 +78,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
           <p className="dv-hero__note">Hãy cắm súng nếu chưa cắm</p>
           {stopError && <p className="form-error dv-error" role="alert">{stopError}</p>}
           <div className="dv-hero__actions">
-            <button type="button" className="btn btn--primary dv-cta" disabled={stopping} aria-busy={stopping || undefined} onClick={onStop}>Dừng</button>
+            <button type="button" className="btn dv-cta" disabled={stopping} aria-busy={stopping || undefined} onClick={onStop}>Dừng</button>
           </div>
         </section>
       );
@@ -103,7 +103,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
           <div className="dv-hero__actions">
             <button
               type="button"
-              className="btn btn--primary dv-cta"
+              className="btn dv-cta"
               disabled={stopRequested || stopping}
               aria-busy={stopping || undefined}
               onClick={onStop}
@@ -272,6 +272,12 @@ export default function ChargePage() {
   }
 
   async function stop() {
+    // Lúc trụ còn đang khởi động thì chưa mất gì, dừng luôn
+    if (
+      session.state === 'charging' &&
+      !window.confirm('Dừng sạc? Tiền điện tính tới lúc dừng. Muốn sạc tiếp phải rút súng rồi bắt đầu lại.')
+    )
+      return;
     setStopError('');
     setStopping(true);
     try {
