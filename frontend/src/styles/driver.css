@@ -215,6 +215,12 @@
 @media (max-width: 40rem) {
   .dv-tbl .dv-tbl__opt { display: none; }
   .dv-tbl__sub { display: block; font-size: var(--text-xs); }
+  .dv-tbl .dv-tbl__opt:first-child + th, .dv-tbl .dv-tbl__opt:first-child + td { padding-left: 0; }
+}
+
+/* Ngày giờ ở trang Ví nằm trên 1 dòng khi đủ chỗ */
+@media (min-width: 23rem) {
+  .dv-tbl__sub--time { white-space: nowrap; }
 }
 
 /* Theo Phi (11/12): hiệu ứng lặp chỉ chạy vài lần rồi đứng yên; mã check-in và thẻ chính hiện trong ~0,5s */

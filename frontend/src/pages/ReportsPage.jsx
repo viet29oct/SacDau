@@ -74,7 +74,7 @@ function ReportsPageContent() {
           <h1 className="ops-title">Báo cáo</h1>
           <p className="ops-lead">
             {isAdmin
-              ? 'Doanh thu, phí chiếm chỗ, tiền nạp ví và giờ cao điểm của toàn hệ thống.'
+              ? 'Doanh thu, phí chiếm chỗ, tiền nạp ví và giờ đông khách của toàn hệ thống.'
               : 'Doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
           </p>
         </div>
@@ -159,7 +159,7 @@ function ReportsPageContent() {
           <div className="ops-card__head">
             <h2 className="ops-card__title">Lượt sạc theo giờ trong ngày</h2>
             <span className={`ops-chip ${peak ? 'ops-chip--free' : 'ops-chip--neutral'}`}>
-              {peak ? `Cao điểm: ${peak.hour}h (${peak.count} lượt)` : 'Chưa có lượt sạc'}
+              {peak ? `Đông nhất: ${peak.hour}h (${peak.count} lượt)` : 'Chưa có lượt sạc'}
             </span>
           </div>
           {maxHour === 0 ? (

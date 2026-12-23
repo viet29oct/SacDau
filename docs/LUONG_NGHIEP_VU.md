@@ -88,7 +88,7 @@ Luồng chính là tới nơi quét QR, không cần đặt. Ai muốn chắc ch
 
 - Miễn phí, mỗi người giữ 1 trụ; ví phải đủ 20.000đ. Giữ mà không sạc tổng cộng 90 phút trong 24 giờ → tạm không giữ được (`409 BOOKING_LIMIT_REACHED`), nhưng tới trụ quét QR vẫn sạc bình thường.
 - Chỉ giữ được cổng đang trống, online, không bảo trì. Hai người bấm cùng lúc thì exclusion constraint của PostgreSQL chỉ cho 1 người thành công (`409 BOOKING_CONFLICT`).
-- Server gửi `reserve`, mạch bật LED xanh dương. Người khác bấm sạc → `409 PORT_RESERVED`.
+- Server gửi `reserve`, mạch bật LED xanh dương; gửi lại mỗi 30 giây nên mạch khởi động lại thì đèn tự sáng lại. Người khác bấm sạc → `409 PORT_RESERVED`.
 - Lượt giữ hoàn tất khi **đã có điện vào xe**, không phải lúc bấm "Bắt đầu sạc". Phiên bị huỷ trước đó (trụ im, trụ từ chối, chưa cắm súng) thì lượt giữ còn nguyên, giờ hết hạn không đổi, server gửi lại `reserve` để đèn sáng.
 - Huỷ hoặc hết giờ → server gửi `release`. Đối tác của trạm và admin cũng huỷ được.
 - Đang có phiên sạc chưa đóng thì không giữ thêm trụ (`409 SESSION_ACTION_NOT_ALLOWED`): một xe không cần 2 trụ.
@@ -235,7 +235,7 @@ Giữ trụ:      confirmed ─có điện vào xe─► completed
 - Server ngăn được lấy điện, **không ngăn được** xe đỗ chắn trụ.
 - **Pháp lý của ví:** NĐ 52/2024 xếp ví điện tử vào dịch vụ trung gian thanh toán, cần giấy phép của Ngân hàng Nhà nước. Chưa tìm được căn cứ nói số dư chỉ dùng trong một doanh nghiệp được miễn. Chạy thật phải hỏi tư vấn pháp lý hoặc dùng ví của đối tác có phép.
 - **QR bị dán đè:** trang giả có thể chép y mã trụ. Giảm rủi ro bằng cách in tên miền và mã cổng lên trụ, cho nhập mã cổng trong web đã đăng nhập, và chỉ nhập thẻ trên trang VNPay.
-- **Giá vốn điện** lấy từ báo chí về QĐ 2892/QĐ-BCT, chưa đối chiếu văn bản gốc, và ghi cứng trong `backend/src/config/rules.js`. Trạm dùng điện trung áp có giá vốn thấp hơn nhưng vẫn áp chung giá sàn hạ áp. Chưa có lịch nghỉ lễ.
+- **Giá vốn điện** theo QĐ 2892/QĐ-BCT, đã đối chiếu với biểu giá Điện lực Đồng Nai đăng lại (23/12/2026), chưa mở được bản gốc, và ghi cứng trong `backend/src/config/rules.js`. Trạm dùng điện trung áp có giá vốn thấp hơn nhưng vẫn áp chung giá sàn hạ áp. Chưa có lịch nghỉ lễ.
 - **Mất mạng đúng lúc giá tăng:** mạch vẫn cấp điện tới số kWh đã tính lúc đầu, tối đa 10 phút. Phần vượt số tiền khách chọn thì công ty chịu.
 - VNPay là sandbox; chưa có rút tiền từ ví.
 - Mạch khởi động lại thì mất phiên đang chạy và `stopReason` (chỉ giữ trong RAM).

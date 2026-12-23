@@ -26,7 +26,7 @@ module.exports = {
     { band: 'offPeak', from: 0, to: 6 * 60, days: [0, 1, 2, 3, 4, 5, 6] },
     { band: 'peak', from: 17 * 60 + 30, to: 22 * 60 + 30, days: [1, 2, 3, 4, 5, 6] },
   ],
-  // Giá điện hạ áp cho trạm sạc theo QĐ 2892/QĐ-BCT (đồng/kWh, chưa VAT), lấy từ báo chí
+  // Giá điện hạ áp cho trạm sạc theo QĐ 2892/QĐ-BCT mục 3.2.2 (đồng/kWh, chưa VAT), đối chiếu ở trang Điện lực Đồng Nai
   ELECTRICITY_COST: { offPeak: 1620, normal: 2700, peak: 4212 },
   ELECTRICITY_VAT_PERCENT: 10, // đang giảm còn 8%, dự kiến về 10% từ 01/01/2027
 

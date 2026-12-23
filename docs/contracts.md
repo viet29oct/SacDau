@@ -85,7 +85,7 @@ Mạch kết nối với clean session và subscribe lại `cmd` sau **mỗi** l
 |---|---|---|
 | `start` | `sessionId`, `maxEnergyKwh`, `maxPowerKw` | Đã cắm súng → đóng relay ngay. Chưa cắm → chờ 120 giây, cắm vào thì đóng; quá giờ thì bỏ, báo `stopReason: "plug_timeout"` |
 | `stop` | `sessionId` | Ngắt relay nếu đang chạy đúng phiên đó |
-| `reserve` | — | Bật LED xanh dương |
+| `reserve` | — | Bật LED xanh dương. Còn lượt giữ thì server gửi lại mỗi 30 giây với `commandId` cũ, để mạch vừa khởi động lại bật lại đèn |
 | `release` | — | Tắt LED xanh dương |
 
 - `commandId` là UUID. Nhận lại `commandId` vừa xử lý → không chạy lại, chỉ gửi lại ack.

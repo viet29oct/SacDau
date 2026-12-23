@@ -1,6 +1,6 @@
 const { logger } = require('../logger');
 const rules = require('../config/rules');
-const { expireHolds } = require('./bookingJobs');
+const { expireHolds, resendReserves } = require('./bookingJobs');
 const { runWatchdog } = require('./watchdog');
 const { expireCommands } = require('./deviceCommands');
 const { runSessionJobs } = require('./sessionJobs');
@@ -29,6 +29,7 @@ const start = ({ getMqttState }) => {
       interval,
     ),
     setInterval(safeRun('lượt giữ hết hạn', () => expireHolds({ now: new Date() })), interval),
+    setInterval(safeRun('đèn giữ trụ', () => resendReserves({ now: new Date() })), interval),
     setInterval(safeRun('nạp ví hết hạn', expireTopups), 30 * 1000),
     setInterval(
       safeRun('watchdog', () =>

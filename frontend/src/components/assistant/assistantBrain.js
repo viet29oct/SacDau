@@ -140,7 +140,7 @@ const INTENTS = [
     strong: ['sac the nao', 'cach sac', 'bat dau sac', 'huong dan sac', 'quet qr', 'ma qr', 'quet ma', 'ma cong', 'nhap ma', 'sac ngay', 'dung sac', 'huy sac', 'rut sung'],
     weak: ['qr', 'bat dau'],
     answer: () =>
-      `Cách sạc:\n1. Quét mã QR trên trụ, hoặc nhập mã cổng (vd ST01-1) ở trang "Sạc".\n2. Cắm súng vào xe, chọn số tiền muốn sạc (mặc định ${vnd(RULES.defaultAmountLimit)}) rồi bấm "Bắt đầu sạc".\n3. Trụ tự ngắt khi đủ số tiền; muốn dừng sớm thì bấm "Dừng". Tiền điện trừ thẳng vào ví.\nVí cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.`,
+      `Cách sạc:\n1. Quét mã QR trên trụ, hoặc nhập mã cổng (vd ST01-1) ở trang "Sạc".\n2. Cắm súng vào xe, chọn số tiền muốn sạc (mặc định ${vnd(RULES.defaultAmountLimit)}) rồi bấm "Bắt đầu sạc".\n3. Trụ tự ngắt khi đủ mức bạn chọn; muốn dừng sớm thì bấm "Dừng". Tiền điện trừ thẳng vào ví.\nVí cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.`,
   },
   {
     id: 'wallet',
@@ -158,7 +158,7 @@ const INTENTS = [
     strong: ['chiem cho', 'day pin', 'xe day'],
     weak: ['phat', 'qua gio', 'de xe', 'de lau'],
     answer: () =>
-      `Sạc đã dừng (đủ số tiền, bạn bấm Dừng hoặc xe đầy pin) mà chưa rút súng thì sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)} mỗi phiên, trừ vào ví khi rút súng.`,
+      `Sạc đã dừng (đủ mức bạn chọn, bạn bấm Dừng hoặc xe đầy pin) mà chưa rút súng thì sau ${RULES.idleGraceMinutes} phút ân hạn sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút, tối đa ${vnd(RULES.idleFeeCap)} mỗi phiên, trừ vào ví khi rút súng.`,
   },
   {
     id: 'price',

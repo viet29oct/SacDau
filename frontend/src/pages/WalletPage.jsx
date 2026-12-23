@@ -195,7 +195,7 @@ export default function WalletPage() {
                   <td className="dv-tbl__opt">{when(t.createdAt)}</td>
                   <td>
                     {TX_TYPE_LABEL[t.type] ?? '—'}
-                    <span className="dv-tbl__sub">{when(t.createdAt)}</span>
+                    <span className="dv-tbl__sub dv-tbl__sub--time">{when(t.createdAt)}</span>
                   </td>
                   <td className="dv-tbl__num">
                     <span className={`dv-tag ${t.amount >= 0 ? 'dv-tag--paid' : 'dv-tag--debt'}`}>{signed(t.amount)}</span>

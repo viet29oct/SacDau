@@ -142,7 +142,7 @@ export default function Fares() {
                   const range = i === 0 ? `Dưới ${next} kW` : next ? `${kw}–${next - 1} kW` : `Từ ${kw} kW`;
                   return <li key={kw}>{range}: {low.toLocaleString('vi-VN')}–{fmtVnd(high)}/kWh</li>;
                 })}
-                <li>Rẻ nhất 0:00–6:00, cao điểm 17:30–22:30 thứ 2–7</li>
+                <li>Thấp điểm 0:00–6:00, cao điểm 17:30–22:30 thứ 2–7</li>
                 <li>Bảng giá giữ nguyên trong cả phiên sạc</li>
               </ul>
             </div>
@@ -150,7 +150,7 @@ export default function Fares() {
               <img className="lx-deco lx-deco--coin" src="/images/3d/coin.webp" width="760" height="730" alt="" loading="lazy" decoding="async" />
               <span className="lx-mini__label">Ví tối thiểu</span>
               <span className="lx-mini__fig lx-num">{fmtVnd(FARE.minBalance)}</span>
-              <span className="lx-mini__note">Nạp qua VNPay. Trụ tự dừng khi đủ số tiền bạn chọn hoặc hết số dư.</span>
+              <span className="lx-mini__note">Nạp qua VNPay. Trụ tự dừng khi đủ mức bạn chọn hoặc hết số dư.</span>
             </div>
             <div className="lx-mini lx-mini--idle">
               <span className="lx-mini__label">Phí chiếm chỗ</span>

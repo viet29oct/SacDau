@@ -5,7 +5,7 @@ const { withTransaction } = require('../src/db/transaction');
 const publisher = require('../src/services/mqttPublisher');
 const notify = require('../src/services/notify');
 const { applyTransaction } = require('../src/services/wallet');
-const { expireHolds } = require('../src/services/bookingJobs');
+const { expireHolds, resendReserves } = require('../src/services/bookingJobs');
 const {
   createAdmin,
   createOwner,
@@ -148,7 +148,7 @@ describe('POST /bookings — giữ trụ', () => {
     await cancelled(-100, 30, null);
     const again = await hold(driver.accessToken, portId);
     expect(again.status).toBe(201);
-    await pool.query("UPDATE bookings SET start_time = now() - interval '3 minutes' WHERE id = $1", [again.body.data.id]);
+    await pool.query("UPDATE bookings SET start_time = now() - interval '4 minutes' WHERE id = $1", [again.body.data.id]);
     expect((await cancel(driver.accessToken, again.body.data.id)).status).toBe(200);
 
     const blocked = await hold(driver.accessToken, portId);
@@ -337,5 +337,35 @@ describe('expireHolds', () => {
     expect((await bookingRow(booking.id)).status).toBe('confirmed');
     expect(publishSpy).not.toHaveBeenCalled();
     expect(holdSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('resendReserves', () => {
+  it('lượt còn giờ -> gửi lại đúng lệnh reserve cũ, không tạo lệnh mới', async () => {
+    const { portId } = await createStationWithPort();
+    const driver = await driverWith(50000);
+    expect((await hold(driver.accessToken, portId)).status).toBe(201);
+    const [first] = sent('reserve');
+    publishSpy.mockClear();
+
+    expect(await resendReserves()).toEqual({ sent: 1 });
+    expect(sent('reserve')).toEqual([first]);
+    const { rows } = await pool.query("SELECT 1 FROM device_commands WHERE action = 'reserve'");
+    expect(rows).toHaveLength(1);
+  });
+
+  it('đã hết giờ, đã huỷ hoặc người giữ đang bấm sạc -> không gửi', async () => {
+    const { portId } = await createStationWithPort();
+    const driver = await driverWith(50000);
+    const { body } = await hold(driver.accessToken, portId);
+    expect(await resendReserves({ now: new Date(Date.now() + 31 * 60000) })).toEqual({ sent: 0 });
+
+    const session = await insertSession({ portId, userId: driver.user.id });
+    expect(await resendReserves()).toEqual({ sent: 0 });
+    await pool.query("UPDATE charging_sessions SET state = 'cancelled', ended_at = now() WHERE id = $1", [session.id]);
+    expect(await resendReserves()).toEqual({ sent: 1 });
+
+    await pool.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [body.data.id]);
+    expect(await resendReserves()).toEqual({ sent: 0 });
   });
 });

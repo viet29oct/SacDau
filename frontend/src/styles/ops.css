@@ -1254,6 +1254,9 @@
 .ops-kpi--forest .ops-kpi__unit { color: var(--color-ink-2); }
 .ops-kpi--forest .ops-kpi__value { color: var(--color-green-2); }
 
+.ops-tiers__note { margin-block: 12px; }
+.ops-tiers__note ~ .ops-banner { margin-bottom: 12px; }
+
 /* Câu mô tả đầu trang không ngắt sớm */
 .ops-lead { max-width: 90ch; text-wrap: balance; }
 
@@ -1263,6 +1266,12 @@
     position: sticky; right: 0; z-index: 1; padding-inline: 10px;
     background: var(--color-paper-3); box-shadow: -10px 0 12px -10px rgb(13 31 22 / 0.28);
   }
+  /* Bảng giá nhiều ô nhập: ô hẹp vừa 5 chữ số, cột xoá không dính để khỏi che ô đang nhập */
+  .ops-tiers th { white-space: normal; }
+  .ops-tiers th, .ops-tiers td { padding-inline: 4px; }
+  .ops-page .ops-tiers .field__input { width: 4.25rem; padding-inline: 8px; appearance: textfield; }
+  .ops-tiers .field__input::-webkit-inner-spin-button { appearance: none; }
+  .ops-tiers td:last-child:has(button) { position: static; box-shadow: none; }
 }
 /* Thẻ 404 / giới thiệu nằm giữa trang, không dồn sang trái */
 .ops-notice { margin-inline: auto; width: 100%; display: grid; justify-items: center; }

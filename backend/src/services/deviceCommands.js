@@ -157,7 +157,9 @@ const handleAck = async (topic, rawPayload, { now = new Date() } = {}) => {
   });
 
   if (outcome.ignored) {
-    logger.warn({ topic, commandId: ack.commandId, reason: outcome.ignored }, 'MQTT: bỏ qua ack');
+    // Lệnh reserve gửi lại định kỳ luôn có ack lặp, không phải chuyện bất thường
+    const level = outcome.ignored === 'already_handled' ? 'debug' : 'warn';
+    logger[level]({ topic, commandId: ack.commandId, reason: outcome.ignored }, 'MQTT: bỏ qua ack');
     return outcome;
   }
   dispatch(changes.commands);

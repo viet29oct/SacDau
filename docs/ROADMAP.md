@@ -9,8 +9,8 @@ Cập nhật: 2026-12-23.
 | Mảng | Phụ trách | Trạng thái |
 |---|---|---|
 | Hạ tầng (Docker, Postgres/PostGIS, Mosquitto có xác thực) | Người 1 (Việt) | ✅ Xong |
-| Backend API + luồng nghiệp vụ | Người 1 (Việt) | ✅ Luồng sạc 2 chiều + ví đã vào `main` (PR #68, #69); giữ trụ + giá theo khung giờ + chia doanh thu theo % ở nhánh `feature/moc-b`, `npm test` 296/296 |
-| IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Nhận lệnh từ server, chạy thật qua Wokwi VS Code; đèn giữ trụ mới build, chưa chạy Wokwi — cần Người 2 xem lại |
+| Backend API + luồng nghiệp vụ | Người 1 (Việt) | ✅ Luồng sạc 2 chiều + ví đã vào `main` (PR #68, #69); giữ trụ + giá theo khung giờ + chia doanh thu theo % ở nhánh `feature/moc-b`, `npm test` 298/298 |
+| IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Nhận lệnh từ server, chạy thật qua Wokwi VS Code; đèn giữ trụ đã chạy thử trên Wokwi 23/12 (chưa bấm nút cắm súng) — cần Người 2 xem lại |
 | Frontend | chưa chốt | ✅ Có đủ trang cho tài xế, đối tác, admin |
 | GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟢 Đã nộp bài (plugin, báo cáo, slide) qua email; còn vấn đáp 28/12 |
 | Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ⬜ Chưa bắt đầu (chỉ có `npm audit`) |

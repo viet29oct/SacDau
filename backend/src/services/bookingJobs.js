@@ -2,6 +2,7 @@ const pool = require('../db');
 const { withTransaction } = require('../db/transaction');
 const { logger } = require('../logger');
 const { announceHoldClosed, closeHold, lockPort } = require('./bookings');
+const deviceCommands = require('./deviceCommands');
 const { isPortOnline } = require('./stations');
 
 const expireOne = (bookingId, portId, now) =>
@@ -47,4 +48,23 @@ const expireHolds = async ({ now = new Date() } = {}) => {
   return result;
 };
 
-module.exports = { expireHolds };
+// Mạch khởi động lại thì quên đèn giữ trụ mà bản tin status không cho biết. Gửi lại đúng lệnh reserve cũ:
+// mạch vẫn nhớ commandId thì chỉ trả ack, mạch vừa khởi động lại thì bật đèn. Cổng có phiên chưa đóng thì
+// bỏ qua vì lệnh start đã tắt đèn.
+const resendReserves = async ({ now = new Date() } = {}) => {
+  const { rows } = await pool.query(
+    `SELECT DISTINCT ON (b.id) s.code AS "stationCode", c.payload
+     FROM bookings b
+     JOIN ports p ON p.id = b.port_id
+     JOIN stations s ON s.id = p.station_id
+     JOIN device_commands c ON c.port_id = b.port_id AND c.action = 'reserve' AND c.created_at >= b.start_time
+     WHERE b.status = 'confirmed' AND b.end_time > $1
+       AND NOT EXISTS (SELECT 1 FROM charging_sessions cs WHERE cs.port_id = b.port_id AND cs.ended_at IS NULL)
+     ORDER BY b.id, c.created_at DESC`,
+    [now],
+  );
+  deviceCommands.dispatch(rows);
+  return { sent: rows.length };
+};
+
+module.exports = { expireHolds, resendReserves };

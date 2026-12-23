@@ -17,9 +17,9 @@ import '../styles/ops.css';
 
 const DEFAULT_PORT_KW = '22';
 const DEFAULT_SHARE = '18';
-// "3.200 / 4.200 / 6.200đ/kWh" theo thứ tự thấp điểm, bình thường, cao điểm
+// "Thấp điểm 3.200 · Bình thường 4.200 · Cao điểm 6.200 đ/kWh", tên khung và giá luôn cùng dòng
 const pricesText = (prices) =>
-  prices ? `${PRICE_BANDS.map((b) => Number(prices[b]).toLocaleString('vi-VN')).join(' / ')}đ/kWh` : '—';
+  prices ? `${PRICE_BANDS.map((b) => `${BAND_LABEL[b]} ${Number(prices[b]).toLocaleString('vi-VN')}`.replaceAll(' ', '\u00a0')).join(' · ')} đ/kWh` : '—';
 const mapPrices = (prices, fn) => Object.fromEntries(PRICE_BANDS.map((b) => [b, fn(prices[b])]));
 const MAX_PORTS = 10;
 
@@ -286,7 +286,7 @@ export default function AdminStationsPage() {
           <>
             {tiers.length > 0 && (
               <div className="ops-table-wrap">
-                <table className="ops-table ops-table--compact">
+                <table className="ops-table ops-table--compact ops-tiers">
                   <thead>
                     <tr>
                       <th scope="col">Từ (kW)</th>
@@ -339,7 +339,7 @@ export default function AdminStationsPage() {
               </div>
             )}
             {tiers.length === 0 && <p className="form-note">Phải có bậc bắt đầu từ 0 kW</p>}
-            <p className="form-note">{bandHours && `${bandHours}. `}Giá không đủ trả tiền điện sau khi chia đối tác thì không lưu được.</p>
+            <p className="form-note ops-tiers__note">{bandHours && `${bandHours}. `}Giá không đủ trả tiền điện sau khi chia đối tác thì không lưu được.</p>
             {tierError && (
               <p className="ops-banner ops-banner--err" role="alert">
                 {tierError}

@@ -8,7 +8,7 @@ import useInView from './useInView';
 const RULES = [
   ['Ví tối thiểu', '20.000đ để bắt đầu sạc'],
   ['Chờ cắm súng', '2 phút sau khi bấm'],
-  ['Tự dừng', 'Khi đủ số tiền bạn chọn'],
+  ['Tự dừng', 'Khi đủ mức bạn chọn'],
   ['Phí chiếm chỗ', 'Sau 15 phút, 1.000đ/phút'],
   ['Công suất', 'Đến 120 kW tuỳ cổng'],
 ];
