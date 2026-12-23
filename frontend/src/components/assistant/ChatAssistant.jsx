@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../../api/client';
+import { flushSync } from 'react-dom';
+import { Link } from 'react-router-dom';
+import { END_REASON_LABEL, IDLE_FEE_REASONS, getWallet, idleGraceLeftMs, runningCost } from '../../api/charging';
+import { api, onSessionGone } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { isReserved } from '../../utils/portState';
 import Button from '../ui/Button';
@@ -8,6 +11,8 @@ import {
   CLARIFY,
   MAX_LENGTH,
   OUT_OF_SCOPE,
+  REST_OUT_OF_SCOPE,
+  RULES,
   STARTERS,
   STORAGE_KEY,
   applyConfig,
@@ -26,6 +31,11 @@ const GREETING = {
   text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, giữ trụ, nạp ví và giá sạc trên trang này.',
   chips: STARTERS,
 };
+
+const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
+const money = (n) => (n == null ? '—' : vnd(n));
+const clock = (time) =>
+  new Date(time).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 
 // Mascot pin đổi tư thế theo tình huống: chào, đang tra cứu, tìm được, lỗi/từ chối, ban đêm
 const MOODS = ['hello', 'thinking', 'found', 'oops', 'sleepy'];
@@ -96,12 +106,137 @@ function loadConfig() {
 }
 
 async function answerIntent(intent, text) {
+  // Hướng dẫn khi cháy phải hiện được cả lúc API đang lỗi
+  if (intent.kind === 'fixed') return { text: intent.answer(), mood: 'oops' };
   if (intent.kind === 'text') {
     await loadConfig();
-    return intent.answer();
+    return { text: intent.answer() };
   }
-  if (intent.id === 'freePorts') return answerFreePorts(text);
-  return OUT_OF_SCOPE;
+  if (intent.id === 'balance') {
+    const { balance, minBalance } = await getWallet();
+    // Số tiền chỉ nằm trong thẻ: phần chữ của tin nhắn có thể gửi sang AI làm lịch sử
+    return { text: 'Số dư ví của bạn ở ngay bên dưới.', cards: [{ type: 'wallet', balance, minBalance }] };
+  }
+  return { text: await answerFreePorts(text) };
+}
+
+const HISTORY_SENT = 6;
+
+// Vài lượt gần nhất để AI hiểu câu hỏi nối tiếp. Không kèm thẻ, và bỏ lời chào, câu từ chối, câu báo lỗi.
+function historyFor(messages) {
+  return messages
+    .filter((m) => m.from === 'me' || (!m.tone && m.text !== GREETING.text))
+    .slice(-HISTORY_SENT)
+    .map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', text: m.text.slice(0, 1500) }));
+}
+
+// Bộ luật trả lời theo kết quả classify(): { text, cards, tone, mood, chips }
+async function answerByRules(result) {
+  if (result.type === 'refuse') {
+    // Không phải chủ đề ngoài lề mà là bộ luật không hiểu (AI đang lỗi): đừng nói câu hỏi sai phạm vi
+    return result.local
+      ? { text: OUT_OF_SCOPE, tone: 'refuse', chips: STARTERS.slice(0, 3) }
+      : { text: CLARIFY, chips: STARTERS };
+  }
+  if (result.type === 'clarify') {
+    // Đoán được chủ đề thì gợi ý đúng câu để bấm, không tự trả lời thay
+    const guess = result.intent?.example;
+    return guess
+      ? { text: `Mình chỉ hỗ trợ về trạm sạc SạcĐâu. Có phải bạn muốn hỏi "${guess}"?`, chips: [guess] }
+      : { text: CLARIFY, chips: STARTERS };
+  }
+
+  const parts = [];
+  let failed = false;
+  for (const intent of result.intents) {
+    try {
+      parts.push(await answerIntent(intent, result.text));
+    } catch (err) {
+      failed = true;
+      parts.push({ text: `Mình chưa lấy được dữ liệu (${err.message}). Bạn thử lại sau ít phút.` });
+    }
+  }
+  const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
+  const mood = found ? 'found' : parts.find((p) => p.mood)?.mood;
+  return {
+    text: [...parts.map((p) => p.text), ...(result.mixed ? [REST_OUT_OF_SCOPE] : [])].join('\n\n'),
+    cards: parts.flatMap((p) => p.cards ?? []),
+    chips: relatedFor(result.intents),
+    ...(failed ? { tone: 'error' } : {}),
+    ...(mood ? { mood } : {}),
+  };
+}
+
+const RULES_CAN_ANSWER = new Set(['ASSISTANT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 'INTERNAL_ERROR']);
+
+async function answerByAi(text, result, previous) {
+  try {
+    const { reply, sources, cards } = await api.post('/assistant/chat', { message: text, history: historyFor(previous) });
+    const waiting = cards.find((c) => c.session?.state === 'finished');
+    if (waiting) {
+      // Không lấy được mức phí thì dùng số mặc định trong RULES. Tính sẵn ở đây vì tải lại trang là RULES về mặc định.
+      await loadConfig().catch(() => {});
+      waiting.idleFee = idleFeeLine(waiting.session, Date.now());
+    }
+    return { text: reply, sources, cards, ai: true, chips: relatedFor(result.intents ?? []) };
+  } catch (err) {
+    // Mất mạng, hết phiên đăng nhập: bộ luật cũng không lấy được dữ liệu
+    if (!RULES_CAN_ANSWER.has(err.code)) return { text: err.message, tone: 'error', chips: STARTERS.slice(0, 3) };
+
+    const answer = await answerByRules(result);
+    const why = err.code === 'TOO_MANY_REQUESTS' ? err.message : 'AI đang bận';
+    // Bộ luật chỉ hỏi lại hoặc báo lỗi thì chưa phải câu trả lời
+    const answered = result.type === 'answer' && !answer.tone;
+    return { ...answer, notice: answered ? `${why}. Đây là câu trả lời có sẵn.` : `${why}.` };
+  }
+}
+
+// Cùng câu với trang sạc, nhưng ghi giờ thay cho đếm ngược vì tin nhắn không tự cập nhật
+function idleFeeLine(session, at) {
+  if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return 'Không tính phí chiếm chỗ';
+  const left = idleGraceLeftMs(session, at, RULES.idleGraceMinutes);
+  if (left > 0) return `Từ ${clock(at + left)} sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút`;
+  const fee = Math.min(Math.floor(-left / 60000) * RULES.idleFeePerMin, RULES.idleFeeCap);
+  return `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(RULES.idleFeeCap)})`;
+}
+
+function cardContent(card) {
+  if (card.type === 'wallet') {
+    const low = card.balance < card.minBalance ? `, chưa đủ mức tối thiểu ${vnd(card.minBalance)} để sạc` : '';
+    return { text: `Số dư ví: ${vnd(card.balance)}${low}`, to: '/vi', label: 'Mở ví' };
+  }
+  if (card.type === 'hold') {
+    const { hold } = card;
+    return hold
+      ? { text: `Bạn đang giữ ${hold.portCode} (${hold.stationName}) đến ${clock(hold.endTime)}`, to: `/sac/${hold.portCode}`, label: 'Mở trang sạc' }
+      : { text: 'Bạn không giữ trụ nào', to: '/stations', label: 'Tìm trạm' };
+  }
+  const { session } = card;
+  if (!session) return { text: 'Bạn chưa có phiên sạc nào', to: '/sac', label: 'Nhập mã cổng' };
+  const energy = `${session.energyKwh.toLocaleString('vi-VN', { minimumFractionDigits: 3 })} kWh`;
+  const reason = END_REASON_LABEL[session.endReason];
+  const why = reason ? ` (${reason})` : '';
+  if (session.state === 'starting') return { text: `Đang khởi động trụ ${session.portCode}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+  if (session.state === 'charging') {
+    return { text: `Đang sạc ở ${session.portCode}: ${energy}, tạm tính ${vnd(runningCost(session))}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+  }
+  if (session.state === 'finished') {
+    return { text: `Đã dừng sạc ở ${session.portCode}, chờ rút súng: ${energy}, ${money(session.energyCost)}${why}`, more: card.idleFee, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+  }
+  const total = session.state === 'cancelled' ? 'không trừ tiền' : `${energy}, ${money(session.cost)}`;
+  return { text: `Phiên gần nhất ở ${session.portCode}: ${total}${why}`, to: '/lich-su', label: 'Xem lịch sử' };
+}
+
+// Dữ liệu tài khoản backend trả thẳng cho web, AI không thấy. at: tin nhắn cũ vẫn nằm trong khung chat nên phải ghi giờ
+function AccountCard({ card, at }) {
+  const { text, more, to, label } = cardContent(card);
+  return (
+    <p className="assistant__card">
+      {text}
+      {more && <br />}
+      {more} <span className="assistant__at">(lúc {clock(at)})</span> · <Link to={to} className="link">{label}</Link>
+    </p>
+  );
 }
 
 function loadState(userId) {
@@ -114,6 +249,21 @@ function loadState(userId) {
   return { userId, open: false, messages: [GREETING] };
 }
 
+// Câu đang chờ trả lời. Giữ ngoài component vì chuyển trang là component bị gỡ, còn request vẫn chạy:
+// trang mới chờ tiếp kết quả đó thay vì hỏi AI lần nữa.
+let pending = null;
+// Hết phiên thì câu đang chờ chỉ còn là lỗi "Chưa đăng nhập". Bỏ đi để đăng nhập lại xong thì hỏi lại từ đầu.
+onSessionGone(() => {
+  pending = null;
+});
+
+function startReply(userId, text, previous) {
+  const result = classify(text);
+  const answer = (result.local ? answerByRules(result) : answerByAi(text, result, previous)).then((a) => ({ at: Date.now(), ...a }));
+  pending = { userId, text, answer };
+  return answer;
+}
+
 export default function ChatAssistant() {
   const { user } = useAuth();
   const [state, setState] = useState(() => loadState(user?.id));
@@ -122,6 +272,7 @@ export default function ChatAssistant() {
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const toggleRef = useRef(null);
+  const panelRef = useRef(null);
   const { open, messages } = state;
 
   // Đổi tài khoản trên cùng tab thì không dùng lại lịch sử của người trước
@@ -147,13 +298,15 @@ export default function ChatAssistant() {
     for (const m of MOODS) new Image().src = mascotSrc(m);
   }, [open]);
 
-  // Chuyển trang lúc đang tra cứu thì câu trả lời mất theo trang cũ: trả lời lại câu còn treo
+  // Chuyển trang lúc đang tra cứu: nhận tiếp câu trả lời đang chờ. Tải lại trang thì request cũ mất, phải hỏi lại
   const resumed = useRef(false);
   useEffect(() => {
     if (resumed.current || user?.role !== 'driver') return;
     resumed.current = true;
     const last = state.messages[state.messages.length - 1];
-    if (last?.from === 'me') reply(last.text);
+    if (last?.from !== 'me') return;
+    const waiting = pending?.userId === user.id && pending.text === last.text;
+    showReply(waiting ? pending.answer : startReply(user.id, last.text, state.messages.slice(0, -1)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -164,7 +317,8 @@ export default function ChatAssistant() {
   const push = (msg) => setState((s) => ({ ...s, messages: [...s.messages, msg].slice(-MAX_MESSAGES) }));
 
   function close() {
-    setOpen(false);
+    // Màn thấp ẩn nút này khi khung đang mở, phải vẽ lại xong mới focus được
+    flushSync(() => setOpen(false));
     toggleRef.current?.focus();
   }
 
@@ -173,58 +327,25 @@ export default function ChatAssistant() {
     inputRef.current?.focus();
   }
 
+  // Chip bị gỡ và nút Gửi bị khoá lúc chờ, focus rơi về body thì Escape hết tác dụng. detail = 0 là bấm bằng
+  // bàn phím; chạm hoặc chuột thì không đưa về ô nhập, kẻo điện thoại bật bàn phím che mất câu trả lời.
+  function keepFocus(e) {
+    (e.detail === 0 ? inputRef : panelRef).current?.focus();
+  }
+
   function ask(question) {
     const text = question.trim().slice(0, MAX_LENGTH);
     if (!text || thinking) return;
     setInput('');
     push({ from: 'me', text });
-    reply(text);
+    showReply(startReply(user.id, text, messages));
   }
 
-  async function reply(text) {
-    const result = classify(text);
+  async function showReply(waiting) {
     setThinking(true);
-    const started = Date.now();
-    const settle = () => wait(Math.max(0, MIN_THINK_MS - (Date.now() - started)));
-    if (result.type === 'refuse') {
-      await settle();
-      setThinking(false);
-      push({ from: 'bot', text: OUT_OF_SCOPE, tone: 'refuse', chips: STARTERS.slice(0, 3) });
-      return;
-    }
-    if (result.type === 'clarify') {
-      // Đoán được chủ đề thì gợi ý đúng câu để bấm, không tự trả lời thay
-      const guess = result.intent?.example;
-      await settle();
-      setThinking(false);
-      push(
-        guess
-          ? { from: 'bot', text: `Mình chỉ hỗ trợ về trạm sạc SạcĐâu. Có phải bạn muốn hỏi "${guess}"?`, chips: [guess] }
-          : { from: 'bot', text: CLARIFY, chips: STARTERS },
-      );
-      return;
-    }
-
-    const parts = [];
-    let failed = false;
-    for (const intent of result.intents) {
-      try {
-        parts.push(await answerIntent(intent, result.text));
-      } catch (err) {
-        failed = true;
-        parts.push(`Mình chưa lấy được dữ liệu (${err.message}). Bạn thử lại sau ít phút.`);
-      }
-    }
-    await settle();
+    const [answer] = await Promise.all([waiting, wait(MIN_THINK_MS)]);
     setThinking(false);
-    const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
-    push({
-      from: 'bot',
-      text: parts.join('\n\n'),
-      chips: relatedFor(result.intents),
-      ...(failed ? { tone: 'error' } : {}),
-      ...(found ? { mood: 'found' } : {}),
-    });
+    push({ from: 'bot', ...answer });
   }
 
   const last = messages[messages.length - 1];
@@ -234,16 +355,14 @@ export default function ChatAssistant() {
     ? 'thinking'
     : last?.tone === 'refuse' || last?.tone === 'error'
       ? 'oops'
-      : last?.mood === 'found'
-        ? 'found'
-        : offHours
-          ? 'sleepy'
-          : 'hello';
+      : (last?.mood ?? (offHours ? 'sleepy' : 'hello'));
 
   return (
     <div className="assistant">
       {open && (
         <section
+          ref={panelRef}
+          tabIndex={-1}
           className="assistant__panel"
           role="dialog"
           aria-label="Trợ lý SạcĐâu"
@@ -270,6 +389,13 @@ export default function ChatAssistant() {
               <li key={i} className={`assistant__msg assistant__msg--${m.from}${m.tone ? ` assistant__msg--${m.tone}` : ''}`}>
                 <span className="visually-hidden">{m.from === 'me' ? 'Bạn: ' : 'Trợ lý: '}</span>
                 {m.text}
+                {m.cards?.map((card) => <AccountCard key={card.type} card={card} at={m.at} />)}
+                {m.ai && (
+                  <p className="assistant__meta">
+                    AI Gemini trả lời{m.sources?.length > 0 && `, theo tài liệu: ${m.sources.join('; ')}`}
+                  </p>
+                )}
+                {m.notice && <p className="assistant__meta">{m.notice}</p>}
               </li>
             ))}
             {thinking && (
@@ -284,7 +410,15 @@ export default function ChatAssistant() {
           {!thinking && last?.from === 'bot' && last.chips?.length > 0 && (
             <div className="assistant__chips" aria-label="Câu hỏi gợi ý">
               {last.chips.map((c) => (
-                <button key={c} type="button" className="assistant__chip" onClick={() => ask(c)}>
+                <button
+                  key={c}
+                  type="button"
+                  className="assistant__chip"
+                  onClick={(e) => {
+                    ask(c);
+                    keepFocus(e);
+                  }}
+                >
                   {c}
                 </button>
               ))}
@@ -306,15 +440,19 @@ export default function ChatAssistant() {
               ref={inputRef}
               className="field__input"
               autoComplete="off"
+              aria-describedby="assistant-note"
               maxLength={MAX_LENGTH}
               placeholder="Hỏi về cách sạc, giữ trụ, giá…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
-            <Button type="submit" className="btn--sm" disabled={thinking || !input.trim()}>
+            <Button type="submit" className="btn--sm" disabled={thinking || !input.trim()} onClick={keepFocus}>
               Gửi
             </Button>
           </form>
+          <p id="assistant-note" className="assistant__note">
+            AI có thể sai. Đừng nhập thông tin cá nhân.
+          </p>
         </section>
       )}
 

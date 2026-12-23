@@ -18,7 +18,8 @@
     "demo:reset": "node src/scripts/demo-reset.js",
     "demo:auto": "node src/scripts/demo-auto.js",
     "demo:ipn": "node src/scripts/demo-auto.js",
-    "seed:bac-ninh": "node src/scripts/seed-bac-ninh.js"
+    "seed:bac-ninh": "node src/scripts/seed-bac-ninh.js",
+    "kb:load": "node src/scripts/load-knowledge.js"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",

@@ -161,6 +161,22 @@ const resolveIncidentSchema = z.object({
   note: textField(1000, 'Hãy nhập ghi chú'),
 });
 
+const QUESTION_MESSAGE = 'Câu hỏi phải có 1-300 ký tự';
+const HISTORY_MESSAGE = 'Lịch sử chat không hợp lệ';
+const assistantChatSchema = z.object({
+  message: textField(300, QUESTION_MESSAGE),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant'], { error: () => HISTORY_MESSAGE }),
+        text: textField(1500, HISTORY_MESSAGE),
+      }),
+      { error: () => HISTORY_MESSAGE },
+    )
+    .max(6, HISTORY_MESSAGE)
+    .optional(),
+});
+
 module.exports = {
   nameField,
   emailField,
@@ -181,4 +197,5 @@ module.exports = {
   topupSchema,
   portPowerSchema,
   resolveIncidentSchema,
+  assistantChatSchema,
 };
