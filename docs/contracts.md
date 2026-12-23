@@ -195,7 +195,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `PORT_RESERVED` | 409 | Cổng đang được người khác giữ, kèm `error.details = { reservedUntil }` |
 | `INSUFFICIENT_BALANCE` | 409 | Số dư ví dưới 20.000đ khi bắt đầu sạc hoặc giữ trụ |
 | `BOOKING_CONFLICT` | 409 | Cổng vừa có người khác giữ |
-| `BOOKING_LIMIT_REACHED` | 409 | Đang giữ trụ khác, hoặc để hết hạn ≥ 3 lần trong 24h |
+| `BOOKING_LIMIT_REACHED` | 409 | Đang giữ trụ khác, hoặc đã giữ mà không sạc đủ 90 phút trong 24h |
 | `BOOKING_CANCEL_NOT_ALLOWED` | 400 | Huỷ lượt giữ trụ đã kết thúc |
 | `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (đang có phiên khác, phiên đã đóng, số kWh ngoài giới hạn...) |
 | `PAYMENT_IN_PROGRESS` | 409 | Nạp tiền khi đã có giao dịch `pending` chưa hết hạn (lấy lại link cũ qua `/checkout`) |
@@ -234,7 +234,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 
 `location` map từ cột `geom` (PostGIS) qua `ST_X`/`ST_Y`. `ownerId` = đối tác mặt bằng admin gắn, `null` là trạm công ty tự vận hành. Mã trạm lộ ra qua `Port.code` vì nó in trên QR dán ở trụ; biết mã không giả được bản tin, vì broker đòi mật khẩu trạm.
 
-Các route quản lý trạm (`/stations/managed`, tạo/sửa/ngừng/gắn đối tác) trả thêm `partnerSharePerKwh` (đồng/kWh chia cho đối tác). `GET /stations` và `GET /stations/:id` công khai nên không có field này.
+Các route quản lý trạm (`/stations/managed`, tạo/sửa/ngừng/gắn đối tác) trả thêm `partnerSharePercent` (% tiền điện chia cho đối tác). `GET /stations` và `GET /stations/:id` công khai nên không có field này.
 
 ### Port
 
@@ -242,6 +242,8 @@ Các route quản lý trạm (`/stations/managed`, tạo/sửa/ngừng/gắn đ�
 {
   "id": 10, "stationId": 1, "portNumber": 1, "code": "ST01-1",
   "maxPowerKw": 22, "pricePerKwh": 4200,
+  "prices": { "offPeak": 3200, "normal": 4200, "peak": 6200 },
+  "nextPrice": { "pricePerKwh": 6200, "from": "2026-12-21T10:30:00Z" },
   "status": "plugged", "serviceStatus": "in_service",
   "online": true, "lastSeenAt": "2026-12-20T08:00:00Z",
   "reservedUntil": null
@@ -251,14 +253,14 @@ Các route quản lý trạm (`/stations/managed`, tạo/sửa/ngừng/gắn đ�
 - `code` = `<mã trạm>-<số cổng>`, nội dung QR là `<tên miền>/sac/<code>`.
 - `status` ∈ `idle` \| `plugged` \| `charging` \| `finished` \| `fault` — trạng thái thiết bị báo lên.
 - `serviceStatus` ∈ `in_service` \| `maintenance` — do đối tác hoặc admin đặt.
-- `pricePerKwh` = giá đang áp dụng theo bậc công suất.
+- `prices` = 3 giá theo bậc công suất. `pricePerKwh` = giá đang áp dụng lúc trả response. `nextPrice` = giá của khung kế tiếp và giờ bắt đầu. Khung giờ: `GET /config`.
 - `online` = có bản tin trong 60 giây gần nhất (cổng chưa từng gửi → `false`).
 - `reservedUntil` = giờ hết hạn của lượt giữ đang có hiệu lực, `null` khi không ai giữ. Người giữ biết đó là lượt của mình qua `GET /bookings/me`.
 
 ### PriceTier
 
 ```json
-{ "minPowerKw": 22, "pricePerKwh": 4200 }
+{ "minPowerKw": 22, "prices": { "offPeak": 3200, "normal": 4200, "peak": 6200 } }
 ```
 
 Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw` của cổng. Luôn có bậc `minPowerKw = 0`.
@@ -282,8 +284,10 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 {
   "id": 7, "userId": 1, "portId": 10, "state": "closed",
   "startedAt": "2026-12-20T08:02:00Z", "finishedAt": "2026-12-20T08:40:00Z", "endedAt": "2026-12-20T09:05:00Z",
-  "unitPrice": 4200, "amountLimit": 50000, "maxEnergyKwh": 11.904,
+  "unitPrice": 4200, "prices": { "offPeak": 3200, "normal": 4200, "peak": 6200 },
+  "amountLimit": 50000, "maxEnergyKwh": 11.904,
   "energyKwh": 11.904, "energyCost": 49997,
+  "energyBands": [{ "band": "normal", "pricePerKwh": 4200, "energyKwh": 11.904, "cost": 49997 }],
   "idleMinutes": 10, "idleFee": 10000, "cost": 59997,
   "needsReview": false, "endReason": "energy_limit"
 }
@@ -291,6 +295,8 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 
 - `state` ∈ `starting` \| `charging` \| `finished` (đã dừng, chưa rút súng) \| `closed` \| `cancelled` (không bắt đầu được).
 - `amountLimit` = mức tiền thực dùng, sau khi đã so với số dư ví.
+- `unitPrice` = giá lúc bắt đầu. `prices` = 3 giá chụp lúc bắt đầu, `null` nếu phiên cũ không có giá.
+- `energyBands` = kWh và tiền điện theo từng khung giờ, chỉ gồm khung có điện, thứ tự `offPeak`, `normal`, `peak`. Có cả lúc đang sạc: tổng `cost` là tiền tạm tính. Khi `energyCost` đã chốt thì tổng `cost` đúng bằng `energyCost`. Phiên cũ dồn hết vào `normal`.
 - `cost` = `energyCost + idleFee`. `energyCost` chốt lúc dừng sạc; `idleFee`, `endedAt` chốt lúc rút súng. Chưa chốt thì `null`.
 - `idleMinutes` = số phút bị tính phí, đã trừ 15 phút ân hạn. Chỉ khác 0 khi `endReason` là `energy_limit`, `user_stop` hoặc `vehicle_full`.
 - `endReason` ∈ `energy_limit` \| `user_stop` \| `staff_stop` \| `vehicle_full` \| `unplugged` \| `offline_timeout` \| `over_temp` \| `device_fault` \| `device_restart` \| `lost_signal` \| `manual_close` \| `no_response` \| `start_rejected` \| `plug_timeout`. Câu hiện cho tài xế: `LUONG_NGHIEP_VU.md` mục 5, 6. Phiên trước 20/12/2026 có thể mang `device_idle`.
@@ -373,12 +379,12 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | GET | `/stations` | `?near=lat,lng&radiusKm=` (tuỳ chọn) — public, chỉ trạm active | `Station[]` |
 | GET | `/stations/managed` *(owner/admin)* | — đối tác: trạm được gắn; admin: tất cả (kể cả ngừng hoạt động) | `Station[]` |
 | GET | `/stations/:id` | public — trạm đã ngừng hoạt động trả `404 STATION_NOT_FOUND` (admin xem qua `/stations/managed`) | `Station` |
-| POST | `/stations` *(admin)* | `{ name, code, lat, lng, ports: [{ maxPowerKw }], partnerSharePerKwh? }` — cổng đánh số từ 1 theo thứ tự; `partnerSharePerKwh` là số nguyên 0–3.900, mặc định 750 | `Station` |
-| PATCH | `/ports/:id` *(admin)* | `{ maxPowerKw }` — không đổi được khi cổng đang có phiên (`PORT_UNAVAILABLE`) | `Port` |
+| POST | `/stations` *(admin)* | `{ name, code, lat, lng, ports: [{ maxPowerKw }], partnerSharePercent? }` — cổng đánh số từ 1 theo thứ tự; `partnerSharePercent` là số nguyên 0–50, mặc định 18. Bán dưới giá sàn → `VALIDATION_ERROR` | `Station` |
+| PATCH | `/ports/:id` *(admin)* | `{ maxPowerKw }` — không đổi được khi cổng đang có phiên (`PORT_UNAVAILABLE`), hoặc khi bậc giá mới dưới giá sàn (`VALIDATION_ERROR`) | `Port` |
 | GET | `/ports/by-code/:code` | public — cho trang QR; mã sai hoặc trạm ngừng hoạt động → `404 NOT_FOUND` | `{ port: Port, station: { id, name, location } }` |
 | GET | `/price-tiers` | public | `PriceTier[]` |
-| PUT | `/price-tiers` *(admin)* | `PriceTier[]` — thay cả bảng, có audit log | `PriceTier[]` |
-| PATCH | `/stations/:id` *(admin)* | `{ name?, lat?, lng?, partnerSharePerKwh? }` | `Station` |
+| PUT | `/price-tiers` *(admin)* | `PriceTier[]` — thay cả bảng, có audit log. Có cổng nào bán dưới giá sàn → `VALIDATION_ERROR`, không lưu gì | `PriceTier[]` |
+| PATCH | `/stations/:id` *(admin)* | `{ name?, lat?, lng?, partnerSharePercent? }` | `Station` |
 | DELETE | `/stations/:id` *(admin)* | — ngừng hoạt động (soft), `409 STATION_IN_USE` nếu còn phiên mở hoặc lượt giữ trụ | `Station` |
 | PATCH | `/stations/:id/assign-owner` *(admin)* | `{ ownerId }` — tài khoản `owner` đang active | `Station` |
 | PATCH | `/ports/:id/service` *(đối tác của trạm/admin)* | `{ serviceStatus, reason? }` — bật bảo trì thì lượt giữ trên cổng bị huỷ | `{ port: Port }` |
@@ -402,7 +408,9 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 
 **Luật dừng:** phiên `starting` hoặc `charging`; gọi lại khi đã yêu cầu dừng thì trả phiên hiện tại, không lỗi. Phiên `finished`/`closed`/`cancelled` → `SESSION_ACTION_NOT_ALLOWED`.
 
-**`force-close`** chỉ khi phiên đang mở và (cổng offline hoặc phiên `needsReview`); `energyKwh` trong `[số đo cuối, min(số đo cuối + maxPowerKw × thời gian mất tín hiệu, maxEnergyKwh)]`; sai → `SESSION_ACTION_NOT_ALLOWED` kèm `error.details = { minEnergyKwh, maxEnergyKwh }`.
+**`force-close`** chỉ khi phiên đang mở và (cổng offline hoặc phiên `needsReview`); `energyKwh` trong `[số đo cuối, min(số đo cuối + maxPowerKw × thời gian mất tín hiệu, maxEnergyKwh)]`; sai → `SESSION_ACTION_NOT_ALLOWED` kèm `error.details = { minEnergyKwh, maxEnergyKwh }`. Cận trên cũng không vượt số kWh mà `amountLimit` còn trả được theo giá các khung đã qua.
+
+**Giá sàn** (`LUONG_NGHIEP_VU.md` mục 3): câu lỗi `VALIDATION_ERROR` ghi tên trạm, khung giờ và giá tối thiểu, kèm `error.details = { stationName, band, minPrice }` (`stationName` là `null` khi giá thấp hơn cả giá vốn điện).
 
 ### Ví — `/wallet`
 
@@ -458,20 +466,28 @@ Huỷ lượt đã kết thúc hoặc đã quá giờ → `BOOKING_CANCEL_NOT_AL
 
 | Method | Path | `data` trả về |
 |---|---|---|
-| GET | `/reports/revenue?from=&to=` | `{ totalRevenue, totalSessions, idleFees, unbilledEnergyKwh, walletTopups, partnerShare, companyShare, byStation: [{ stationId, revenue, energyKwh, partnerShare, companyShare }] }` |
-| GET | `/reports/usage?from=&to=` | `{ byHour: [{ hour, count }], byStation: [{ stationId, count }] }` |
+| GET | `/reports/revenue?from=&to=` | `{ totalRevenue, totalSessions, idleFees, unbilledEnergyKwh, walletTopups, partnerShare, companyShare, byStation: [{ stationId, stationName, revenue, energyKwh, partnerShare, companyShare }] }` |
+| GET | `/reports/usage?from=&to=` | `{ byHour: [{ hour, count }], byStation: [{ stationId, stationName, count }] }` |
 
 `from`/`to` tuỳ chọn, nhận ISO 8601 hoặc `YYYY-MM-DD`. Dạng `YYYY-MM-DD` tính trọn ngày theo giờ Việt Nam: `from` từ 00:00, `to` tới hết 23:59:59 của ngày đó.
 
-`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, chỉ trả cho admin, **không phải doanh thu**. `partnerShare` = tổng kWh × mức chia chụp lúc bắt đầu phiên; `companyShare` = doanh thu − `partnerShare`, gồm toàn bộ phí chiếm chỗ. Đối tác và admin nhận cùng các field này.
+`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, chỉ trả cho admin, **không phải doanh thu**. `partnerShare` = tổng (tiền điện của phiên × % chia chụp lúc bắt đầu), làm tròn từng phiên; `companyShare` = doanh thu − `partnerShare`, gồm toàn bộ phí chiếm chỗ. Đối tác và admin nhận cùng các field này.
+
+Đối tác thấy các phiên mà mình là đối tác của trạm lúc phiên bắt đầu, kể cả khi trạm đã giao cho người khác; vì vậy response kèm `stationName`.
 
 ### Cấu hình — `/config`
 
 | Method | Path | `data` trả về |
 |---|---|---|
-| GET | `/config` | public — `{ priceTiers: PriceTier[], minBalance, defaultAmountLimit, idleGraceMinutes, idleFeePerMin, idleFeeCap, holdMinutes }` |
+| GET | `/config` | public — `{ priceTiers: PriceTier[], priceBands: PriceBand[], minBalance, defaultAmountLimit, idleGraceMinutes, idleFeePerMin, idleFeeCap, holdMinutes }` |
 
-Giá trị đang dùng ở backend (giá từ bảng `price_tiers`, còn lại ở `backend/src/config/rules.js`). Frontend hiện giá cho người dùng thì lấy ở đây, không ghi cứng. Giá của một phiên đã mở là `unitPrice` chụp lúc bắt đầu.
+Giá trị đang dùng ở backend (giá từ bảng `price_tiers`, còn lại ở `backend/src/config/rules.js`). Frontend hiện giá cho người dùng thì lấy ở đây, không ghi cứng. Giá của một phiên đã mở là `prices` chụp lúc bắt đầu.
+
+`PriceBand` = `{ band, from, to, days }`, giờ Việt Nam dạng `HH:MM`, `days` theo thứ trong tuần với 0 là Chủ nhật. Chỉ liệt kê `offPeak` và `peak`; giờ còn lại là `normal`.
+
+```json
+{ "band": "peak", "from": "17:30", "to": "22:30", "days": [1, 2, 3, 4, 5, 6] }
+```
 
 ---
 

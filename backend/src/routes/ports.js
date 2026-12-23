@@ -6,6 +6,7 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseBody } = require('../validation/validate');
 const { portServiceSchema, portPowerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
+const { assertNoLoss } = require('../services/pricing');
 const { announceHoldClosed, closeHold, findActiveHold, lockPort } = require('../services/bookings');
 const { PORT_SELECT, findPortWithStation, findStationRowById, toPort } = require('../services/stations');
 
@@ -57,6 +58,7 @@ router.patch(
       );
       if (open[0]) throw new AppError(409, 'PORT_UNAVAILABLE', 'Cổng đang có phiên, chưa đổi được công suất');
       await client.query('UPDATE ports SET max_power_kw = $1 WHERE id = $2', [maxPowerKw, id]);
+      await assertNoLoss(client);
     });
     await logAudit(req.user.id, 'port.max_power', { portId: id, maxPowerKw });
     ok(res, toPort(await loadPort(id)));

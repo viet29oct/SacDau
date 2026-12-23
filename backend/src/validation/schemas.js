@@ -71,8 +71,8 @@ const stationCodeField = z
   .max(50)
   .regex(/^[A-Z0-9_]+$/, 'Mã trạm chỉ gồm chữ in hoa, số và dấu gạch dưới');
 
-// Mức chia đồng/kWh cho đối tác mặt bằng
-const partnerShareField = z.number().int().min(0).max(rules.MAX_PARTNER_SHARE_PER_KWH);
+// % tiền điện chia cho đối tác mặt bằng
+const partnerShareField = z.number().int().min(0).max(rules.MAX_PARTNER_SHARE_PERCENT);
 
 const createStationSchema = z.object({
   name: stationNameField,
@@ -81,7 +81,7 @@ const createStationSchema = z.object({
   lng: lngField,
   portsCount: z.number().int().min(1).max(50).optional(),
   ports: z.array(z.object({ maxPowerKw: z.number().positive().max(360) })).min(1).max(50).optional(),
-  partnerSharePerKwh: partnerShareField.optional(),
+  partnerSharePercent: partnerShareField.optional(),
 });
 
 const updateStationSchema = z
@@ -89,7 +89,7 @@ const updateStationSchema = z
     name: stationNameField.optional(),
     lat: latField.optional(),
     lng: lngField.optional(),
-    partnerSharePerKwh: partnerShareField.optional(),
+    partnerSharePercent: partnerShareField.optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'Cần ít nhất 1 field để cập nhật',

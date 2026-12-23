@@ -1,13 +1,26 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../api/client';
-import { getPriceTiers, priceForPower, savePriceTiers, updatePortPower } from '../api/charging';
+import {
+  BAND_LABEL,
+  PRICE_BANDS,
+  bandHoursText,
+  getConfig,
+  getPriceTiers,
+  pricesForPower,
+  savePriceTiers,
+  updatePortPower,
+} from '../api/charging';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import '../styles/ops.css';
 
-const formatVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 const DEFAULT_PORT_KW = '22';
+const DEFAULT_SHARE = '18';
+// "3.200 / 4.200 / 6.200đ/kWh" theo thứ tự thấp điểm, bình thường, cao điểm
+const pricesText = (prices) =>
+  prices ? `${PRICE_BANDS.map((b) => Number(prices[b]).toLocaleString('vi-VN')).join(' / ')}đ/kWh` : '—';
+const mapPrices = (prices, fn) => Object.fromEntries(PRICE_BANDS.map((b) => [b, fn(prices[b])]));
 const MAX_PORTS = 10;
 
 // Ảnh QR trỏ tới trang sạc của cổng; tạo trong trình duyệt, không gọi dịch vụ ngoài
@@ -28,7 +41,7 @@ function PortQr({ url, code }) {
     </div>
   );
 }
-const EMPTY_FORM = { name: '', code: '', lat: '', lng: '', partnerShare: '750', ports: [DEFAULT_PORT_KW] };
+const EMPTY_FORM = { name: '', code: '', lat: '', lng: '', partnerShare: DEFAULT_SHARE, ports: [DEFAULT_PORT_KW] };
 
 // Form tạo và sửa dùng chung; sửa thì không đổi được mã trạm và cổng (contracts.md mục 4)
 const toBody = (form, { create }) => {
@@ -36,7 +49,7 @@ const toBody = (form, { create }) => {
     name: form.name.trim(),
     lat: Number(form.lat),
     lng: Number(form.lng),
-    partnerSharePerKwh: Number(form.partnerShare),
+    partnerSharePercent: Number(form.partnerShare),
   };
   if (create) {
     body.code = form.code.trim();
@@ -56,6 +69,7 @@ export default function AdminStationsPage() {
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
   const [tiers, setTiers] = useState(null);
+  const [bandHours, setBandHours] = useState('');
   const [tierError, setTierError] = useState('');
   const [tierDone, setTierDone] = useState('');
   const [savingTiers, setSavingTiers] = useState(false);
@@ -73,18 +87,16 @@ export default function AdminStationsPage() {
         setError(err.message);
       });
     getPriceTiers()
-      .then((list) => setTiers(list.map((t) => ({ minPowerKw: String(t.minPowerKw), pricePerKwh: String(t.pricePerKwh) }))))
+      .then((list) => setTiers(list.map((t) => ({ minPowerKw: String(t.minPowerKw), prices: mapPrices(t.prices, String) }))))
       .catch((err) => {
         setTiers([]);
         setTierError(err.message);
       });
+    getConfig().then((cfg) => setBandHours(bandHoursText(cfg.priceBands))).catch(() => {});
   }, []);
 
-  const numericTiers = (tiers ?? []).map((t) => ({ minPowerKw: Number(t.minPowerKw), pricePerKwh: Number(t.pricePerKwh) }));
-  const priceText = (kw) => {
-    const price = priceForPower(numericTiers, Number(kw));
-    return price == null ? '—' : `${formatVnd(price)}/kWh`;
-  };
+  const numericTiers = (tiers ?? []).map((t) => ({ minPowerKw: Number(t.minPowerKw), prices: mapPrices(t.prices, Number) }));
+  const priceText = (kw) => pricesText(pricesForPower(numericTiers, Number(kw)));
 
   const ownerName = (id) => owners.find((o) => o.id === id)?.name ?? (id ? `#${id}` : null);
   const replace = (updated) => setStations((list) => list.map((s) => (s.id === updated.id ? updated : s)));
@@ -98,7 +110,7 @@ export default function AdminStationsPage() {
       code: '',
       lat: String(st.location.lat),
       lng: String(st.location.lng),
-      partnerShare: String(st.partnerSharePerKwh ?? 750),
+      partnerShare: String(st.partnerSharePercent),
       ports: [],
     });
   }
@@ -255,9 +267,7 @@ export default function AdminStationsPage() {
                 <PortQr url={`${window.location.origin}/sac/${port.code}`} code={port.code} />
                 <p className="ops-print__code">{port.code ?? '—'}</p>
                 <p className="ops-print__url">{`${window.location.origin}/sac/${port.code}`}</p>
-                <p className="form-note">
-                  {port.maxPowerKw ?? '—'} kW · {port.pricePerKwh == null ? '—' : `${formatVnd(port.pricePerKwh)}/kWh`}
-                </p>
+                <p className="form-note">{port.maxPowerKw ?? '—'} kW</p>
               </div>
             ))}
           </div>
@@ -280,7 +290,9 @@ export default function AdminStationsPage() {
                   <thead>
                     <tr>
                       <th scope="col">Từ (kW)</th>
-                      <th scope="col">Giá/kWh (đ)</th>
+                      {PRICE_BANDS.map((band) => (
+                        <th key={band} scope="col">{BAND_LABEL[band]} (đ/kWh)</th>
+                      ))}
                       <th scope="col" className="num">
                         <span className="visually-hidden">Thao tác</span>
                       </th>
@@ -301,18 +313,20 @@ export default function AdminStationsPage() {
                             onChange={(e) => setTier(i, 'minPowerKw', e.target.value)}
                           />
                         </td>
-                        <td>
-                          <input
-                            id={`tier-price-${i}`}
-                            aria-label={`Giá/kWh (đ), bậc ${i + 1}`}
-                            className="field__input ops-select-sm"
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={t.pricePerKwh}
-                            onChange={(e) => setTier(i, 'pricePerKwh', e.target.value)}
-                          />
-                        </td>
+                        {PRICE_BANDS.map((band) => (
+                          <td key={band}>
+                            <input
+                              id={`tier-${band}-${i}`}
+                              aria-label={`${BAND_LABEL[band]} (đ/kWh), bậc ${i + 1}`}
+                              className="field__input ops-select-sm"
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={t.prices[band]}
+                              onChange={(e) => setTier(i, 'prices', { ...t.prices, [band]: e.target.value })}
+                            />
+                          </td>
+                        ))}
                         <td className="num">
                           <Button variant="secondary" className="btn--sm" onClick={() => setTiers((l) => l.filter((_, j) => j !== i))}>
                             Xoá bậc
@@ -325,6 +339,7 @@ export default function AdminStationsPage() {
               </div>
             )}
             {tiers.length === 0 && <p className="form-note">Phải có bậc bắt đầu từ 0 kW</p>}
+            <p className="form-note">{bandHours && `${bandHours}. `}Giá không đủ trả tiền điện sau khi chia đối tác thì không lưu được.</p>
             {tierError && (
               <p className="ops-banner ops-banner--err" role="alert">
                 {tierError}
@@ -339,7 +354,7 @@ export default function AdminStationsPage() {
               <Button
                 variant="secondary"
                 className="btn--sm"
-                onClick={() => setTiers((l) => [...l, { minPowerKw: '', pricePerKwh: '' }])}
+                onClick={() => setTiers((l) => [...l, { minPowerKw: '', prices: mapPrices({}, () => '') }])}
               >
                 Thêm bậc
               </Button>
@@ -400,12 +415,12 @@ export default function AdminStationsPage() {
           </div>
           <Input
             id="station-share"
-            label="Chia cho đối tác (đ/kWh)"
+            label="Chia cho đối tác (% tiền điện)"
             type="number"
             inputMode="numeric"
             step="1"
             min="0"
-            max="3900"
+            max="50"
             required
             value={form.partnerShare}
             onChange={(e) => setForm({ ...form, partnerShare: e.target.value })}
@@ -500,7 +515,7 @@ export default function AdminStationsPage() {
                         <p className="form-note">
                           {st.ownerId == null
                             ? 'Công ty tự vận hành, không chia'
-                            : `Chia đối tác ${formatVnd(st.partnerSharePerKwh)}/kWh`}
+                            : `Chia đối tác ${st.partnerSharePercent}% tiền điện`}
                         </p>
                       </td>
                       <td>
@@ -509,8 +524,7 @@ export default function AdminStationsPage() {
                           return (
                             <div key={port.id}>
                               <p className="form-note">
-                                <strong>{port.code ?? '—'}</strong> · {port.maxPowerKw ?? '—'} kW ·{' '}
-                                {port.pricePerKwh == null ? '—' : `${formatVnd(port.pricePerKwh)}/kWh`}
+                                <strong>{port.code ?? '—'}</strong> · {port.maxPowerKw ?? '—'} kW · {pricesText(port.prices)}
                               </p>
                               {editing ? (
                                 <div className="ops-actions ops-actions--start">

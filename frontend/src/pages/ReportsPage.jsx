@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client';
 import { getRevenueReport, getUsageReport } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import PageErrorBoundary from '../components/PageErrorBoundary';
@@ -31,20 +30,14 @@ function ReportsPageContent() {
   const [applied, setApplied] = useState(range);
   const [revenue, setRevenue] = useState(null);
   const [usage, setUsage] = useState(null);
-  const [stationNames, setStationNames] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async ({ from, to }) => {
     const qs = `from=${from}&to=${to}`;
-    const [r, u, stations] = await Promise.all([
-      getRevenueReport(qs),
-      getUsageReport(qs),
-      api.get('/stations/managed'),
-    ]);
+    const [r, u] = await Promise.all([getRevenueReport(qs), getUsageReport(qs)]);
     setRevenue(r);
     setUsage(u);
-    setStationNames(Object.fromEntries(stations.map((s) => [s.id, s.name])));
   }, []);
 
   useEffect(() => {
@@ -64,7 +57,6 @@ function ReportsPageContent() {
     setApplied(range);
   }
 
-  const nameOf = (id) => stationNames[id] ?? `Trạm #${id}`;
   const stationRevenue = [...(revenue?.byStation ?? [])].sort((a, b) => b.revenue - a.revenue);
   const stationUsage = [...(usage?.byStation ?? [])].sort((a, b) => b.count - a.count);
   const totalUsage = stationUsage.reduce((sum, s) => sum + s.count, 0);
@@ -231,7 +223,7 @@ function ReportsPageContent() {
                   <tbody>
                     {stationRevenue.map((s) => (
                       <tr key={s.stationId}>
-                        <td>{nameOf(s.stationId)}</td>
+                        <td>{s.stationName}</td>
                         <td className="bar-td">
                           <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
                         </td>
@@ -266,7 +258,7 @@ function ReportsPageContent() {
                   <tbody>
                     {stationUsage.map((s) => (
                       <tr key={s.stationId}>
-                        <td>{nameOf(s.stationId)}</td>
+                        <td>{s.stationName}</td>
                         <td className="bar-td">
                           <BarCell
                             value={s.count}

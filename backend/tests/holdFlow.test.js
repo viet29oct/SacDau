@@ -5,7 +5,7 @@ const { withTransaction } = require('../src/db/transaction');
 const engine = require('../src/services/sessionEngine');
 const publisher = require('../src/services/mqttPublisher');
 const { applyTransaction } = require('../src/services/wallet');
-const { createStationWithPort, registerUser, resetDb } = require('./helpers');
+const { createStationWithPort, registerUser, resetDb, useFlatPrices } = require('./helpers');
 
 // Đi hết luồng qua API và bản tin mạch: giữ trụ → sạc → rút súng → chia tiền.
 // Từng luật riêng nằm ở bookings.test.js, holds.test.js, reports.test.js.
@@ -13,6 +13,7 @@ const { createStationWithPort, registerUser, resetDb } = require('./helpers');
 let publishSpy;
 beforeEach(async () => {
   await resetDb();
+  await useFlatPrices();
   publishSpy = jest.spyOn(publisher, 'publish').mockReturnValue(true);
 });
 afterEach(() => jest.restoreAllMocks());
@@ -34,7 +35,7 @@ const hold = (user, portId) => request(app).post('/bookings').set(auth(user)).se
 const start = (user, amountLimit) =>
   request(app).post('/sessions').set(auth(user)).send({ portCode: 'ST01-1', amountLimit });
 
-it('A giữ trụ -> B bị chặn -> A sạc 10 kWh, rút súng -> đối tác được chia 7.500đ -> A giữ lại được', async () => {
+it('A giữ trụ -> B bị chặn -> A sạc 10 kWh, rút súng -> đối tác được chia 18% -> A giữ lại được', async () => {
   const { portId, stationId, owner } = await createStationWithPort();
   const a = await driverWith('a@example.com', 100000);
   const b = await driverWith('b@example.com', 100000);
@@ -59,6 +60,7 @@ it('A giữ trụ -> B bị chặn -> A sạc 10 kWh, rút súng -> đối tác 
   expect(publishSpy.mock.calls.map(([, payload]) => payload.action)).toEqual(['reserve', 'start']);
 
   await device(1, { status: 'charging', sessionId, powerKw: 22, energyKwh: 0 });
+  expect((await request(app).get('/bookings/me').set(auth(a))).body.data[0].status).toBe('completed');
   await device(31, { status: 'finished', sessionId, stopReason: 'energy_limit', energyKwh: 10 });
   await device(32, { status: 'idle', sessionId, energyKwh: 10 });
 
@@ -69,9 +71,9 @@ it('A giữ trụ -> B bị chặn -> A sạc 10 kWh, rút súng -> đối tác 
   expect(mine.map((x) => [x.id, x.status])).toEqual([[held.body.data.id, 'completed']]);
 
   const report = (await request(app).get('/reports/revenue').set(auth(owner))).body.data;
-  expect(report).toMatchObject({ totalRevenue: 42000, partnerShare: 7500, companyShare: 34500 });
+  expect(report).toMatchObject({ totalRevenue: 42000, partnerShare: 7560, companyShare: 34440 });
   expect(report.byStation).toEqual([
-    { stationId, revenue: 42000, energyKwh: 10, partnerShare: 7500, companyShare: 34500 },
+    { stationId, stationName: 'Trạm test', revenue: 42000, energyKwh: 10, partnerShare: 7560, companyShare: 34440 },
   ]);
 
   expect((await hold(a, portId)).status).toBe(201);

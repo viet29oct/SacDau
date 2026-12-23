@@ -5,7 +5,9 @@ const rules = require('../config/rules');
 const { toChargingSession } = require('./chargingSessions');
 const notify = require('./notify');
 const deviceCommands = require('./deviceCommands');
-const { cancelSession, closeAfterUnplug, finishSession } = require('./sessionClose');
+const { announceHoldClosed, cancelHoldById, closeHold } = require('./bookings');
+const { addEnergy, isLimitReached, offlineCutoff, saveEnergy } = require('./sessionBilling');
+const { closeAfterUnplug, finishSession } = require('./sessionClose');
 
 // Engine xử lý bản tin status của mạch 2 chiều — đặc tả: docs/LUONG_NGHIEP_VU.md, docs/contracts.md mục 1.
 // Tách khỏi kết nối MQTT để test gọi thẳng, không cần broker.
@@ -85,17 +87,20 @@ const track = (events, row) => {
 const applyClose = (events, session, outcome) => {
   track(events, outcome.session);
   if (outcome.wallet) events.wallets.push({ userId: session.user_id, ...outcome.wallet });
+  if (outcome.command) events.commands.push(outcome.command);
   return outcome.session;
 };
 
-// Cập nhật điện năng của phiên starting/charging (mục 5.3). Vượt max_energy_kwh thì chỉ tính tới
-// giới hạn, phần dư ghi hao hụt. Trả dòng phiên mới nhất.
+// Cập nhật điện năng của phiên starting/charging (mục 5.3). Vượt số kWh hoặc số tiền của phiên thì chỉ
+// tính tới giới hạn, phần dư ghi hao hụt. Trả dòng phiên mới nhất.
 const updateEnergy = async (client, port, session, payload, prevSeenAt, now, events) => {
   const reported = payload.energyKwh;
-  const stored = Number(session.energy_kwh);
+  // Phần đã ghi hao hụt cũng là điện mạch đã báo ở bản tin trước
+  const stored = round3(Number(session.energy_kwh) + Number(session.unbilled_energy_kwh));
   if (!has(reported) || reported <= stored) return session;
 
-  if (!isPlausibleIncrease(reported - stored, prevSeenAt ?? session.started_at, now, Number(port.max_power_kw))) {
+  const from = new Date(prevSeenAt ?? session.started_at);
+  if (!isPlausibleIncrease(reported - stored, from, now, Number(port.max_power_kw))) {
     logger.warn({ sessionId: session.id, stored, reported }, 'MQTT: điện năng tăng vô lý');
     const { rows } = await client.query('UPDATE charging_sessions SET needs_review = true WHERE id = $1 RETURNING *', [
       session.id,
@@ -103,15 +108,31 @@ const updateEnergy = async (client, port, session, payload, prevSeenAt, now, eve
     return track(events, rows[0]);
   }
 
-  const max = has(session.max_energy_kwh) ? Number(session.max_energy_kwh) : Infinity;
-  const energy = Math.min(reported, max);
-  const over = reported > max ? round3(reported - max) : 0;
+  const to = payload.stopReason === 'offline_timeout' ? offlineCutoff(from, now) : now;
+  const energy = addEnergy(session, { deltaKwh: reported - stored, from, to });
+  return track(events, await saveEnergy(client, session.id, energy));
+};
+
+// Có điện vào xe thì lượt giữ mới xong. Lượt ở cổng khác phải khoá cổng đó nên để sau khi commit.
+const completeHold = async (client, port, session, now, events) => {
   const { rows } = await client.query(
-    `UPDATE charging_sessions SET energy_kwh = $2, unbilled_energy_kwh = GREATEST(unbilled_energy_kwh, $3)
-     WHERE id = $1 RETURNING *`,
-    [session.id, energy, over],
+    "SELECT * FROM bookings WHERE user_id = $1 AND status = 'confirmed' AND end_time > $2",
+    [session.user_id, session.started_at],
   );
-  return track(events, rows[0]);
+  for (const hold of rows) {
+    if (hold.port_id !== port.id) events.otherHoldIds.push(hold.id);
+    else events.closedHolds.push(await closeHold(client, { hold, port, status: 'completed' }, now));
+  }
+};
+
+const releaseOtherHold = async (id) => {
+  try {
+    const closed = await cancelHoldById(id, { reason: 'Đã sạc ở cổng khác', allowOverdue: true });
+    if (closed) announceHoldClosed(closed);
+  } catch (err) {
+    // Phiên đã chạy nên không được làm hỏng bản tin; lượt còn sót thì job hết hạn dọn
+    logger.error({ err, bookingId: id }, 'không huỷ được lượt giữ ở cổng khác');
+  }
 };
 
 const createStop = async (client, port, session, stopCause, now, events) => {
@@ -141,8 +162,7 @@ const checkWhileCharging = async (client, port, session, payload, now, events) =
   }
   if (
     payload.status === 'charging' &&
-    has(session.max_energy_kwh) &&
-    Number(session.energy_kwh) >= Number(session.max_energy_kwh) &&
+    isLimitReached(session, now) &&
     !stopRequestedAt
   ) {
     stopRequestedAt = now;
@@ -237,18 +257,19 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
   const { status } = payload;
   const stopReason = payload.stopReason ?? null;
   const reportedId = payload.sessionId ?? null;
-  const finish = async (target, { finalEnergy, endReason, needsReview = false, nextState }) =>
+  const finish = async (target, { endReason, needsReview = false, nextState }) =>
     applyClose(
       events,
       target,
       await finishSession(client, target, {
         now,
-        finalEnergy,
         endReason,
         needsReview,
         nextState: nextState ?? (status === 'idle' ? 'closed' : 'finished'),
       }),
     );
+  const cancel = async (endReason) =>
+    applyClose(events, session, await deviceCommands.cancelStarting(client, { port, session, endReason }, now));
   const updated = (target) => updateEnergy(client, port, target, payload, prevSeenAt, now, events);
 
   if (reportedId === null) {
@@ -256,7 +277,7 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
       if (status === 'charging') logger.warn({ portId: port.id }, 'MQTT: charging thiếu sessionId (firmware cũ)');
     } else if (session.state === 'charging') {
       // Mạch khởi động lại giữa phiên: mất bộ đếm, chỉ tính phần đã ghi nhận
-      await finish(session, { finalEnergy: Number(session.energy_kwh), endReason: 'device_restart' });
+      await finish(session, { endReason: 'device_restart' });
     } else if (session.state === 'finished' && status === 'idle') {
       applyClose(events, session, await closeAfterUnplug(client, session, { until: unplugUntil(prevSeenAt, now) }));
     }
@@ -284,13 +305,14 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
   switch (session.state) {
     case 'starting': {
       if (stopReason === 'plug_timeout') {
-        applyClose(events, session, await cancelSession(client, session, { now, endReason: 'plug_timeout' }));
+        await cancel('plug_timeout');
       } else if (status === 'charging') {
         const { rows } = await client.query(
           "UPDATE charging_sessions SET state = 'charging' WHERE id = $1 AND state = 'starting' RETURNING *",
           [session.id],
         );
         track(events, rows[0]);
+        await completeHold(client, port, session, now, events);
         const row = await updated(rows[0]);
         if (row.stop_requested_at) await resendStopIfMissing(client, port, row, now, events);
       } else if ((status === 'idle' || status === 'plugged') && stopReason === null) {
@@ -300,21 +322,21 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
         // Số kWh mạch báo cũng phải qua updateEnergy: cắt theo max_energy_kwh, chặn mức tăng vô lý
         const row = await updated(session);
         if (Number(row.energy_kwh) > 0) {
+          await completeHold(client, port, row, now, events);
           await finish(row, {
-            finalEnergy: Number(row.energy_kwh),
             ...mapped,
             needsReview: mapped.needsReview || row.needs_review,
           });
         } else {
           // Dừng trước khi cắm súng: chưa có điện nào, coi như phiên không bắt đầu được
-          applyClose(events, session, await cancelSession(client, session, { now, endReason: mapped.endReason }));
+          await cancel(mapped.endReason);
         }
       } else if (status === 'fault') {
-        applyClose(events, session, await cancelSession(client, session, { now, endReason: 'start_rejected' }));
+        await cancel('start_rejected');
       } else if (status === 'finished') {
         const row = await updated(session);
-        const mapped = await mapStopReason(client, row, stopReason, status);
-        await finish(row, { finalEnergy: Number(row.energy_kwh), ...mapped });
+        if (Number(row.energy_kwh) > 0) await completeHold(client, port, row, now, events);
+        await finish(row, await mapStopReason(client, row, stopReason, status));
       } else {
         ignoreUnlisted(session, payload);
       }
@@ -327,12 +349,12 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
       } else if (status === 'finished' || status === 'fault') {
         const row = await updated(session);
         const mapped = await mapStopReason(client, row, stopReason, status);
-        await finish(row, { finalEnergy: Number(row.energy_kwh), ...mapped, nextState: 'finished' });
+        await finish(row, { ...mapped, nextState: 'finished' });
       } else if (status === 'idle') {
         const row = await updated(session);
-        await finish(row, { finalEnergy: Number(row.energy_kwh), endReason: 'unplugged', nextState: 'closed' });
+        await finish(row, { endReason: 'unplugged', nextState: 'closed' });
       } else if (status === 'plugged') {
-        await finish(session, { finalEnergy: Number(session.energy_kwh), endReason: 'device_restart', nextState: 'finished' });
+        await finish(session, { endReason: 'device_restart', nextState: 'finished' });
       }
       return;
     }
@@ -492,7 +514,15 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
     return { ignored: 'topic_mismatch' };
   }
 
-  const events = { sessions: new Map(), wallets: [], alerts: [], commands: [], portOnlineAgain: false };
+  const events = {
+    sessions: new Map(),
+    wallets: [],
+    alerts: [],
+    commands: [],
+    closedHolds: [],
+    otherHoldIds: [],
+    portOnlineAgain: false,
+  };
   const result = await withTransaction(async (client) => {
     const { rows: portRows } = await client.query(
       `SELECT p.*, s.code AS station_code, s.owner_id FROM ports p JOIN stations s ON s.id = p.station_id
@@ -578,6 +608,8 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
   for (const session of sessions) notify.sessionUpdated(toChargingSession(session));
   for (const wallet of events.wallets) notify.walletUpdated(wallet);
   for (const alert of events.alerts) notify.alert({ ...alert, stationCode: result.station_code });
+  for (const closed of events.closedHolds) announceHoldClosed(closed);
+  for (const id of events.otherHoldIds) await releaseOtherHold(id);
 
   return { portId: result.id, sessionIds: sessions.map((s) => s.id), commands: events.commands };
 };

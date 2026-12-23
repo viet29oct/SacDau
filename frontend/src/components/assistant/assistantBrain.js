@@ -1,3 +1,5 @@
+import { PRICE_BANDS, bandHoursText } from '../../api/charging';
+
 // Trợ lý SacDau: chỉ trả lời trong phạm vi trạm sạc của web, không gọi AI bên ngoài.
 //
 // classify() trả về 1 trong 3 kết quả:
@@ -18,10 +20,14 @@
 // trước khi trả lời; giá trị dưới đây chỉ là mặc định của backend.
 export const RULES = {
   priceTiers: [
-    { minPowerKw: 0, pricePerKwh: 3900 },
-    { minPowerKw: 22, pricePerKwh: 4200 },
-    { minPowerKw: 60, pricePerKwh: 4800 },
-    { minPowerKw: 120, pricePerKwh: 5400 },
+    { minPowerKw: 0, prices: { offPeak: 2900, normal: 3900, peak: 5900 } },
+    { minPowerKw: 22, prices: { offPeak: 3200, normal: 4200, peak: 6200 } },
+    { minPowerKw: 60, prices: { offPeak: 3800, normal: 4800, peak: 6800 } },
+    { minPowerKw: 120, prices: { offPeak: 4400, normal: 5400, peak: 7400 } },
+  ],
+  priceBands: [
+    { band: 'offPeak', from: '00:00', to: '06:00', days: [0, 1, 2, 3, 4, 5, 6] },
+    { band: 'peak', from: '17:30', to: '22:30', days: [1, 2, 3, 4, 5, 6] },
   ],
   minBalance: 20000,
   defaultAmountLimit: 100000,
@@ -33,6 +39,7 @@ export const RULES = {
 
 export function applyConfig(cfg) {
   if (cfg.priceTiers?.length) RULES.priceTiers = cfg.priceTiers;
+  if (cfg.priceBands?.length) RULES.priceBands = cfg.priceBands;
   RULES.minBalance = cfg.minBalance ?? RULES.minBalance;
   RULES.defaultAmountLimit = cfg.defaultAmountLimit ?? RULES.defaultAmountLimit;
   RULES.idleGraceMinutes = cfg.idleGraceMinutes ?? RULES.idleGraceMinutes;
@@ -46,7 +53,7 @@ export const STORAGE_KEY = 'sacdau.assistant';
 
 const vnd = (n) => `${n.toLocaleString('vi-VN')}đ`;
 
-// "Dưới 22 kW: 3.900đ/kWh" cho từng bậc, theo cách ghi bảng giá ở docs/LUONG_NGHIEP_VU.md mục 3
+// "Dưới 22 kW: 2.900 / 3.900 / 5.900đ" cho từng bậc, theo cách ghi bảng giá ở docs/LUONG_NGHIEP_VU.md mục 3
 function priceLines() {
   const tiers = [...RULES.priceTiers].sort((a, b) => a.minPowerKw - b.minPowerKw);
   return tiers
@@ -55,7 +62,7 @@ function priceLines() {
       let range;
       if (next == null) range = t.minPowerKw === 0 ? 'Mọi trụ' : `Từ ${t.minPowerKw} kW`;
       else range = t.minPowerKw === 0 ? `Dưới ${next} kW` : `${t.minPowerKw} đến dưới ${next} kW`;
-      return `• ${range}: ${vnd(t.pricePerKwh)}/kWh`;
+      return `• ${range}: ${PRICE_BANDS.map((b) => t.prices[b].toLocaleString('vi-VN')).join(' / ')}đ`;
     })
     .join('\n');
 }
@@ -124,7 +131,7 @@ const INTENTS = [
     strong: ['dat cho', 'dat lich sac', 'cach dat', 'giu cho', 'giu tru', 'dat truoc', 'dat tram', 'dat cong', 'huy dat', 'huy dat cho', 'huy booking', 'booking', 'check in', 'checkin', 'ma check in', 'ma checkin', 'tra coc', 'dat coc', 'tien coc', 'hoan coc', 'mat coc', 'giu tru truoc', 'giu cong', 'giu 30 phut', 'huy giu', 'het gio giu', 'qua gio giu'],
     weak: ['dat lich', 'coc', 'den tram', 'toi tram', 'giu'],
     answer: () =>
-      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Đổi ý thì bấm "Huỷ giữ" ở trang chủ hoặc trang sạc\n• Để hết giờ 3 lần trong 24 giờ thì tạm không giữ được`,
+      `Bạn không bắt buộc phải đặt trước, tới trạm quét QR là sạc được. Muốn chắc chỗ thì mở "Tìm trạm", chọn trạm và bấm "Giữ ${RULES.holdMinutes} phút" ở cổng đang trống.\n• Miễn phí, không cọc, không cần mã check-in\n• Mỗi người giữ 1 trụ, ví cần tối thiểu ${vnd(RULES.minBalance)}\n• Tới nơi, cắm súng và bấm Bắt đầu sạc trước khi hết giờ\n• Đổi ý thì bấm "Huỷ giữ" ở trang chủ hoặc trang sạc\n• Giữ mà không sạc đủ 90 phút trong 24 giờ thì tạm không giữ được, nhưng tới trạm quét QR vẫn sạc bình thường`,
   },
   {
     id: 'howToCharge',
@@ -160,7 +167,7 @@ const INTENTS = [
     strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu'],
     weak: ['gia', 'phi', 'bao nhieu tien', 'chi phi', 'het bao nhieu', 'tinh tien'],
     answer: () =>
-      `Giá theo công suất trụ, đã gồm VAT:\n${priceLines()}\nTiền một phiên = số kWh × đơn giá + phí chiếm chỗ (nếu có), trừ thẳng vào ví. Giá của từng trụ hiện ở trang sạc khi bạn quét QR.`,
+      `Giá mỗi kWh theo công suất trụ, đã gồm VAT (thấp điểm / bình thường / cao điểm):\n${priceLines()}\n${bandHoursText(RULES.priceBands)}.\nMỗi kWh tính theo giá của lúc điện vào xe. Tiền một phiên = tiền điện + phí chiếm chỗ (nếu có), trừ thẳng vào ví. Giá của từng trụ hiện ở trang sạc khi bạn quét QR.`,
   },
   {
     id: 'hours',

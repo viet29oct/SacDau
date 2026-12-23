@@ -5,7 +5,7 @@ const rules = require('../config/rules');
 const { toChargingSession } = require('./chargingSessions');
 const notify = require('./notify');
 const deviceCommands = require('./deviceCommands');
-const { cancelSession, closeAfterUnplug, closeAtLastReading } = require('./sessionClose');
+const { closeAfterUnplug, closeAtLastReading } = require('./sessionClose');
 
 // Job định kỳ cho phiên mà mạch không còn báo gì:
 // - mất tín hiệu quá 30 phút -> chốt theo số đo cuối (charging) hoặc tính phí tới bản tin cuối (finished);
@@ -19,12 +19,18 @@ const MINUTE_MS = rules.MINUTE_MS;
 const lockPortAndSession = async (client, sessionId) => {
   const { rows: ref } = await client.query('SELECT port_id FROM charging_sessions WHERE id = $1', [sessionId]);
   if (!ref[0]) return {};
-  const { rows: portRows } = await client.query('SELECT * FROM ports WHERE id = $1 FOR UPDATE', [ref[0].port_id]);
+  const { rows: portRows } = await client.query(
+    `SELECT p.*, s.code AS station_code FROM ports p JOIN stations s ON s.id = p.station_id
+     WHERE p.id = $1
+     FOR UPDATE OF p`,
+    [ref[0].port_id],
+  );
   const { rows } = await client.query('SELECT * FROM charging_sessions WHERE id = $1 FOR UPDATE', [sessionId]);
   return { port: portRows[0], session: rows[0] };
 };
 
-const emit = (session, { session: changed, wallet }) => {
+const emit = (session, { session: changed, wallet, command }) => {
+  if (command) deviceCommands.dispatch([command]);
   if (changed) notify.sessionUpdated(toChargingSession(changed));
   if (wallet) notify.walletUpdated({ userId: session.user_id, ...wallet });
 };
@@ -74,7 +80,7 @@ const cancelStaleStarting = async (now) => {
   const cancelled = [];
   for (const { id } of rows) {
     const out = await withTransaction(async (client) => {
-      const { session } = await lockPortAndSession(client, id);
+      const { port, session } = await lockPortAndSession(client, id);
       if (!session) return null;
       // Kiểm lại sau khi khoá: engine có thể vừa chuyển phiên sang charging
       const { rows: still } = await client.query(
@@ -85,7 +91,7 @@ const cancelStaleStarting = async (now) => {
       // Người dùng đã bấm Dừng trước khi cắm súng -> lý do theo lệnh stop, không đổ cho trụ im
       const cause = session.stop_requested_at ? await deviceCommands.latestStopCause(client, session.id) : null;
       const endReason = cause ? deviceCommands.endReasonForStopCause(cause) : 'no_response';
-      return { session, result: await cancelSession(client, session, { now, endReason }) };
+      return { session, result: await deviceCommands.cancelStarting(client, { port, session, endReason }, now) };
     });
     if (out?.result.session) {
       cancelled.push(id);

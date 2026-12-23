@@ -6,13 +6,12 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseBody } = require('../validation/validate');
 const { forceCloseSchema, startSessionSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
-const { logger } = require('../logger');
 const rules = require('../config/rules');
 const { SESSION_SELECT, toChargingSession } = require('../services/chargingSessions');
 const { findStationRowById, isPortOnline, stationNotFoundError } = require('../services/stations');
+const { addEnergy, maxBillableKwh, offlineCutoff, saveEnergy } = require('../services/sessionBilling');
 const { closeAtLastReading } = require('../services/sessionClose');
 const { startSession, stopSession } = require('../services/sessionActions');
-const { announceHoldClosed, cancelHoldById } = require('../services/bookings');
 const deviceCommands = require('../services/deviceCommands');
 const notify = require('../services/notify');
 
@@ -29,16 +28,6 @@ const notAllowed = (message, details) => new AppError(409, 'SESSION_ACTION_NOT_A
 // Đọc lại phiên kèm tên trạm, mã cổng (dòng RETURNING của INSERT/UPDATE không có các cột này)
 const loadSession = async (id) => (await query(`${SESSION_SELECT} WHERE cs.id = $1`, [id])).rows[0];
 
-// Phiên đã tạo xong nên lỗi ở đây không được làm hỏng response; lượt giữ còn sót thì job hết hạn dọn
-const releaseOtherHold = async (id, userId) => {
-  try {
-    const closed = await cancelHoldById(id, { reason: 'Đã bắt đầu sạc ở cổng khác', closedBy: userId });
-    if (closed) announceHoldClosed(closed);
-  } catch (err) {
-    logger.error({ err, bookingId: id }, 'không huỷ được lượt giữ ở cổng khác');
-  }
-};
-
 // POST /sessions { portCode, amountLimit? } — tài xế quét QR ở cổng rồi bấm Bắt đầu.
 // Tạo phiên starting và gửi lệnh start xuống mạch; điện chỉ có khi mạch nhận lệnh.
 router.post(
@@ -47,10 +36,8 @@ router.post(
   rbacMiddleware('driver'),
   asyncHandler(async (req, res) => {
     const body = parseBody(startSessionSchema, req.body);
-    const { session, command, usedHold, otherHoldId } = await startSession(req.user, body);
+    const { session, command } = await startSession(req.user, body);
     deviceCommands.dispatch([command]);
-    if (usedHold) announceHoldClosed(usedHold);
-    if (otherHoldId) await releaseOtherHold(otherHoldId, req.user.id);
     const result = toChargingSession(await loadSession(session.id));
     notify.sessionUpdated(result);
     ok(res, result, 201);
@@ -131,7 +118,7 @@ router.get(
 
 // POST /sessions/:id/force-close { energyKwh, note } — admin đóng phiên đang sạc khi mạch mất kết nối
 // hoặc phiên đang chờ kiểm tra. Chặn dưới: không nhỏ hơn số đo cuối (không xoá tiền điện đã sạc).
-// Chặn trên: số đo cuối + công suất cổng × thời gian mất tín hiệu, không vượt giới hạn tiền của phiên.
+// Chặn trên: số đo cuối + công suất cổng × thời gian mất tín hiệu, không vượt giới hạn kWh và tiền của phiên.
 router.post(
   '/sessions/:id/force-close',
   authMiddleware,
@@ -158,13 +145,11 @@ router.post(
       }
 
       const minEnergy = Number(session.energy_kwh);
-      const lostSince = new Date(port.last_seen_at ?? session.started_at).getTime();
-      const lostHours = Math.max(now.getTime() - lostSince, 0) / (60 * 60 * 1000);
-      const limit = session.max_energy_kwh === null ? Infinity : Number(session.max_energy_kwh);
-      const maxEnergy =
-        Math.round(
-          Math.min(minEnergy + Number(port.max_power_kw) * lostHours + rules.ENERGY_TOLERANCE_KWH, limit) * 1000,
-        ) / 1000;
+      const lostSince = new Date(port.last_seen_at ?? session.started_at);
+      const lostHours = Math.max(now.getTime() - lostSince.getTime(), 0) / (60 * 60 * 1000);
+      const poweredUntil = offlineCutoff(lostSince, now);
+      const possible = minEnergy + Number(port.max_power_kw) * lostHours + rules.ENERGY_TOLERANCE_KWH;
+      const maxEnergy = Math.round(Math.min(possible, maxBillableKwh(session, lostSince, poweredUntil)) * 1000) / 1000;
       if (energyKwh < minEnergy || energyKwh > maxEnergy) {
         throw notAllowed(`Số kWh phải nằm trong khoảng ${minEnergy} - ${maxEnergy}`, {
           minEnergyKwh: minEnergy,
@@ -172,7 +157,9 @@ router.post(
         });
       }
 
-      const result = await closeAtLastReading(client, session, { now, endReason: 'manual_close', finalEnergy: energyKwh });
+      const energy = addEnergy(session, { deltaKwh: energyKwh - minEnergy, from: lostSince, to: poweredUntil });
+      const billed = await saveEnergy(client, session.id, energy);
+      const result = await closeAtLastReading(client, billed, { now, endReason: 'manual_close' });
       if (!result.session) throw notAllowed('Phiên vừa được thiết bị đóng');
       return { closed: result.session, wallet: result.wallet, before: minEnergy };
     });

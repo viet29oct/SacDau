@@ -14,10 +14,14 @@ describe('GET /config', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
       priceTiers: [
-        { minPowerKw: 0, pricePerKwh: 3900 },
-        { minPowerKw: 22, pricePerKwh: 4200 },
-        { minPowerKw: 60, pricePerKwh: 4800 },
-        { minPowerKw: 120, pricePerKwh: 5400 },
+        { minPowerKw: 0, prices: { offPeak: 2900, normal: 3900, peak: 5900 } },
+        { minPowerKw: 22, prices: { offPeak: 3200, normal: 4200, peak: 6200 } },
+        { minPowerKw: 60, prices: { offPeak: 3800, normal: 4800, peak: 6800 } },
+        { minPowerKw: 120, prices: { offPeak: 4400, normal: 5400, peak: 7400 } },
+      ],
+      priceBands: [
+        { band: 'offPeak', from: '00:00', to: '06:00', days: [0, 1, 2, 3, 4, 5, 6] },
+        { band: 'peak', from: '17:30', to: '22:30', days: [1, 2, 3, 4, 5, 6] },
       ],
       minBalance: 20000,
       defaultAmountLimit: 100000,

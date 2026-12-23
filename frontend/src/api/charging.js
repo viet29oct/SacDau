@@ -27,7 +27,7 @@ export const END_REASON_TEXT = {
   no_response: 'Trụ không phản hồi, hãy thử lại hoặc đổi trụ khác',
   start_rejected: 'Trụ đang gặp sự cố, hãy đổi trụ khác',
   plug_timeout: 'Bạn chưa cắm súng trong 2 phút nên phiên đã huỷ',
-  energy_limit: 'Đã sạc đủ số tiền bạn chọn',
+  energy_limit: 'Đã sạc đủ mức bạn chọn',
   user_stop: 'Bạn đã dừng sạc',
   staff_stop: 'Trạm đã dừng phiên sạc',
   vehicle_full: 'Xe đã đầy pin',
@@ -41,13 +41,22 @@ export const END_REASON_TEXT = {
   device_idle: 'Phiên theo luồng cũ',
 };
 export const END_REASON_LABEL = {
-  energy_limit: 'Đủ số tiền', user_stop: 'Bạn dừng', staff_stop: 'Trạm dừng', vehicle_full: 'Đầy pin',
+  energy_limit: 'Đủ mức chọn', user_stop: 'Bạn dừng', staff_stop: 'Trạm dừng', vehicle_full: 'Đầy pin',
   unplugged: 'Rút súng', offline_timeout: 'Mất kết nối', over_temp: 'Quá nhiệt', device_fault: 'Lỗi trụ',
   device_restart: 'Trụ khởi động lại', lost_signal: 'Mất tín hiệu', manual_close: 'Nhân viên đóng',
   no_response: 'Trụ không phản hồi', start_rejected: 'Trụ từ chối', plug_timeout: 'Chưa cắm súng', device_idle: 'Phiên cũ',
 };
 export const TX_TYPE_LABEL = { topup: 'Nạp ví', charge: 'Tiền điện', idle_fee: 'Phí chiếm chỗ', adjustment: 'Điều chỉnh' };
-export const FALLBACK_CONFIG = { priceTiers: [], minBalance: 20000, defaultAmountLimit: 100000, idleGraceMinutes: 15, idleFeePerMin: 1000, idleFeeCap: 100000, holdMinutes: 30 };
+// Khung giá theo giờ (contracts.md: Port.prices, PriceBand)
+export const PRICE_BANDS = ['offPeak', 'normal', 'peak'];
+export const BAND_LABEL = { offPeak: 'Thấp điểm', normal: 'Bình thường', peak: 'Cao điểm' };
+const daysText = (days) => (days.length === 7 ? 'hằng ngày' : days.join() === '1,2,3,4,5,6' ? 'thứ 2–7' : `thứ ${days.map((d) => (d === 0 ? 'CN' : d + 1)).join(', ')}`);
+export const bandHoursText = (bands) =>
+  bands.map((b) => `${BAND_LABEL[b.band]} ${b.from}–${b.to} ${daysText(b.days)}`).join(' · ');
+// Tiền điện tới lúc này, do server tính theo giá từng khung
+export const runningCost = (session) => (session.energyBands ?? []).reduce((sum, b) => sum + b.cost, 0);
+
+export const FALLBACK_CONFIG = { priceTiers: [], priceBands: [], minBalance: 20000, defaultAmountLimit: 100000, idleGraceMinutes: 15, idleFeePerMin: 1000, idleFeeCap: 100000, holdMinutes: 30 };
 
 export const createBooking = (portId) => api.post('/bookings', { portId });
 export const getMyBookings = () => api.get('/bookings/me');
@@ -67,8 +76,8 @@ export const estimateCharge = (amount, pricePerKwh, maxPowerKw) => {
   const kwh = Math.floor((amount / pricePerKwh) * 1000) / 1000;
   return { kwh, minutes: Math.ceil((kwh / maxPowerKw) * 60) };
 };
-export const priceForPower = (tiers, maxPowerKw) =>
-  [...tiers].sort((a, b) => b.minPowerKw - a.minPowerKw).find((t) => t.minPowerKw <= maxPowerKw)?.pricePerKwh ?? null;
+export const pricesForPower = (tiers, maxPowerKw) =>
+  [...tiers].sort((a, b) => b.minPowerKw - a.minPowerKw).find((t) => t.minPowerKw <= maxPowerKw)?.prices ?? null;
 // Phút còn lại trước khi tính phí chiếm chỗ; âm là đã bắt đầu tính
 export const idleGraceLeftMs = (session, now, graceMinutes = 15) =>
   new Date(session.finishedAt).getTime() + graceMinutes * 60000 - now;

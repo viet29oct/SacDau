@@ -18,15 +18,25 @@ module.exports = {
   IDLE_FEE_PER_MIN: fromEnv('IDLE_FEE_PER_MIN', 1000),
   IDLE_FEE_CAP: fromEnv('IDLE_FEE_CAP', 100000),
 
-  SERVICE_TZ_OFFSET_MINUTES: 7 * 60, // giờ Việt Nam, để lọc báo cáo theo ngày
+  SERVICE_TZ_OFFSET_MINUTES: 7 * 60, // giờ Việt Nam, để lọc báo cáo theo ngày và tính khung giá
+
+  // Khung giá theo giờ Việt Nam (phút trong ngày, days: 0 = Chủ nhật). Giờ còn lại là khung bình thường.
+  // Bám khung giờ cao/thấp điểm của giá điện để giá bán không thấp hơn giá mua.
+  PRICE_BANDS: [
+    { band: 'offPeak', from: 0, to: 6 * 60, days: [0, 1, 2, 3, 4, 5, 6] },
+    { band: 'peak', from: 17 * 60 + 30, to: 22 * 60 + 30, days: [1, 2, 3, 4, 5, 6] },
+  ],
+  // Giá điện hạ áp cho trạm sạc theo QĐ 2892/QĐ-BCT (đồng/kWh, chưa VAT), lấy từ báo chí
+  ELECTRICITY_COST: { offPeak: 1620, normal: 2700, peak: 4212 },
+  ELECTRICITY_VAT_PERCENT: 10, // đang giảm còn 8%, dự kiến về 10% từ 01/01/2027
 
   // Giữ trụ
   HOLD_MINUTES: 30,
-  MAX_EXPIRED_HOLDS_24H: 3,
+  MAX_UNUSED_HOLD_MINUTES_24H: 90, // tổng số phút giữ mà không sạc
 
-  // Chia cho đối tác mặt bằng (đồng/kWh). Trần bằng bậc giá thấp nhất để không chia quá tiền thu
-  DEFAULT_PARTNER_SHARE_PER_KWH: 750,
-  MAX_PARTNER_SHARE_PER_KWH: 3900,
+  // Chia cho đối tác mặt bằng (% tiền điện của phiên)
+  DEFAULT_PARTNER_SHARE_PERCENT: 18,
+  MAX_PARTNER_SHARE_PERCENT: 50,
 
   // Phiên sạc / thiết bị
   ENERGY_TOLERANCE_KWH: 0.05, // sai số làm tròn khi kiểm tra điện năng tăng vô lý
@@ -62,6 +72,7 @@ module.exports = {
   COMMAND_SCAN_SECONDS: 2,
   START_STALE_SECONDS: 150, // phiên starting quá 120s chờ cắm + 30s dư mà mạch im -> huỷ
   LOST_SIGNAL_CLOSE_MINUTES: 30,
+  DEVICE_OFFLINE_CUTOFF_MINUTES: 10, // mạch mất broker quá mức này thì tự ngắt điện (contracts.md mục 1)
 
   // Thanh toán
   PAYMENT_EXPIRE_MINUTES: 15,

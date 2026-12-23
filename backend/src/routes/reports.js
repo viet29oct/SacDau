@@ -6,9 +6,10 @@ const { vnDayRange } = require('../utils/vnTime');
 
 const router = Router();
 
-// Báo cáo: admin xem toàn hệ thống, owner chỉ xem các trạm được phân công (docs/contracts.md mục 4).
+// Báo cáo: admin xem toàn hệ thống, owner chỉ xem các phiên bắt đầu lúc mình là đối tác của trạm, nên
+// đổi đối tác không chuyển tiền cũ sang người mới (docs/contracts.md mục 4).
 // Mọi câu truy vấn dùng chung 3 tham số: $1 from, $2 to (lọc theo thời điểm bắt đầu phiên),
-// $3 ownerId (null = admin, không giới hạn trạm).
+// $3 ownerId (null = admin, không giới hạn).
 
 // YYYY-MM-DD là cả ngày theo giờ VN: from lấy đầu ngày, to lấy hết ngày.
 // Không xử lý riêng thì new Date('2026-11-30') là 00:00 UTC, lọc to=hôm nay ra gần như trống.
@@ -44,16 +45,15 @@ const scopeParams = (req) => {
   return [fromDate, toDate, req.user.role === 'admin' ? null : req.user.id];
 };
 
-const SCOPE = '($3::int IS NULL OR s.owner_id = $3)';
+const SCOPE = '($3::int IS NULL OR cs.partner_id = $3)';
 const inRange = (column) => `($1::timestamptz IS NULL OR ${column} >= $1) AND ($2::timestamptz IS NULL OR ${column} <= $2)`;
 const SESSIONS_FROM = `
   FROM charging_sessions cs
   JOIN ports p ON p.id = cs.port_id
   JOIN stations s ON s.id = p.station_id`;
-// Phần đối tác = kWh đã bán × mức chia chụp lúc bắt đầu phiên. Làm tròn từng phiên để cộng tay ra đúng số.
+// Phần đối tác = tiền điện × % chia chụp lúc bắt đầu phiên. Làm tròn từng phiên để cộng tay ra đúng số.
 // Phí chiếm chỗ không chia (docs/LUONG_NGHIEP_VU.md mục 3) nên nằm trọn ở phần công ty.
-const PARTNER_SHARE = `COALESCE(sum(ROUND(
-  GREATEST(cs.energy_kwh - cs.energy_start_kwh, 0) * cs.partner_share_per_kwh)), 0)`;
+const PARTNER_SHARE = 'COALESCE(sum(ROUND(cs.energy_cost * cs.partner_share_percent / 100)), 0)';
 
 const sumOf = async (sql, params) => Number((await query(sql, params)).rows[0].total ?? 0);
 const splitRevenue = (row) => {
@@ -79,12 +79,12 @@ router.get(
       params,
     );
     const { rows: byStation } = await query(
-      `SELECT p.station_id, COALESCE(sum(cs.cost), 0) AS revenue,
+      `SELECT p.station_id, s.name AS station_name, COALESCE(sum(cs.cost), 0) AS revenue,
               COALESCE(sum(GREATEST(cs.energy_kwh - cs.energy_start_kwh, 0)), 0) AS energy,
               ${PARTNER_SHARE} AS partner_share
        ${SESSIONS_FROM}
        WHERE ${closed}
-       GROUP BY p.station_id ORDER BY p.station_id`,
+       GROUP BY p.station_id, s.name ORDER BY p.station_id`,
       params,
     );
     // Điện mạch báo thêm sau khi phiên đã chốt (không thu được tiền) — mọi phiên, kể cả đã huỷ
@@ -112,6 +112,7 @@ router.get(
       ...splitRevenue(totals[0]),
       byStation: byStation.map((row) => ({
         stationId: row.station_id,
+        stationName: row.station_name,
         revenue: Number(row.revenue),
         energyKwh: round3(Number(row.energy)),
         ...splitRevenue(row),
@@ -137,13 +138,19 @@ router.get(
       params,
     );
     const { rows: byStationRows } = await query(
-      `SELECT p.station_id, count(*) AS count ${SESSIONS_FROM} WHERE ${where} GROUP BY p.station_id ORDER BY p.station_id`,
+      `SELECT p.station_id, s.name AS station_name, count(*) AS count ${SESSIONS_FROM}
+       WHERE ${where}
+       GROUP BY p.station_id, s.name ORDER BY p.station_id`,
       params,
     );
 
     ok(res, {
       byHour: byHourRows.map((row) => ({ hour: row.hour, count: Number(row.count) })),
-      byStation: byStationRows.map((row) => ({ stationId: row.station_id, count: Number(row.count) })),
+      byStation: byStationRows.map((row) => ({
+        stationId: row.station_id,
+        stationName: row.station_name,
+        count: Number(row.count),
+      })),
     });
   }),
 );

@@ -14,12 +14,17 @@ const resetDb = () =>
     DELETE FROM payments; DELETE FROM incidents; DELETE FROM telemetry; DELETE FROM charging_sessions;
     DELETE FROM bookings; DELETE FROM ports; DELETE FROM stations; DELETE FROM audit_logs; DELETE FROM users;
     DELETE FROM price_tiers;
-    INSERT INTO price_tiers (min_power_kw, price_per_kwh) VALUES (0, 3900), (22, 4200), (60, 4800), (120, 5400);
+    INSERT INTO price_tiers (min_power_kw, off_peak_price, price_per_kwh, peak_price)
+    VALUES (0, 2900, 3900, 5900), (22, 3200, 4200, 6200), (60, 3800, 4800, 6800), (120, 4400, 5400, 7400);
     ALTER SEQUENCE users_id_seq RESTART; ALTER SEQUENCE stations_id_seq RESTART; ALTER SEQUENCE ports_id_seq RESTART;
     ALTER SEQUENCE bookings_id_seq RESTART; ALTER SEQUENCE charging_sessions_id_seq RESTART;
     ALTER SEQUENCE payments_id_seq RESTART; ALTER SEQUENCE incidents_id_seq RESTART;
     ALTER SEQUENCE wallet_transactions_id_seq RESTART;
   `);
+
+// Một giá cả ngày: test đi qua API lấy giờ thật, không làm vậy thì số tiền đổi theo giờ CI chạy
+const useFlatPrices = () =>
+  pool.query('UPDATE price_tiers SET off_peak_price = price_per_kwh, peak_price = price_per_kwh');
 
 // Chèn user thẳng vào DB rồi ký token qua services/token.js — không gọi /auth/login
 // (rate limit 10 lần/15 phút/IP sẽ làm test chập chờn khi tạo nhiều user).
@@ -149,6 +154,7 @@ const insertSession = async ({
   startedAt = new Date(),
   energyKwh = 0,
   unitPrice = 4200,
+  prices = { offPeak: unitPrice, normal: unitPrice, peak: unitPrice },
   amountLimit = 100000,
   maxEnergyKwh = 23.809,
   finishedAt = null,
@@ -159,17 +165,20 @@ const insertSession = async ({
   const { rows } = await pool.query(
     `INSERT INTO charging_sessions
        (port_id, user_id, state, started_at, energy_kwh, energy_start_kwh, unit_price, amount_limit, max_energy_kwh,
-        finished_at, end_reason, energy_cost, stop_requested_at)
-     VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12)
+        finished_at, end_reason, energy_cost, stop_requested_at, normal_kwh, off_peak_price, normal_price, peak_price,
+        partner_id)
+     VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12, $5, $13, $14, $15,
+             (SELECT s.owner_id FROM ports p JOIN stations s ON s.id = p.station_id WHERE p.id = $1))
      RETURNING *`,
     [portId, userId, state, startedAt, energyKwh, unitPrice, amountLimit, maxEnergyKwh, finishedAt, endReason, energyCost,
-      stopRequestedAt],
+      stopRequestedAt, prices.offPeak, prices.normal, prices.peak],
   );
   return rows[0];
 };
 
 module.exports = {
   resetDb,
+  useFlatPrices,
   createUser,
   registerUser,
   readSetCookies,

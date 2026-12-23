@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Input from '../components/ui/Input';
 import {
+  BAND_LABEL,
   END_REASON_TEXT,
   FALLBACK_CONFIG,
   IDLE_FEE_REASONS,
@@ -16,6 +17,7 @@ import {
   getWallet,
   idleGraceLeftMs,
   laterSession,
+  runningCost,
   startSession,
   stopSession,
   useLiveSession,
@@ -81,7 +83,9 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
         </section>
       );
     case 'charging': {
-      const pct = session.maxEnergyKwh ? Math.min(100, (session.energyKwh / session.maxEnergyKwh) * 100) : 0;
+      const cost = runningCost(session);
+      // Giá tăng giữa phiên thì hết tiền trước khi đủ kWh, nên lấy bên nào đầy hơn
+      const pct = Math.min(100, Math.max(session.energyKwh / session.maxEnergyKwh || 0, cost / session.amountLimit || 0) * 100);
       const stopRequested = !!session.stopRequestedAt;
       return (
         <section className="dv-hero dv-hero--charging" aria-live="polite">
@@ -90,7 +94,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
             <span className="dv-figure__unit">/ {kwh3(session.maxEnergyKwh)} kWh</span>
           </div>
           <p className="dv-hero__lead">
-            Tạm tính {vnd((Number(session.energyKwh) || 0) * session.unitPrice)} / {money(session.amountLimit)}
+            Tạm tính {vnd(cost)} / {money(session.amountLimit)}
           </p>
           <div className="ch-bar" role="img" aria-label={`${Math.round(pct)}%`}>
             <i style={{ width: `${pct}%` }} />
@@ -151,6 +155,9 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
           <p className="dv-hero__note">{reason}</p>
           <dl className="dv-facts">
             <div><dt>Điện năng</dt><dd>{kwh3(session.energyKwh)} kWh</dd></div>
+            {session.energyBands.length > 1 && session.energyBands.map((b) => (
+              <div key={b.band}><dt>Giờ {BAND_LABEL[b.band].toLowerCase()} ({vnd(b.pricePerKwh)}/kWh)</dt><dd>{vnd(b.cost)}</dd></div>
+            ))}
             <div><dt>Tiền điện</dt><dd>{money(session.energyCost)}</dd></div>
             {Number(session.idleFee) > 0 && (
               <div><dt>Phí chiếm chỗ ({session.idleMinutes ?? '—'} phút)</dt><dd>{vnd(session.idleFee)}</dd></div>
@@ -186,20 +193,26 @@ export default function ChargePage() {
   // Vẽ lại mỗi giây khi trụ đang có người giữ, để hết giờ là mở khoá ngay cả khi mất WebSocket
   useNow(Boolean(data?.port.reservedUntil));
 
+  // Lượt tải cũ về sau khi đã bấm sạc hoặc đã có lượt tải mới thì bỏ, không thì nó xoá mất thẻ phiên đang chạy
+  const loadSeq = useRef(0);
+
   const load = useCallback(async () => {
+    loadSeq.current += 1;
+    const seq = loadSeq.current;
     setLoadError(null);
     const cfgPromise = getConfig().then((c) => ({ ...FALLBACK_CONFIG, ...c })).catch(() => FALLBACK_CONFIG);
     try {
       const [byCode, wallet, sessions, cfg, bookings] = await Promise.all([
         getPortByCode(code), getWallet(), getMySessions(), cfgPromise, getMyBookings().catch(() => null),
       ]);
+      if (seq !== loadSeq.current) return cfg;
       setConfig(cfg);
       setData({ port: byCode.port, station: byCode.station, wallet, sessions, bookings });
       const current = findOpenSession(sessions);
       setActiveId(current && current.portCode === code ? current.id : null);
       return cfg;
     } catch (err) {
-      setLoadError(err);
+      if (seq === loadSeq.current) setLoadError(err);
       return null;
     }
   }, [code]);
@@ -221,6 +234,14 @@ export default function ChargePage() {
     }
   });
 
+  // Trang mở qua mốc đổi giá thì tải lại giá. Cộng 5 giây phòng đồng hồ máy chạy nhanh hơn server.
+  const nextPriceAt = data?.port.nextPrice?.from;
+  useEffect(() => {
+    if (!nextPriceAt || activeId) return undefined;
+    const t = setTimeout(load, Math.max(0, new Date(nextPriceAt).getTime() - Date.now()) + 5000);
+    return () => clearTimeout(t);
+  }, [data, nextPriceAt, activeId, load]);
+
   async function reloadSessions() {
     const sessions = await getMySessions().catch(() => null);
     if (sessions) setData((d) => ({ ...d, sessions }));
@@ -231,6 +252,7 @@ export default function ChargePage() {
     setBusy(true);
     try {
       const s = await startSession(code, Number(amount));
+      loadSeq.current += 1;
       setActiveId(s.id);
       setSession(s);
     } catch (err) {
@@ -372,6 +394,9 @@ export default function ChargePage() {
           </p>
           <p className={`dv-chip${ps.tone === 'down' ? ' dv-chip--warn' : ''}`}>{ps.text}</p>
         </div>
+        {port.nextPrice && (
+          <p className="dv-hero__note">Từ {hhmm(port.nextPrice.from)} giá {vnd(port.nextPrice.pricePerKwh)}/kWh, điện sạc sau giờ đó tính giá mới</p>
+        )}
         <p className="dv-hero__note">
           Số dư: {vnd(balance)} · <Link to={`/vi?from=${back}`} className="link">Nạp tiền</Link>
         </p>

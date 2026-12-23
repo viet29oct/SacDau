@@ -8,6 +8,7 @@ const publisher = require('../src/services/mqttPublisher');
 const { applyTransaction } = require('../src/services/wallet');
 const { runWatchdog } = require('../src/services/watchdog');
 const { runSessionJobs } = require('../src/services/sessionJobs');
+const { toChargingSession } = require('../src/services/chargingSessions');
 const notify = require('../src/services/notify');
 const {
   createAdmin,
@@ -843,5 +844,89 @@ describe('Lỗi tiền từ báo cáo QA 22/12', () => {
     expect(row.idle_minutes).toBe(10);
     expect(Number(row.idle_fee)).toBe(10000);
     expect(new Date(row.ended_at).getTime()).toBe(at(25.67).getTime());
+  });
+});
+
+describe('Phiên chạy qua mốc đổi giá', () => {
+  const PRICES = { offPeak: 3200, normal: 4200, peak: 6200 };
+  // Giờ Việt Nam, thứ 4
+  const vn = (time) => new Date(`2026-12-23T${time}:00+07:00`);
+  const setup = async (startedAt, fields) => {
+    const { portId } = await createStationWithPort({ online: false });
+    const driver = await registerUser();
+    await setBalance(driver.user.id, 100000);
+    const session = await insertSession({
+      portId, userId: driver.user.id, state: 'charging', startedAt: vn(startedAt), prices: PRICES, ...fields,
+    });
+    const device = (time, payload) =>
+      engine.handleMessage(
+        'stations/ST01/status',
+        { stationId: 'ST01', portId: 1, status: 'charging', sessionId: session.id, stopReason: null, powerKw: 20,
+          temperature: 30, timestamp: null, ...payload },
+        { now: vn(time) },
+      );
+    const view = async () => toChargingSession(await sessionById(session.id));
+    return { driver, session, portId, device, view };
+  };
+
+  it('17:20 -> 17:50: 10 phút đầu giá thường, 20 phút sau giá cao điểm', async () => {
+    const { driver, device, view } = await setup('17:20');
+    await device('17:20', { energyKwh: 0 });
+    await device('17:50', { energyKwh: 9 });
+    const bands = [
+      { band: 'normal', pricePerKwh: 4200, energyKwh: 3, cost: 12600 },
+      { band: 'peak', pricePerKwh: 6200, energyKwh: 6, cost: 37200 },
+    ];
+    expect(await view()).toMatchObject({ state: 'charging', energyKwh: 9, energyCost: null, energyBands: bands });
+    await device('17:50', { status: 'finished', stopReason: 'energy_limit', energyKwh: 9 });
+    expect(await view()).toMatchObject({ energyCost: 49800, energyBands: bands });
+    expect(await balanceOf(driver.user.id)).toBe(50200);
+  });
+
+  it('giá tăng: đủ số tiền thì server gửi stop một lần, không trừ quá, phần dư ghi hao hụt', async () => {
+    // 21.000đ mua 5 kWh giá thường. 2 kWh trước 17:30 hết 8.400đ, còn 12.600đ mua 2,032 kWh giá 6.200đ
+    const { driver, portId, device, view } = await setup('17:24', { amountLimit: 21000, maxEnergyKwh: 5 });
+    await device('17:30', { energyKwh: 2 });
+    await device('17:36', { energyKwh: 4 });
+    expect(await commandsOf(portId)).toHaveLength(0);
+    await device('17:37', { energyKwh: 4.3 });
+    await device('17:38', { energyKwh: 4.6 });
+    const commands = await commandsOf(portId);
+    expect(commands.map((c) => [c.action, c.stop_cause])).toEqual([['stop', 'energy_limit']]);
+
+    await device('17:39', { status: 'finished', stopReason: 'remote_stop', energyKwh: 4.7 });
+    const session = await view();
+    expect(session).toMatchObject({ state: 'finished', endReason: 'energy_limit', energyKwh: 4.032, needsReview: false });
+    expect(session.energyCost).toBe(20998);
+    expect(Number((await sessionById(session.id)).unbilled_energy_kwh)).toBeCloseTo(0.668, 3);
+    expect(await balanceOf(driver.user.id)).toBe(79002);
+  });
+
+  it('giá giảm: mạch dừng ở số kWh tính lúc đầu, khách trả ít hơn số đã chọn', async () => {
+    const { device, view } = await setup('22:20', { unitPrice: 6200, amountLimit: 31000, maxEnergyKwh: 5 });
+    await device('22:20', { energyKwh: 0 });
+    await device('22:40', { status: 'finished', stopReason: 'energy_limit', energyKwh: 5 });
+    expect(await view()).toMatchObject({ energyKwh: 5, energyCost: 26000 });
+  });
+
+  it('trụ mất mạng 17:15, tự ngắt 17:25, nối lại 17:44 -> toàn bộ tính giá trước 17:30', async () => {
+    const { device, view } = await setup('17:15');
+    await device('17:15', { energyKwh: 0 });
+    await device('17:44', { status: 'finished', stopReason: 'offline_timeout', energyKwh: 3.6 });
+    expect(await view()).toMatchObject({
+      energyCost: 15120,
+      energyBands: [{ band: 'normal', pricePerKwh: 4200, energyKwh: 3.6, cost: 15120 }],
+    });
+  });
+
+  it('server mất bản tin cả giờ mà trụ vẫn sạc -> chia theo thời gian, vẫn không quá số tiền', async () => {
+    const { device, view } = await setup('17:00', { amountLimit: 100000, maxEnergyKwh: 23.809 });
+    await device('17:00', { energyKwh: 0 });
+    await device('18:00', { status: 'finished', stopReason: 'energy_limit', energyKwh: 21 });
+    const session = await view();
+    expect(session.energyKwh).toBe(19.23); // 100.000đ ÷ giá trung bình 5.200đ
+    expect(session.energyCost).toBeLessThanOrEqual(100000);
+    expect(session.energyCost).toBeGreaterThan(99980);
+    expect(session.energyBands.reduce((sum, b) => sum + b.cost, 0)).toBe(session.energyCost);
   });
 });

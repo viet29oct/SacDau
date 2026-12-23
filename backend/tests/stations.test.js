@@ -189,37 +189,37 @@ describe('PATCH /stations/:id và assign-owner (dữ liệu gốc chỉ admin s�
   });
 });
 
-describe('Mức chia cho đối tác (partnerSharePerKwh)', () => {
+describe('Mức chia cho đối tác (partnerSharePercent)', () => {
   const patchStation = (token, id, body) =>
     request(app).patch(`/stations/${id}`).set('Authorization', `Bearer ${token}`).send(body);
 
-  it('tạo trạm không gửi mức chia -> 750; gửi 900 -> 900', async () => {
+  it('tạo trạm không gửi mức chia -> 18; gửi 10 -> 10', async () => {
     const admin = await createAdmin();
     const byDefault = await createStation(admin.accessToken);
     expect(byDefault.status).toBe(201);
-    expect(byDefault.body.data.partnerSharePerKwh).toBe(750);
-    const custom = await createStation(admin.accessToken, { code: 'ST02', partnerSharePerKwh: 900 });
+    expect(byDefault.body.data.partnerSharePercent).toBe(18);
+    const custom = await createStation(admin.accessToken, { code: 'ST02', partnerSharePercent: 10 });
     expect(custom.status).toBe(201);
-    expect(custom.body.data.partnerSharePerKwh).toBe(900);
+    expect(custom.body.data.partnerSharePercent).toBe(10);
   });
 
   it('sửa mức chia: 0 lưu được; gửi tên không làm đổi mức chia', async () => {
     const admin = await createAdmin();
     const { id } = (await createStation(admin.accessToken)).body.data;
-    const zero = await patchStation(admin.accessToken, id, { partnerSharePerKwh: 0 });
+    const zero = await patchStation(admin.accessToken, id, { partnerSharePercent: 0 });
     expect(zero.status).toBe(200);
-    expect(zero.body.data).toMatchObject({ name: 'Trạm Cầu Giấy', partnerSharePerKwh: 0 });
+    expect(zero.body.data).toMatchObject({ name: 'Trạm Cầu Giấy', partnerSharePercent: 0 });
     const renamed = await patchStation(admin.accessToken, id, { name: 'Tên mới' });
     expect(renamed.status).toBe(200);
-    expect(renamed.body.data).toMatchObject({ name: 'Tên mới', partnerSharePerKwh: 0 });
+    expect(renamed.body.data).toMatchObject({ name: 'Tên mới', partnerSharePercent: 0 });
   });
 
-  it('mức chia âm, lẻ, hoặc trên 3.900 -> 400 VALIDATION_ERROR', async () => {
+  it('mức chia âm, lẻ, hoặc trên 50 -> 400 VALIDATION_ERROR', async () => {
     const admin = await createAdmin();
     const { id } = (await createStation(admin.accessToken)).body.data;
-    for (const partnerSharePerKwh of [-1, 750.5, 3901]) {
-      const created = await createStation(admin.accessToken, { code: 'ST02', partnerSharePerKwh });
-      const updated = await patchStation(admin.accessToken, id, { partnerSharePerKwh });
+    for (const partnerSharePercent of [-1, 18.5, 51]) {
+      const created = await createStation(admin.accessToken, { code: 'ST02', partnerSharePercent });
+      const updated = await patchStation(admin.accessToken, id, { partnerSharePercent });
       for (const res of [created, updated]) {
         expect(res.status).toBe(400);
         expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -231,11 +231,11 @@ describe('Mức chia cho đối tác (partnerSharePerKwh)', () => {
     const admin = await createAdmin();
     const { id } = (await createStation(admin.accessToken)).body.data;
     const managed = await request(app).get('/stations/managed').set('Authorization', `Bearer ${admin.accessToken}`);
-    expect('partnerSharePerKwh' in managed.body.data[0]).toBe(true);
+    expect('partnerSharePercent' in managed.body.data[0]).toBe(true);
     const list = await request(app).get('/stations');
-    expect('partnerSharePerKwh' in list.body.data[0]).toBe(false);
+    expect('partnerSharePercent' in list.body.data[0]).toBe(false);
     const detail = await request(app).get(`/stations/${id}`);
-    expect('partnerSharePerKwh' in detail.body.data).toBe(false);
+    expect('partnerSharePercent' in detail.body.data).toBe(false);
   });
 
   it('đối tác, tài xế sửa mức chia -> 403', async () => {
@@ -248,7 +248,7 @@ describe('Mức chia cho đối tác (partnerSharePerKwh)', () => {
       .set('Authorization', `Bearer ${admin.accessToken}`)
       .send({ ownerId: owner.user.id });
     for (const { accessToken } of [owner, driver]) {
-      expect((await patchStation(accessToken, id, { partnerSharePerKwh: 3900 })).status).toBe(403);
+      expect((await patchStation(accessToken, id, { partnerSharePercent: 20 })).status).toBe(403);
     }
   });
 });
@@ -338,5 +338,64 @@ describe('PATCH /ports/:id/service (bảo trì cổng)', () => {
       .send({ serviceStatus: 'maintenance', reason: 'Hỏng cáp' });
     expect(res.status).toBe(200);
     expect(res.body.data.port).toMatchObject({ id: portId, serviceStatus: 'maintenance', online: false });
+  });
+});
+
+describe('Giá sàn: không bán lỗ tiền điện', () => {
+  const expectLoss = (res, details, message) => {
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.details).toEqual(details);
+    expect(res.body.error.message).toContain(message);
+  };
+  const send = (method, path, token, body) =>
+    request(app)[method](path).set('Authorization', `Bearer ${token}`).send(body);
+  const tier = (minPowerKw, offPeak, normal, peak) => ({ minPowerKw, prices: { offPeak, normal, peak } });
+
+  it('nâng % chia tới mức lỗ -> 400 kèm trạm, khung, giá tối thiểu; mức chia cũ còn nguyên', async () => {
+    const admin = await createAdmin();
+    const { id } = (await createStation(admin.accessToken)).body.data; // cổng 22 kW, cao điểm 6.200đ
+    expect((await send('patch', `/stations/${id}`, admin.accessToken, { partnerSharePercent: 25 })).status).toBe(200);
+    const res = await send('patch', `/stations/${id}`, admin.accessToken, { name: 'Tên mới', partnerSharePercent: 26 });
+    expectLoss(res, { stationName: 'Tên mới', band: 'peak', minPrice: 6262 }, 'giờ cao điểm');
+    const [station] = (
+      await request(app).get('/stations/managed').set('Authorization', `Bearer ${admin.accessToken}`)
+    ).body.data;
+    expect(station).toMatchObject({ name: 'Trạm Cầu Giấy', partnerSharePercent: 25 });
+  });
+
+  it('hạ giá dưới sàn -> 400, bảng giá cũ còn nguyên; đúng bằng giá sàn thì lưu được', async () => {
+    const admin = await createAdmin();
+    await createStation(admin.accessToken);
+    const put = (...tiers) => send('put', '/price-tiers', admin.accessToken, tiers);
+    const before = (await request(app).get('/price-tiers')).body.data;
+
+    expectLoss(
+      await put(tier(0, 2174, 3621, 5651)),
+      { stationName: 'Trạm Cầu Giấy', band: 'normal', minPrice: 3622 },
+      '3.622đ',
+    );
+    // Bậc chưa có cổng nào dùng cũng không được dưới giá vốn điện
+    expectLoss(
+      await put(tier(0, 2900, 3900, 5900), tier(100, 1781, 4000, 6000)),
+      { stationName: null, band: 'offPeak', minPrice: 1782 },
+      '1.782đ',
+    );
+    expect((await request(app).get('/price-tiers')).body.data).toEqual(before);
+    expect((await put(tier(0, 2174, 3622, 5651))).status).toBe(200);
+  });
+
+  it('tạo trạm chia quá cao -> 400, không có trạm; đổi công suất cổng sang bậc lỗ -> 400', async () => {
+    const admin = await createAdmin();
+    const rejected = await createStation(admin.accessToken, { partnerSharePercent: 40 });
+    expect(rejected.status).toBe(400);
+    expect((await request(app).get('/stations')).body.data).toEqual([]);
+
+    // 25% ở cổng 22 kW thì đủ, nhưng bậc dưới 22 kW chỉ bán 3.900đ giờ bình thường
+    const station = (await createStation(admin.accessToken, { partnerSharePercent: 25 })).body.data;
+    const res = await send('patch', `/ports/${station.ports[0].id}`, admin.accessToken, { maxPowerKw: 11 });
+    expectLoss(res, { stationName: 'Trạm Cầu Giấy', band: 'normal', minPrice: 3960 }, 'cổng 1');
+    const after = (await request(app).get(`/stations/${station.id}`)).body.data;
+    expect(after.ports[0].maxPowerKw).toBe(22);
   });
 });

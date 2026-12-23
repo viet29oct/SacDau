@@ -11,7 +11,14 @@ const expireOne = (bookingId, portId, now) =>
       bookingId,
     ]);
     if (!rows[0]) return null;
-    // Trụ hỏng thì tài xế không sạc được, nên không tính vào giới hạn số lần để hết hạn
+    // Người giữ đã bấm sạc (ở cổng này hoặc cổng khác) trước khi hết giờ, đang chờ có điện: đợi phiên có
+    // kết quả rồi mới đóng, không thì lượt này bị tính là giữ mà không sạc
+    const { rows: starting } = await client.query(
+      "SELECT 1 FROM charging_sessions WHERE user_id = $1 AND state = 'starting' AND started_at < $2",
+      [rows[0].user_id, rows[0].end_time],
+    );
+    if (starting[0]) return null;
+    // Trụ hỏng thì tài xế không sạc được, nên không tính vào số phút giữ mà không sạc
     const portDown = port.status === 'fault' || !isPortOnline(port.last_seen_at, now.getTime());
     const outcome = portDown
       ? { status: 'cancelled', reason: 'Trụ lỗi hoặc mất kết nối khi hết giờ giữ' }

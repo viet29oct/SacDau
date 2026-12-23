@@ -12,6 +12,24 @@ const holdConflict = () => new AppError(409, 'BOOKING_CONFLICT', 'Cổng này v�
 const alreadyHolding = (details) =>
   new AppError(409, 'BOOKING_LIMIT_REACHED', 'Mỗi người chỉ giữ 1 trụ một lúc', details);
 
+// Số phút giữ mà không sạc trong 24 giờ qua: lượt hết giờ (kể cả job chưa kịp đóng) và lượt tự huỷ.
+// Đối tác, admin hay hệ thống huỷ thì cancelled_by khác người giữ nên không tính.
+const unusedHoldMinutes = async (client, userId, now) => {
+  const { rows } = await client.query(
+    `SELECT COALESCE(sum(EXTRACT(EPOCH FROM
+              LEAST(end_time, COALESCE(cancelled_at, end_time)) - GREATEST(start_time, $2::timestamptz - interval '24 hours')
+            )), 0) / 60 AS minutes
+     FROM bookings
+     WHERE user_id = $1
+       AND LEAST(end_time, COALESCE(cancelled_at, end_time)) > $2::timestamptz - interval '24 hours'
+       AND (status = 'no_show'
+            OR (status = 'confirmed' AND end_time <= $2)
+            OR (status = 'cancelled' AND cancelled_by = user_id))`,
+    [userId, now],
+  );
+  return Number(rows[0].minutes);
+};
+
 const createHold = (user, { portId }, now = new Date()) =>
   withTransaction(async (client) => {
     const port = await lockPort(client, portId);
@@ -53,18 +71,11 @@ const createHold = (user, { portId }, now = new Date()) =>
     );
     if (myHolds[0]) throw alreadyHolding({ bookingId: myHolds[0].id });
 
-    // Lượt quá giờ mà job chưa đóng cũng tính
-    const { rows: expired } = await client.query(
-      `SELECT count(*)::int AS n FROM bookings
-       WHERE user_id = $1 AND end_time > $2::timestamptz - interval '24 hours'
-         AND (status = 'no_show' OR (status = 'confirmed' AND end_time <= $2))`,
-      [user.id, now],
-    );
-    if (expired[0].n >= rules.MAX_EXPIRED_HOLDS_24H) {
+    if ((await unusedHoldMinutes(client, user.id, now)) >= rules.MAX_UNUSED_HOLD_MINUTES_24H) {
       throw new AppError(
         409,
         'BOOKING_LIMIT_REACHED',
-        'Bạn đã để hết hạn 3 lượt giữ trong 24 giờ, hãy thử lại sau',
+        `Bạn đã giữ trụ ${rules.MAX_UNUSED_HOLD_MINUTES_24H} phút trong 24 giờ mà chưa sạc. Tới trạm quét QR vẫn sạc được ngay.`,
       );
     }
 

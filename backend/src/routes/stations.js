@@ -1,12 +1,14 @@
 const { Router } = require('express');
 const pool = require('../db');
 const { query } = require('../db');
+const { withTransaction } = require('../db/transaction');
 const { authMiddleware, rbacMiddleware } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { validateBody, parseBody } = require('../validation/validate');
 const { createStationSchema, updateStationSchema, assignOwnerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
+const { assertNoLoss } = require('../services/pricing');
 const {
   STATION_COLUMNS,
   findStationRowById,
@@ -87,7 +89,7 @@ router.get(
   }),
 );
 
-// POST /stations (chỉ admin) — body { name, code, lat, lng, ports?: [{ maxPowerKw }], portsCount?, partnerSharePerKwh? }.
+// POST /stations (chỉ admin) — body { name, code, lat, lng, ports?: [{ maxPowerKw }], portsCount?, partnerSharePercent? }.
 // Có ports thì cổng thứ n lấy công suất ports[n-1]; không có thì tạo portsCount cổng 22 kW, đánh số 1..N.
 router.post(
   '/stations',
@@ -95,17 +97,17 @@ router.post(
   rbacMiddleware('admin'),
   validateBody(createStationSchema),
   asyncHandler(async (req, res) => {
-    const { name, code, lat, lng, portsCount = 1, ports, partnerSharePerKwh } = req.body;
+    const { name, code, lat, lng, portsCount = 1, ports, partnerSharePercent } = req.body;
     const powers = ports ? ports.map((p) => p.maxPowerKw) : Array(portsCount).fill(rules.DEFAULT_PORT_POWER_KW);
     const client = await pool.connect();
     let station;
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        `INSERT INTO stations (name, code, geom, partner_share_per_kwh)
+        `INSERT INTO stations (name, code, geom, partner_share_percent)
          VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5)
          ${RETURNING_STATION}`,
-        [name, code, lng, lat, partnerSharePerKwh ?? rules.DEFAULT_PARTNER_SHARE_PER_KWH],
+        [name, code, lng, lat, partnerSharePercent ?? rules.DEFAULT_PARTNER_SHARE_PERCENT],
       );
       station = rows[0];
       for (let portNumber = 1; portNumber <= powers.length; portNumber += 1) {
@@ -115,6 +117,7 @@ router.post(
           powers[portNumber - 1],
         ]);
       }
+      await assertNoLoss(client);
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -130,7 +133,7 @@ router.post(
       code,
       portsCount: powers.length,
       powers,
-      partnerSharePerKwh: station.partner_share_per_kwh,
+      partnerSharePercent: station.partner_share_percent,
     });
     const [result] = await withPorts([station], { managed: true });
     ok(res, result, 201);
@@ -147,16 +150,20 @@ router.patch(
     const existing = await findStationRowById(id);
     if (!existing) throw stationNotFoundError();
 
-    const { name, lat, lng, partnerSharePerKwh } = parseBody(updateStationSchema, req.body);
-    const { rows } = await query(
-      `UPDATE stations
-       SET name = COALESCE($1, name), geom = ST_SetSRID(ST_MakePoint($2, $3), 4326),
-           partner_share_per_kwh = COALESCE($5, partner_share_per_kwh)
-       WHERE id = $4
-       ${RETURNING_STATION}`,
-      [name ?? null, lng ?? existing.lng, lat ?? existing.lat, id, partnerSharePerKwh ?? null],
-    );
-    await logAudit(req.user.id, 'station.update', { stationId: id, name, lat, lng, partnerSharePerKwh });
+    const { name, lat, lng, partnerSharePercent } = parseBody(updateStationSchema, req.body);
+    const rows = await withTransaction(async (client) => {
+      const updated = await client.query(
+        `UPDATE stations
+         SET name = COALESCE($1, name), geom = ST_SetSRID(ST_MakePoint($2, $3), 4326),
+             partner_share_percent = COALESCE($5, partner_share_percent)
+         WHERE id = $4
+         ${RETURNING_STATION}`,
+        [name ?? null, lng ?? existing.lng, lat ?? existing.lat, id, partnerSharePercent ?? null],
+      );
+      if (partnerSharePercent !== undefined) await assertNoLoss(client);
+      return updated.rows;
+    });
+    await logAudit(req.user.id, 'station.update', { stationId: id, name, lat, lng, partnerSharePercent });
     const [station] = await withPorts(rows, { managed: true });
     ok(res, station);
   }),

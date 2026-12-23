@@ -1,13 +1,16 @@
 const { AppError } = require('../utils/http');
+const rules = require('../config/rules');
+const { BANDS, bandAt, nextBandChange } = require('./priceBands');
 
-// Giá 1 kWh của cổng = bậc cao nhất có min_power_kw <= công suất cổng. Dùng trong SELECT có alias p cho ports.
-const PORT_PRICE_SQL =
-  '(SELECT pt.price_per_kwh FROM price_tiers pt WHERE pt.min_power_kw <= p.max_power_kw ORDER BY pt.min_power_kw DESC LIMIT 1)';
+// Bậc giá của cổng = bậc cao nhất có min_power_kw <= công suất cổng. Dùng trong SELECT có alias p cho ports.
+const PORT_PRICES_SQL = `(
+  SELECT json_build_object('offPeak', pt.off_peak_price, 'normal', pt.price_per_kwh, 'peak', pt.peak_price)
+  FROM price_tiers pt WHERE pt.min_power_kw <= p.max_power_kw ORDER BY pt.min_power_kw DESC LIMIT 1)`;
 
 // Object PriceTier chuẩn theo docs/contracts.md
 const toPriceTier = (row) => ({
   minPowerKw: Number(row.min_power_kw),
-  pricePerKwh: Number(row.price_per_kwh),
+  prices: { offPeak: row.off_peak_price, normal: row.price_per_kwh, peak: row.peak_price },
 });
 
 const listTiers = async (client) => {
@@ -15,18 +18,23 @@ const listTiers = async (client) => {
   return rows.map(toPriceTier);
 };
 
-const priceForPower = async (client, maxPowerKw) => {
+const pricesForPower = async (client, maxPowerKw) => {
   const { rows } = await client.query(
-    'SELECT price_per_kwh FROM price_tiers WHERE min_power_kw <= $1 ORDER BY min_power_kw DESC LIMIT 1',
+    'SELECT * FROM price_tiers WHERE min_power_kw <= $1 ORDER BY min_power_kw DESC LIMIT 1',
     [maxPowerKw],
   );
-  return Number(rows[0].price_per_kwh);
+  return toPriceTier(rows[0]).prices;
+};
+
+const currentPrice = (prices, now = new Date()) => {
+  const next = nextBandChange(now);
+  return { pricePerKwh: prices[bandAt(now)], nextPrice: { pricePerKwh: prices[next.band], from: next.at } };
 };
 
 // Làm tròn xuống để điện năng tối đa không bao giờ quy ra tiền vượt số tiền tài xế chọn.
 const maxEnergyFor = (amountVnd, unitPrice) => Math.floor((amountVnd / unitPrice) * 1000) / 1000;
 
-const invalid = (message) => new AppError(400, 'VALIDATION_ERROR', message);
+const invalid = (message, details) => new AppError(400, 'VALIDATION_ERROR', message, details);
 
 const validateTiers = (tiers) => {
   if (!Array.isArray(tiers) || tiers.length === 0 || tiers.length > 10) {
@@ -37,9 +45,11 @@ const validateTiers = (tiers) => {
     if (typeof kw !== 'number' || !Number.isFinite(kw) || kw < 0 || kw > 360) {
       throw invalid('Công suất bậc phải từ 0 đến 360 kW');
     }
-    const price = tier.pricePerKwh;
-    if (!Number.isInteger(price) || price < 1 || price > 100000) {
-      throw invalid('Giá mỗi kWh phải là số nguyên từ 1 đến 100.000đ');
+    for (const band of BANDS) {
+      const price = tier.prices?.[band];
+      if (!Number.isInteger(price) || price < 1 || price > 100000) {
+        throw invalid('Mỗi bậc cần đủ 3 giá theo khung giờ, là số nguyên từ 1 đến 100.000đ');
+      }
     }
   }
   const sorted = [...tiers].sort((a, b) => a.minPowerKw - b.minPowerKw);
@@ -54,21 +64,67 @@ const validateTiers = (tiers) => {
 const replaceTiers = async (client, tiers) => {
   const sorted = validateTiers(tiers);
   await client.query('DELETE FROM price_tiers');
-  for (const tier of sorted) {
-    await client.query('INSERT INTO price_tiers (min_power_kw, price_per_kwh) VALUES ($1, $2)', [
-      tier.minPowerKw,
-      tier.pricePerKwh,
-    ]);
+  for (const { minPowerKw, prices } of sorted) {
+    await client.query(
+      'INSERT INTO price_tiers (min_power_kw, off_peak_price, price_per_kwh, peak_price) VALUES ($1, $2, $3, $4)',
+      [minPowerKw, prices.offPeak, prices.normal, prices.peak],
+    );
   }
   return listTiers(client);
 };
 
+// Giá bán thấp nhất để sau khi chia cho đối tác vẫn đủ trả tiền điện. Tính bằng số nguyên vì
+// 1620 * 1.1 ra số lẻ thừa, làm tròn lên sẽ lệch 1đ.
+const floorPrice = (band, sharePercent) =>
+  Math.ceil((rules.ELECTRICITY_COST[band] * (100 + rules.ELECTRICITY_VAT_PERCENT)) / (100 - sharePercent));
+
+const BAND_LABELS = { offPeak: 'giờ thấp điểm', normal: 'giờ bình thường', peak: 'giờ cao điểm' };
+const money = (value) => `${value.toLocaleString('vi-VN')}đ`;
+
+// Gọi cuối transaction vừa đổi giá, % chia, trạm hoặc công suất cổng: có cổng nào bán dưới giá sàn thì
+// ném lỗi để huỷ cả transaction. Khoá để 2 admin sửa giá và % cùng lúc không cùng lọt.
+const assertNoLoss = async (client) => {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('sacdau_price_floor'))");
+
+  for (const { minPowerKw, prices } of await listTiers(client)) {
+    for (const band of BANDS) {
+      const minPrice = floorPrice(band, 0);
+      if (prices[band] < minPrice) {
+        throw invalid(
+          `Bậc từ ${minPowerKw} kW, ${BAND_LABELS[band]}: giá ${money(prices[band])} thấp hơn giá vốn điện, tối thiểu ${money(minPrice)}`,
+          { stationName: null, band, minPrice },
+        );
+      }
+    }
+  }
+
+  const { rows } = await client.query(
+    `SELECT s.name, s.partner_share_percent, p.port_number, ${PORT_PRICES_SQL} AS prices
+     FROM ports p JOIN stations s ON s.id = p.station_id
+     WHERE s.is_active
+     ORDER BY s.id, p.port_number`,
+  );
+  for (const row of rows) {
+    for (const band of BANDS) {
+      const minPrice = floorPrice(band, row.partner_share_percent);
+      if (row.prices[band] < minPrice) {
+        throw invalid(
+          `${row.name}, cổng ${row.port_number}, ${BAND_LABELS[band]}: chia ${row.partner_share_percent}% thì giá phải từ ${money(minPrice)}, đang là ${money(row.prices[band])}`,
+          { stationName: row.name, band, minPrice },
+        );
+      }
+    }
+  }
+};
+
 module.exports = {
-  PORT_PRICE_SQL,
-  toPriceTier,
+  PORT_PRICES_SQL,
   listTiers,
-  priceForPower,
+  pricesForPower,
+  currentPrice,
   maxEnergyFor,
   validateTiers,
   replaceTiers,
+  floorPrice,
+  assertNoLoss,
 };

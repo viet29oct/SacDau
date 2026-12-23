@@ -1,3 +1,5 @@
+const { energyBandsOf, pricesOf } = require('./sessionBilling');
+
 // Object ChargingSession chuẩn theo docs/contracts.md mục 3 (luồng 2 chiều, bản 20/12/2026).
 // Kèm tên trạm + mã cổng để trang lịch sử không phải gọi thêm API.
 const SESSION_SELECT = `
@@ -29,10 +31,12 @@ const toChargingSession = (row) => {
     endedAt: row.ended_at ?? null,
     stopRequestedAt: row.stop_requested_at ?? null,
     unitPrice: num(row.unit_price),
+    prices: pricesOf(row),
     amountLimit: num(row.amount_limit),
     maxEnergyKwh: num(row.max_energy_kwh),
     energyKwh: billedEnergy(row),
     energyCost: running ? null : num(row.energy_cost),
+    energyBands: energyBandsOf(row, running ? undefined : num(row.energy_cost) ?? undefined),
     idleMinutes: ended ? row.idle_minutes ?? 0 : null,
     idleFee: ended ? num(row.idle_fee) ?? 0 : null,
     cost: ended ? num(row.cost) : null,

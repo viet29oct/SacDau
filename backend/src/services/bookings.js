@@ -73,15 +73,19 @@ const closeHold = async (client, { hold, port, status, reason = null, closedBy =
   return { hold: rows[0], port, command, reservedUntil };
 };
 
-// Huỷ theo id trong transaction riêng. Trả null khi lượt không còn hiệu lực.
-const cancelHoldById = (bookingId, { reason = null, closedBy = null } = {}, now = new Date()) =>
+// Huỷ theo id trong transaction riêng. Trả null khi lượt không còn hiệu lực; allowOverdue thì lượt quá giờ
+// mà job chưa đóng vẫn huỷ được.
+const cancelHoldById = (bookingId, { reason = null, closedBy = null, allowOverdue = false } = {}, now = new Date()) =>
   withTransaction(async (client) => {
     const { rows } = await client.query('SELECT port_id FROM bookings WHERE id = $1', [bookingId]);
     if (!rows[0]) return null;
     const port = await lockPort(client, rows[0].port_id);
-    const hold = await findActiveHold(client, port.id, now);
-    if (hold?.id !== bookingId) return null;
-    return closeHold(client, { hold, port, status: 'cancelled', reason, closedBy }, now);
+    const { rows: holds } = await client.query(
+      "SELECT * FROM bookings WHERE id = $1 AND status = 'confirmed' AND ($2 OR end_time > $3) FOR UPDATE",
+      [bookingId, allowOverdue, now],
+    );
+    if (!holds[0]) return null;
+    return closeHold(client, { hold: holds[0], port, status: 'cancelled', reason, closedBy }, now);
   });
 
 // Gọi SAU khi commit, với kết quả khác null của closeHold / cancelHoldById

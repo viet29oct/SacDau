@@ -2,14 +2,14 @@
 
 Tổng quan tiến độ của cả nhóm. **Chỉ Việt hoặc Phi cập nhật file này** (QUY_TAC mục 9); việc chi tiết giao và theo dõi bằng GitHub Issues (nhãn `mon:*`), người làm không tick ở đây. Xong 1 mốc lớn thì thêm 1 dòng vào "Mốc đã qua" ở cuối. Chi tiết kỹ thuật không ghi ở đây — trỏ sang `contracts.md` / `LUONG_NGHIEP_VU.md`.
 
-Cập nhật: 2026-12-22.
+Cập nhật: 2026-12-23.
 
 ## Tổng quan
 
 | Mảng | Phụ trách | Trạng thái |
 |---|---|---|
 | Hạ tầng (Docker, Postgres/PostGIS, Mosquitto có xác thực) | Người 1 (Việt) | ✅ Xong |
-| Backend API + luồng nghiệp vụ | Người 1 (Việt) | ✅ Luồng sạc 2 chiều + ví đã vào `main` (PR #68, #69); giữ trụ + chia doanh thu ở nhánh `feature/moc-b`, `npm test` 262/262 |
+| Backend API + luồng nghiệp vụ | Người 1 (Việt) | ✅ Luồng sạc 2 chiều + ví đã vào `main` (PR #68, #69); giữ trụ + giá theo khung giờ + chia doanh thu theo % ở nhánh `feature/moc-b`, `npm test` 296/296 |
 | IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Nhận lệnh từ server, chạy thật qua Wokwi VS Code; đèn giữ trụ mới build, chưa chạy Wokwi — cần Người 2 xem lại |
 | Frontend | chưa chốt | ✅ Có đủ trang cho tài xế, đối tác, admin |
 | GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟢 Đã nộp bài (plugin, báo cáo, slide) qua email; còn vấn đáp 28/12 |
@@ -32,7 +32,7 @@ Cập nhật: 2026-12-22.
 - [x] Bảo mật nền: helmet, CORS whitelist, rate-limit login, zod, pino + audit log, chống dò email
 - [x] Trạm/cổng: CRUD admin, ngừng hoạt động (soft), phân công quản lý, bảo trì cổng, tìm trạm gần (PostGIS)
 - [x] Giữ trụ 30 phút, miễn phí, không cần mã (thay đặt chỗ + cọc + check-in cũ)
-- [x] Ví trả trước, giá theo công suất cổng, chia doanh thu cho đối tác mặt bằng theo kWh
+- [x] Ví trả trước, giá theo công suất cổng và khung giờ (có chặn giá lỗ tiền điện), chia % tiền điện cho đối tác mặt bằng
 - [x] Engine phiên sạc từ MQTT (`sessionEngine.js`): gửi lệnh start/stop/reserve/release, phí chiếm chỗ, chống điện năng vô lý, chốt phiên khi mạch khởi động lại hoặc mất tín hiệu
 - [x] Job định kỳ: hết giờ giữ trụ, lệnh quá hạn, giao dịch nạp quá hạn, watchdog offline
 - [x] Thanh toán VNPay sandbox: nạp ví, IPN so số tiền, IPN lặp không cộng 2 lần
@@ -135,3 +135,4 @@ Hiện trạng (14/12):
 - 2026-11-23 — GIS: chọn chủ đề 35 môn HTTTKG (plugin vùng phục vụ, dùng bộ dữ liệu Bắc Ninh của môn), bỏ hướng tự chọn khu vực. Lấy 46 trạm sạc OSM trong Bắc Ninh cũ. Dựng khung Processing Plugin.
 - 2026-12-22 — Luồng sạc 2 chiều (PR #68, #69): server ra lệnh cho mạch, ví trả trước, giá theo công suất, sạc bằng QR. Đã lên domain demo.
 - 2026-12-22 — Giữ trụ 30 phút và chia doanh thu đối tác; bỏ hẳn cọc, check-in, trả tiền theo phiên và hoàn tiền tay. Xong trên nhánh `feature/moc-b`, chưa vào `main`.
+- 2026-12-23 — Giá bán theo 3 khung giờ, chia đối tác theo %, giới hạn 90 phút giữ trụ không sạc trong 24 giờ. Cũng trên nhánh `feature/moc-b`, chưa vào `main`.

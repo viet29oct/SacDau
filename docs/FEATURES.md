@@ -22,13 +22,13 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 - Xem trạng thái, phiên sạc, sự cố, doanh thu của trạm mình
 - Bật/tắt bảo trì cổng, dừng phiên từ xa, đóng sự cố
 - Nhận cảnh báo: pin đầy chiếm cổng, cổng lỗi/mất kết nối
-- Xem phần doanh thu được chia theo kWh
+- Xem phần doanh thu được chia theo % tiền điện
 - Không thu/chi tiền mặt
 
 **Admin**
 - Tạo tài khoản đối tác, khoá/mở tài khoản
-- Tạo/sửa/ngừng hoạt động trạm, khai công suất từng cổng, gắn đối tác, đặt mức chia đồng/kWh, in QR
-- Sửa bảng giá theo bậc công suất
+- Tạo/sửa/ngừng hoạt động trạm, khai công suất từng cổng, gắn đối tác, đặt % chia, in QR
+- Sửa bảng giá theo bậc công suất và 3 khung giờ; hệ thống từ chối giá làm lỗ tiền điện
 - Đóng phiên thủ công khi thiết bị mất kết nối (có giới hạn kWh, ghi audit)
 - Báo cáo tổng: doanh thu, tiền nạp ví, phí chiếm chỗ, điện thất thoát do lỗi kết nối, giờ cao điểm
 

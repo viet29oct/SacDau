@@ -72,6 +72,18 @@ const dispatch = (commands) => {
   for (const c of commands) publisher.publish(`stations/${c.stationCode}/cmd`, c.payload);
 };
 
+// Huỷ phiên chưa có điện vào xe. Lệnh start đã tắt đèn giữ trụ, nên người đó còn lượt giữ ở cổng thì gửi
+// lại reserve. port cần id, port_number, station_code; command (nếu có) gửi sau khi commit.
+const cancelStarting = async (client, { port, session, endReason }, now) => {
+  const outcome = await cancelSession(client, session, { now, endReason });
+  if (!outcome.session) return { ...outcome, command: null };
+  const { rows } = await client.query(
+    "SELECT 1 FROM bookings WHERE port_id = $1 AND user_id = $2 AND status = 'confirmed' AND end_time > $3",
+    [port.id, session.user_id, now],
+  );
+  return { ...outcome, command: rows[0] ? await createCommand(client, { port, action: 'reserve' }, now) : null };
+};
+
 const lockSession = async (client, sessionId) => {
   if (!sessionId) return null;
   const { rows } = await client.query('SELECT * FROM charging_sessions WHERE id = $1 FOR UPDATE', [sessionId]);
@@ -84,7 +96,8 @@ const emitChanges = ({ sessions, wallets }) => {
   for (const w of wallets) notify.walletUpdated(w);
 };
 
-const collect = (changes, session, { session: changed, wallet }) => {
+const collect = (changes, session, { session: changed, wallet, command }) => {
+  if (command) changes.commands.push(command);
   if (changed) changes.sessions.push(changed);
   if (wallet) changes.wallets.push({ userId: session.user_id, ...wallet });
 };
@@ -97,11 +110,11 @@ const handleAck = async (topic, rawPayload, { now = new Date() } = {}) => {
   }
   const ack = parsed.data;
   const code = String(topic ?? '').split('/')[1];
-  const changes = { sessions: [], wallets: [] };
+  const changes = { sessions: [], wallets: [], commands: [] };
 
   const outcome = await withTransaction(async (client) => {
     const { rows: portRows } = await client.query(
-      `SELECT p.* FROM ports p JOIN stations s ON s.id = p.station_id
+      `SELECT p.*, s.code AS station_code FROM ports p JOIN stations s ON s.id = p.station_id
        WHERE s.code = $1 AND p.port_number = $2
        FOR UPDATE OF p`,
       [code, ack.portId],
@@ -129,7 +142,7 @@ const handleAck = async (topic, rawPayload, { now = new Date() } = {}) => {
     );
     const session = await lockSession(client, command.session_id);
     if (session && command.action === 'start' && session.state === 'starting') {
-      collect(changes, session, await cancelSession(client, session, { now, endReason: 'start_rejected' }));
+      collect(changes, session, await cancelStarting(client, { port, session, endReason: 'start_rejected' }, now));
     } else if (session && command.action === 'stop') {
       if (session.state === 'charging') {
         const endReason = endReasonForStopCause(command.stop_cause);
@@ -137,7 +150,7 @@ const handleAck = async (topic, rawPayload, { now = new Date() } = {}) => {
       } else if (session.state === 'starting') {
         // Đã bấm Dừng trước khi cắm súng: lý do theo người bấm, như khi lệnh stop hết hạn
         const endReason = endReasonForStopCause(command.stop_cause);
-        collect(changes, session, await cancelSession(client, session, { now, endReason }));
+        collect(changes, session, await cancelStarting(client, { port, session, endReason }, now));
       }
     }
     return { commandId: command.id, result: ack.result };
@@ -147,11 +160,12 @@ const handleAck = async (topic, rawPayload, { now = new Date() } = {}) => {
     logger.warn({ topic, commandId: ack.commandId, reason: outcome.ignored }, 'MQTT: bỏ qua ack');
     return outcome;
   }
+  dispatch(changes.commands);
   emitChanges(changes);
   return outcome;
 };
 
-const expireOne = (commandId, now, changes, resend) =>
+const expireOne = (commandId, now, changes) =>
   withTransaction(async (client) => {
     const { rows: refRows } = await client.query('SELECT port_id FROM device_commands WHERE id = $1', [commandId]);
     if (!refRows[0]) return false;
@@ -171,13 +185,13 @@ const expireOne = (commandId, now, changes, resend) =>
 
     if (command.action === 'start') {
       if (session?.state === 'starting') {
-        collect(changes, session, await cancelSession(client, session, { now, endReason: 'no_response' }));
+        collect(changes, session, await cancelStarting(client, { port, session, endReason: 'no_response' }, now));
       }
     } else if (command.action === 'stop' && session) {
       const deviceAlive = port.last_seen_at && new Date(port.last_seen_at) > new Date(command.created_at);
       if (session.state === 'charging' && deviceAlive) {
         // Mạch vẫn gửi bản tin nhưng không nhận stop (mất gói) -> gửi lại, chưa chốt
-        resend.push(
+        changes.commands.push(
           await createCommand(
             client,
             {
@@ -196,7 +210,7 @@ const expireOne = (commandId, now, changes, resend) =>
       } else if (session.state === 'starting') {
         // Bấm Dừng trước khi cắm súng mà mạch không thực hiện: vẫn là người dừng, không phải trụ im (mục 5)
         const endReason = endReasonForStopCause(command.stop_cause);
-        collect(changes, session, await cancelSession(client, session, { now, endReason }));
+        collect(changes, session, await cancelStarting(client, { port, session, endReason }, now));
       }
     }
     return true;
@@ -209,20 +223,27 @@ const expireCommands = async ({ now = new Date() } = {}) => {
   );
   let expired = 0;
   for (const { id } of rows) {
-    const changes = { sessions: [], wallets: [] };
-    const resend = [];
+    const changes = { sessions: [], wallets: [], commands: [] };
     let done = false;
     try {
-      done = await expireOne(id, now, changes, resend);
+      done = await expireOne(id, now, changes);
     } catch (err) {
       logger.error({ err, commandId: id }, 'Lệnh hết hạn: xử lý lỗi');
       continue;
     }
     if (done) expired += 1;
-    dispatch(resend);
+    dispatch(changes.commands);
     emitChanges(changes);
   }
   return { expired };
 };
 
-module.exports = { createCommand, dispatch, handleAck, expireCommands, endReasonForStopCause, latestStopCause };
+module.exports = {
+  createCommand,
+  dispatch,
+  cancelStarting,
+  handleAck,
+  expireCommands,
+  endReasonForStopCause,
+  latestStopCause,
+};

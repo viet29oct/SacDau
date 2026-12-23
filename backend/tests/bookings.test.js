@@ -119,7 +119,7 @@ describe('POST /bookings — giữ trụ', () => {
     expect(res.body.error.details).toEqual({ bookingId: existing.id });
   });
 
-  it('để hết hạn 3 lượt trong 24 giờ -> BOOKING_LIMIT_REACHED; 2 lượt thì vẫn giữ được', async () => {
+  it('để hết giờ 3 lượt (90 phút) trong 24 giờ -> BOOKING_LIMIT_REACHED; 2 lượt thì vẫn giữ được', async () => {
     const { portId } = await createStationWithPort();
     const three = await driverWith(50000);
     for (const startOffsetMin of [-100, -200, -300]) {
@@ -131,6 +131,31 @@ describe('POST /bookings — giữ trụ', () => {
     }
     expectError(await hold(three.accessToken, portId), 409, 'BOOKING_LIMIT_REACHED');
     expect((await hold(two.accessToken, portId)).status).toBe(201);
+  });
+
+  it('huỷ ở phút 29 rồi giữ lại nhiều lần -> đủ 90 phút thì chặn, nhưng vẫn bắt đầu sạc được', async () => {
+    const { portId } = await createStationWithPort();
+    const driver = await driverWith(50000);
+    const cancelled = async (startOffsetMin, heldMin, cancelledBy = driver.user.id) => {
+      const row = await insertBooking({ userId: driver.user.id, portId, startOffsetMin, status: 'cancelled' });
+      await pool.query(
+        'UPDATE bookings SET cancelled_by = $2, cancelled_at = start_time + make_interval(mins => $3) WHERE id = $1',
+        [row.id, cancelledBy, heldMin],
+      );
+    };
+    for (const startOffsetMin of [-400, -300, -200]) await cancelled(startOffsetMin, 29);
+    // Hệ thống huỷ thì không tính
+    await cancelled(-100, 30, null);
+    const again = await hold(driver.accessToken, portId);
+    expect(again.status).toBe(201);
+    await pool.query("UPDATE bookings SET start_time = now() - interval '3 minutes' WHERE id = $1", [again.body.data.id]);
+    expect((await cancel(driver.accessToken, again.body.data.id)).status).toBe(200);
+
+    const blocked = await hold(driver.accessToken, portId);
+    expectError(blocked, 409, 'BOOKING_LIMIT_REACHED');
+    expect(blocked.body.error.message).toContain('90 phút');
+    const res = await request(app).post('/sessions').set(auth(driver.accessToken)).send({ portCode: 'ST01-1' });
+    expect(res.status).toBe(201);
   });
 
   it('lượt hết hạn cũ hơn 24 giờ không tính', async () => {
@@ -270,7 +295,7 @@ describe('expireHolds', () => {
     expect(holdSpy).toHaveBeenCalledWith({ stationCode: 'ST01', portId, reservedUntil: null });
   });
 
-  it('expireHolds: trụ mất kết nối lúc hết giờ -> cancelled, không tính là để hết hạn', async () => {
+  it('expireHolds: trụ mất kết nối lúc hết giờ -> cancelled, không tính phút giữ', async () => {
     const { portId } = await createStationWithPort();
     const driver = await driverWith(50000);
     const userId = driver.user.id;

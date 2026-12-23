@@ -11,6 +11,7 @@ import {
   getMySessions,
   getWallet,
   idleGraceLeftMs,
+  runningCost,
 } from '../api/charging';
 import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
@@ -216,7 +217,7 @@ export default function DriverDashboardPage() {
                 <span className="dv-figure__num">{kwh(open.energyKwh)}</span>
                 <span className="dv-figure__unit">kWh</span>
               </div>
-              <p className="dv-hero__lead">Tạm tính {vnd((Number(open.energyKwh) || 0) * open.unitPrice)}</p>
+              <p className="dv-hero__lead">Tạm tính {vnd(runningCost(open))}</p>
             </>
           )}
           <div className="dv-hero__actions">
