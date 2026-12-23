@@ -483,6 +483,7 @@
   .lx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lx-foot__mid { grid-template-columns: 1fr 1fr; }
   .lx-foot__cta { flex-direction: column; align-items: flex-start; }
+  .lx-foot__copy { position: static; padding-top: 12px; }
 }
 @media (max-width: 60rem) {
   .lx-card--a, .lx-card--b, .lx-card--c, .lx-card--d { grid-column: span 6; }
@@ -503,7 +504,6 @@
   .lx-dial { flex-direction: column; align-items: flex-start; }
   .lx-map .lx-mk__card { left: 50%; top: calc(100% + 10px); translate: -50% 0; }
   .lx-foot__card { padding: 40px 24px 24px; }
-  .lx-foot__copy { left: 24px; }
 }
 @media (max-width: 399px) { .lx-spark { display: none; } }
 
@@ -518,7 +518,8 @@
 .lx-deco--cal { right: 20px; top: -26px; width: 110px; rotate: 6deg; animation-duration: 5.4s; }
 .lx-card:hover .lx-deco, .lx-mini:hover .lx-deco, .lx-hours:hover .lx-deco { transform: scale(1.08) rotate(-4deg); }
 .lx-role--owner img { width: 82%; right: -6%; top: 24px; }
-@media (max-width: 760px) { .lx-deco--clock, .lx-deco--cal { width: 84px; } .lx-hours h2 { padding-right: 70px; } }
+@media (max-width: 60rem) { .lx-deco--cal { right: 12px; width: 72px; } }
+@media (max-width: 760px) { .lx-deco--clock { width: 84px; } .lx-hours h2 { padding-right: 70px; } }
 
 /* ---------- Motion đợt 2 ---------- */
 /* Cuộn trang: cụm vật thể tản ra, tiêu đề lùi nhẹ (chỉ trình duyệt hỗ trợ scroll-timeline). */
@@ -600,6 +601,11 @@
   .lx-mascot--map { top: -40px; right: -12px; width: 110px; }
   .lx-mascot--steps { right: 20px; top: -104px; width: 88px; }
   .lx-mascot--foot { width: 52%; }
+}
+/* Điện thoại: chừa chỗ trên khung cho mascot ngồi, không thì nó che câu dưới tiêu đề */
+@media (max-width: 760px) {
+  .lx-journey .lx-head { margin-bottom: 92px; }
+  .lx-mascot--steps { top: -80px; width: 66px; }
 }
 /* Theo Phi: mascot footer cao bằng chiều cao pin, chỉ ló một góc; khung cắt theo bo góc footer */
 .lx-foot__peek { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: 40px; pointer-events: none; }

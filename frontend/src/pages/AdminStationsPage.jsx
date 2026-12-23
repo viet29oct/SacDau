@@ -364,6 +364,7 @@ export default function AdminStationsPage() {
                               value={t.prices[band]}
                               onChange={(e) => setTier(i, 'prices', { ...t.prices, [band]: e.target.value })}
                             />
+                            <p className="ops-tiers__vnd">{t.prices[band] !== '' && Number.isInteger(Number(t.prices[band])) && `${Number(t.prices[band]).toLocaleString('vi-VN')}đ`}</p>
                           </td>
                         ))}
                         <td className="num">

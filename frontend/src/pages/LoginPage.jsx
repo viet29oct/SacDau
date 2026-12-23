@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { afterAuthPath } from '../utils/roleDashboard';
 import Input from '../components/ui/Input';
@@ -9,7 +9,7 @@ import TurnstileWidget, { TURNSTILE_SITE_KEY } from '../components/auth/Turnstil
 import '../styles/ops.css';
 
 export default function LoginPage() {
-  const { login, clearLoggedOut } = useAuth();
+  const { user, login, clearLoggedOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const tiltRef = useRef(null);
@@ -47,8 +47,8 @@ export default function LoginPage() {
     setError('');
     setSubmitting(true);
     try {
-      const user = await login(form.email, form.password, captchaToken);
-      const target = afterAuthPath(location.state, user.role);
+      const me = await login(form.email, form.password, captchaToken);
+      const target = afterAuthPath(location.state, me.role);
       setDone(true);
       leaveTimer.current = setTimeout(() => navigate(target, { replace: true }), 1600);
     } catch (err) {
@@ -59,6 +59,9 @@ export default function LoginPage() {
       setSubmitting(false);
     }
   }
+
+  // Đã đăng nhập từ trước thì không cần form. Vừa đăng nhập ở đây thì để leaveTimer chuyển trang
+  if (user && !submitting && !done) return <Navigate to={afterAuthPath(location.state, user.role)} replace />;
 
   return (
     <div className={`ops-auth${done ? ' is-success' : ''}`} onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave}>

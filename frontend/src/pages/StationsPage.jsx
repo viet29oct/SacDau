@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getMyBookings, nextPriceChange } from '../api/charging';
 import { api } from '../api/client';
 import { useSocketEvent, useSocketResync } from '../api/socket';
@@ -40,10 +40,9 @@ function disabledReason(port) {
 
 const SNAP_ORDER = ['low', 'half', 'full'];
 
-const hhmm = (t) => {
-  const d = new Date(t);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
+// Giờ Việt Nam dù máy đặt múi giờ khác
+const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+const hhmm = (t) => vnTime.format(new Date(t));
 
 export default function StationsPage() {
   const { user } = useAuth();
@@ -60,7 +59,10 @@ export default function StationsPage() {
     return () => clearInterval(t);
   }, []);
 
-  const [selectedId, setSelectedId] = useState(null);
+  // Trạm đang xem nằm trong history state, không trên URL, để nút Back của trình duyệt về danh sách
+  const location = useLocation();
+  const navigate = useNavigate();
+  const selectedId = location.state?.stationId ?? null;
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
 
@@ -111,6 +113,7 @@ export default function StationsPage() {
   }, [isAdmin, showGaps, gaps]);
 
   const [sheetSnap, setSheetSnap] = useState('half'); // 'low' | 'half' | 'full'
+  const panelRef = useRef(null);
   const panelBodyRef = useRef(null);
   // Nút "Hỏi trợ lý" đứng ngay trên khối chú thích góc trái dưới: đo chiều cao khối đó để đặt nút (khối có thể xuống dòng hoặc có thêm chip)
   const shellRef = useRef(null);
@@ -208,29 +211,48 @@ export default function StationsPage() {
     () => stations?.find((s) => s.id === selectedId) ?? null,
     [stations, selectedId],
   );
-  async function openStation(id) {
+
+  function openStation(id) {
+    // Đang xem trạm khác thì thay bước hiện tại, để Back một lần luôn là về danh sách
+    navigate('/stations', { state: { stationId: id }, replace: selectedId !== null });
+  }
+
+  const shownId = useRef(selectedId);
+  // Theo location.key: chạm lại đúng ghim đang chọn vẫn phải mở tấm kéo và lấy trạng thái mới
+  useEffect(() => {
+    const before = shownId.current;
+    shownId.current = selectedId;
     setDetailError('');
     setHoldError(null);
-    setSelectedId(id);
-    setSheetSnap((prev) => (prev === 'low' ? 'half' : prev));
-    if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
+    const body = panelBodyRef.current;
+    if (body) body.scrollTop = 0;
 
-    try {
-      const fresh = await api.get(`/stations/${id}`);
-      if (fresh) {
-        setStations((list) => list?.map((s) => (s.id === id ? fresh : s)) ?? list);
-      }
-    } catch (err) {
-      setDetailError(err.message || 'Không làm mới được trạng thái trạm.');
+    // Nút vừa bấm đã biến mất cùng khung cũ, không đưa focus vào khung mới thì nó rơi về đầu trang.
+    // preventScroll vì trình duyệt cuộn cả .st-shell khi tấm kéo đang nằm lệch xuống dưới màn hình
+    if (before !== selectedId) {
+      const row = selectedId === null && body?.querySelector(`[data-station="${before}"]`);
+      if (row) body.scrollTop = row.offsetTop - body.offsetTop - 12;
+      (row || panelRef.current)?.focus({ preventScroll: true });
     }
-  }
 
-  function closeStation() {
-    setSelectedId(null);
-    setDetailError('');
-    setHoldError(null);
-    setSheetSnap((prev) => (prev === 'full' ? 'half' : prev));
-  }
+    if (selectedId === null) {
+      setSheetSnap((prev) => (prev === 'full' ? 'half' : prev));
+      return undefined;
+    }
+    setSheetSnap((prev) => (prev === 'low' ? 'half' : prev));
+    let cancelled = false;
+    api
+      .get(`/stations/${selectedId}`)
+      .then((fresh) => {
+        if (fresh) setStations((list) => list?.map((s) => (s.id === selectedId ? fresh : s)) ?? list);
+      })
+      .catch((err) => {
+        if (!cancelled) setDetailError(err.message || 'Không làm mới được trạng thái trạm.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [location.key, selectedId]);
 
   async function holdPort(port) {
     setHoldBusy(true);
@@ -461,6 +483,8 @@ export default function StationsPage() {
 
       {/* Panel nổi bên phải (máy tính) / tấm kéo 3 nấc (điện thoại) */}
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         className={`st-panel st-panel--${sheetSnap} keep-motion`}
         aria-label={selected ? `Chi tiết ${selected.name}` : 'Danh sách trạm sạc'}
       >
@@ -505,7 +529,7 @@ export default function StationsPage() {
           <div ref={panelBodyRef} className="st-panel__body st-step-view keep-motion">
             <div className="st-detail-head">
               <div className="st-detail-nav">
-                <button type="button" className="st-back keep-motion" onClick={closeStation}>
+                <button type="button" className="st-back keep-motion" onClick={() => navigate(-1)}>
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                     <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
@@ -514,7 +538,7 @@ export default function StationsPage() {
               </div>
 
               <div className="st-detail-title">
-                <h2 className="st-panel__title">{selected.name}</h2>
+                <h1 className="st-panel__title">{selected.name}</h1>
                 <div className="st-detail-meta">
                   <span
                     className={`st-pill num st-pill--${
@@ -562,9 +586,9 @@ export default function StationsPage() {
 
             <section className="st-step" aria-labelledby="st-step-ports">
               <div className="st-step__head">
-                <h3 id="st-step-ports" className="st-step__title">
+                <h2 id="st-step-ports" className="st-step__title">
                   {isDriver ? 'Chọn cổng sạc' : 'Trạng thái cổng sạc'}
-                </h3>
+                </h2>
               </div>
 
               <div className="st-ports">
@@ -642,14 +666,10 @@ export default function StationsPage() {
                   {isLive ? 'cập nhật trực tiếp' : freshAt ? `dữ liệu lúc ${hhmm(freshAt)}` : 'chưa có dữ liệu'}
                 </p>
               </div>
-              {isLive ? (
+              {isLive && (
                 <span className="st-live-badge" aria-label="Đang cập nhật trực tiếp">
                   <i className="st-live-dot keep-motion" aria-hidden="true" />
                   Live
-                </span>
-              ) : (
-                <span className="st-live-badge st-live-badge--off" title="Chưa nhận được cập nhật trực tiếp từ trạm">
-                  {freshAt ? hhmm(freshAt) : '—'}
                 </span>
               )}
             </div>
@@ -722,6 +742,7 @@ export default function StationsPage() {
                       <button
                         type="button"
                         className={`st-row keep-motion${isDim ? ' st-row--dim' : ''}${isActive ? ' st-row--active' : ''}`}
+                        data-station={st.id}
                         aria-label={`${st.name}, ${metaParts}`}
                         onClick={() => openStation(st.id)}
                       >

@@ -1296,6 +1296,8 @@
 .ops-kpi--forest .ops-kpi__unit { color: var(--color-ink-2); }
 .ops-kpi--forest .ops-kpi__value { color: var(--color-green-2); }
 
+.ops-tiers td { vertical-align: top; }
+.ops-tiers__vnd { min-height: 1lh; margin: 2px 0 0; color: var(--color-ink-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .ops-tiers__note { margin-block: 12px; }
 .ops-tiers__note ~ .ops-banner { margin-bottom: 12px; }
 

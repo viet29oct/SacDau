@@ -57,6 +57,7 @@ npm ci
 npm run migrate:up
 npm run create-admin -- "Tên Admin" admin@example.com matkhau123
 npm run seed:bac-ninh -- quanly.bacninh@sacdau.vn matkhau123   # 46 trạm OSM Bắc Ninh (BN001…BN046) gán cho owner này, dời ST01 về cổng ĐH Điện lực
+npm run kb:load                            # nạp tài liệu cho trợ lý AI; cần GEMINI_API_KEY để có embedding, thiếu key thì trợ lý chỉ trả lời câu đơn giản
 npm run dev                                # http://localhost:3000/health
 
 # 5. Frontend (terminal khác)

@@ -197,7 +197,7 @@ export default function SessionHistoryPage() {
                               type="button"
                               className="hs-tbl__toggle"
                               aria-expanded={isOpen}
-                              aria-controls={panelId}
+                              aria-controls={isOpen ? panelId : undefined}
                               aria-label={`Phiên #${s.id}`}
                               onClick={(e) => {
                                 e.stopPropagation();

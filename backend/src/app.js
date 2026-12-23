@@ -14,6 +14,7 @@ const sessionsRouter = require('./routes/sessions');
 const walletRouter = require('./routes/wallet');
 const paymentsRouter = require('./routes/payments');
 const incidentsRouter = require('./routes/incidents');
+const assistantRouter = require('./routes/assistant');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { logger } = require('./logger');
 const { frontendOrigins } = require('./config/frontendOrigins');
@@ -46,6 +47,7 @@ app.use(sessionsRouter);
 app.use(walletRouter);
 app.use(paymentsRouter);
 app.use(incidentsRouter);
+app.use(assistantRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   END_REASON_LABEL,
   END_REASON_TEXT,
+  FALLBACK_CONFIG,
   IDLE_FEE_REASONS,
   cancelBooking,
   findActiveHold,
   findOpenSession,
+  getConfigOrDefault,
   getMyBookings,
   getMySessions,
   getWallet,
@@ -21,26 +23,22 @@ import '../styles/driver.css';
 // Trang chủ tài xế (luồng sạc bằng ví): một thẻ lớn nói "việc cần làm lúc này".
 // Thứ tự ưu tiên: đang sạc > chờ rút súng > đang giữ trụ > số dư thấp > chưa có gì.
 
-const MIN_BALANCE = 20000;
-const IDLE_GRACE_MINUTES = 15;
-const IDLE_FEE_PER_MIN = 1000;
-const IDLE_FEE_CAP = 100000;
 const ALERTS_SHOWN = 3;
 const RECENT_SHOWN = 3;
 
 const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 const kwh = (n) => (Number(n) || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const pad = (n) => String(n).padStart(2, '0');
-const sameDay = (a, b) => a.toDateString() === b.toDateString();
+// dd/mm/yyyy theo giờ Việt Nam dù máy đặt múi giờ khác
+const vnDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' });
 
-// "hôm nay", "mai", hoặc "T7 13/12"
+// "hôm nay" hoặc "T7 13/12"
 function dayLabel(d, now) {
-  if (sameDay(d, now)) return 'hôm nay';
-  const tmr = new Date(now);
-  tmr.setDate(now.getDate() + 1);
-  if (sameDay(d, tmr)) return 'mai';
-  const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()];
-  return `${wd} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  const date = vnDate.format(d);
+  if (date === vnDate.format(now)) return 'hôm nay';
+  const [day, month, year] = date.split('/');
+  const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(year, month - 1, day).getDay()];
+  return `${wd} ${day}/${month}`;
 }
 
 const mmss = (ms) => {
@@ -95,18 +93,19 @@ function useScrollReveal(ref, trigger) {
 
 
 // Dòng phí chiếm chỗ, cùng cách tính với thẻ "finished" ở trang sạc
-function idleLine(session, now) {
-  if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return 'Không tính phí chiếm chỗ';
-  const left = idleGraceLeftMs(session, now.getTime(), IDLE_GRACE_MINUTES);
-  if (left > 0) return `Sau ${mmss(left)} sẽ tính phí chiếm chỗ ${vnd(IDLE_FEE_PER_MIN)}/phút`;
-  const fee = Math.min(Math.floor(-left / 60000) * IDLE_FEE_PER_MIN, IDLE_FEE_CAP);
-  return `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(IDLE_FEE_CAP)})`;
+function idleFee(session, now, config) {
+  if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return { text: 'Không tính phí chiếm chỗ', counting: false };
+  const left = idleGraceLeftMs(session, now.getTime(), config.idleGraceMinutes);
+  if (left > 0) return { text: `Sau ${mmss(left)} sẽ tính phí chiếm chỗ ${vnd(config.idleFeePerMin)}/phút`, counting: true };
+  const fee = Math.min(Math.floor(-left / 60000) * config.idleFeePerMin, config.idleFeeCap);
+  return { text: `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(config.idleFeeCap)})`, counting: false };
 }
 
 export default function DriverDashboardPage() {
   const { user } = useAuth();
   const [sessions, setSessions] = useState(null);
   const [wallet, setWallet] = useState(null);
+  const [config, setConfig] = useState(FALLBACK_CONFIG);
   const [bookings, setBookings] = useState([]);
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState('');
@@ -115,7 +114,8 @@ export default function DriverDashboardPage() {
   const historyRef = useRef(null);
 
   const load = useCallback(async () => {
-    const [s, w, b] = await Promise.all([getMySessions(), getWallet(), getMyBookings().catch(() => [])]);
+    const [s, w, b, cfg] = await Promise.all([getMySessions(), getWallet(), getMyBookings().catch(() => []), getConfigOrDefault()]);
+    setConfig(cfg);
     setSessions(s);
     setWallet(w);
     setBookings(b);
@@ -151,7 +151,7 @@ export default function DriverDashboardPage() {
   if (open && (open.state === 'starting' || open.state === 'charging')) kind = 'charging';
   else if (open?.state === 'finished') kind = 'finished';
   else if (hold) kind = 'held';
-  else if (ready && balance < MIN_BALANCE) kind = 'low';
+  else if (ready && balance < config.minBalance) kind = 'low';
 
   const now = useNow(kind === 'finished' || kind === 'held' ? 1000 : 30e3);
   useScrollReveal(historyRef, ready ? kind : '');
@@ -231,24 +231,27 @@ export default function DriverDashboardPage() {
       );
       break;
     }
-    case 'finished':
+    case 'finished': {
+      const fee = idleFee(open, now, config);
       title = <>Đã dừng sạc, hãy <em>rút súng</em></>;
       hero = (
         <section className="dv-hero dv-hero--ready" aria-labelledby="dv-hero-h">
           <p id="dv-hero-h" className="dv-hero__lead">{END_REASON_TEXT[open.endReason] ?? '—'}</p>
-          <p className="dv-hero__heads-up" role="timer">{idleLine(open, now)}</p>
+          {/* .dv-main là vùng aria-live: không tắt ở dòng đếm ngược thì trình đọc màn hình đọc lại mỗi giây */}
+          <p className="dv-hero__heads-up" role={fee.counting ? 'timer' : undefined} aria-live={fee.counting ? 'off' : undefined}>{fee.text}</p>
           <div className="dv-hero__actions">
             <Link to={`/sac/${open.portCode}`} className="btn btn--primary dv-cta">Mở trang sạc</Link>
           </div>
         </section>
       );
       break;
+    }
     case 'held':
       title = <>Trụ <em>{hold.portCode}</em> đang giữ cho bạn</>;
       hero = (
         <section className="dv-hero dv-hero--ready" aria-labelledby="dv-hero-h">
           <p id="dv-hero-h" className="dv-hero__lead">{hold.stationName}</p>
-          <p className="dv-hero__heads-up" role="timer">Còn {mmss(new Date(hold.endTime) - now)}</p>
+          <p className="dv-hero__heads-up" role="timer" aria-live="off">Còn {mmss(new Date(hold.endTime) - now)}</p>
           <p className="dv-hero__note">Tới nơi, cắm súng rồi bấm Bắt đầu sạc trước khi hết giờ.</p>
           {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
           <div className="dv-hero__actions">
@@ -262,7 +265,7 @@ export default function DriverDashboardPage() {
       title = <>Số dư thấp: <em>{vnd(balance)}</em></>;
       hero = (
         <section className="dv-hero dv-hero--debt" aria-labelledby="dv-hero-h">
-          <p id="dv-hero-h" className="dv-hero__lead">Cần tối thiểu {vnd(MIN_BALANCE)} để sạc</p>
+          <p id="dv-hero-h" className="dv-hero__lead">Cần tối thiểu {vnd(config.minBalance)} để sạc</p>
           <div className="dv-hero__actions">
             <Link to="/vi" className="btn btn--primary dv-cta">Nạp tiền</Link>
           </div>
@@ -274,7 +277,7 @@ export default function DriverDashboardPage() {
       hero = (
         <section className="dv-hero dv-hero--idle" aria-label="Bắt đầu sạc">
           <p className="dv-hero__lead">Mỗi trụ có mã in sẵn, ví dụ ST01-1.</p>
-          <p className="dv-hero__note">Quét QR bằng camera điện thoại hoặc nhập mã để mở trang sạc. Ví cần tối thiểu 20.000đ.</p>
+          <p className="dv-hero__note">Quét QR bằng camera điện thoại hoặc nhập mã để mở trang sạc. Ví cần tối thiểu {vnd(config.minBalance)}.</p>
           <div className="dv-hero__actions">
             <Link to="/sac" className="btn btn--primary dv-cta">Nhập mã cổng</Link>
             <Link to="/stations" className="link">Tìm trạm</Link>
@@ -310,7 +313,7 @@ export default function DriverDashboardPage() {
           <section className="dv-card">
             <p className="dv-card__label">Số dư ví</p>
             <p className="dv-card__big">{vnd(balance)}</p>
-            <Link to="/vi" className="link">Ví</Link>
+            <Link to="/vi" className="link">Nạp tiền</Link>
           </section>
         </aside>
 

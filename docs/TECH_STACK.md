@@ -57,11 +57,12 @@ Topic, payload, ý nghĩa trạng thái: `contracts.md` mục 1. **Không** dùn
 | Log | `pino` + `pino-http`; `src/services/audit.js` ghi thao tác nhạy cảm vào `audit_logs` | ✅ |
 | Biến môi trường | `dotenv` | ✅ |
 | Hằng số nghiệp vụ | `src/config/rules.js` (mức ví, phí chiếm chỗ, giữ trụ, mức chia đối tác, các mốc thời gian) | ✅ |
+| Trợ lý AI | Gemini API gọi REST bằng `fetch` có sẵn, không thêm gói npm: `gemini-3.5-flash-lite` (Interactions API, `store: false`) và `gemini-embedding-2` (768 chiều). Vector lưu ở `kb_chunks`, tính độ giống trong Node nên không cần pgvector | ✅ |
 | Job định kỳ | `src/services/scheduler.js` (lệnh quá hạn, hết giờ giữ trụ, phiên mất tín hiệu, nạp ví hết hạn, watchdog offline) | ✅ |
 | Test | `jest` + `supertest` trên DB thật `sacdau_test` | ✅ |
 | Tài liệu API | `swagger-ui-express` + OpenAPI | 🕓 |
 
-Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`, `price_tiers`, `wallet_transactions`, `device_commands`. Extension `postgis` + `btree_gist` (exclusion constraint chống 2 người giữ cùng cổng).
+Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `charging_sessions`, `telemetry`, `audit_logs`, `payments`, `incidents`, `price_tiers`, `wallet_transactions`, `device_commands`, `kb_chunks`. Extension `postgis` + `btree_gist` (exclusion constraint chống 2 người giữ cùng cổng).
 
 ### 3.3 Thanh toán
 

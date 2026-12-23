@@ -16,7 +16,7 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 - Theo dõi kWh và số tiền real-time, nhận cảnh báo pin đầy / phí chiếm chỗ (khi đang mở trang)
 - Ví trả trước: nạp qua VNPay, xem lịch sử cộng trừ
 - Giữ trụ miễn phí 30 phút
-- Trợ lý hỏi đáp trên trang Trạm sạc: trả lời theo luật viết sẵn, không gọi dịch vụ AI bên ngoài
+- Trợ lý hỏi đáp ở trang Tìm trạm và trang chủ: câu đơn giản trả lời theo luật viết sẵn, câu phức tạp do AI (Gemini) trả lời dựa trên tài liệu của SacDau (RAG) và dữ liệu trạm, giá lấy từ API. AI chỉ đọc, không thao tác thay tài xế
 
 **Đối tác mặt bằng** (`owner`, admin tạo — không tự đăng ký)
 - Xem trạng thái, phiên sạc, sự cố, doanh thu của trạm mình
@@ -45,7 +45,7 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 |---|---|
 | IoT | ESP32/Wokwi ↔ MQTT 2 chiều (user/password + ACL theo trạm, lệnh có mã chống chạy lặp và trả lời) ↔ backend; điều khiển relay; tự ngắt an toàn tại chỗ; mô phỏng fault, phát hiện offline bằng heartbeat |
 | Ngôn ngữ kịch bản | REST API (Express), WebSocket real-time, state machine phiên sạc, job định kỳ (lệnh quá hạn, hết hạn giữ trụ, watchdog) |
-| Web an toàn | JWT/RBAC/validate/rate-limit; case study SQL Injection (1 endpoint thử nghiệm cố ý lỗi, chứng minh bằng `sqlmap`, vá bằng tham số hoá); verify HMAC + so số tiền ở VNPay IPN; chống dò email qua thời gian phản hồi; chống IDOR theo `owner`; chống cộng ví 2 lần khi IPN lặp; sổ ví chỉ thêm, không sửa; chống race condition bằng unique index/exclusion constraint; ACL chặn trạm đọc/ghi lệnh của trạm khác; thu hồi quyền tức thì khi khoá tài khoản; WebSocket có xác thực; captcha Cloudflare Turnstile ở đăng nhập/đăng ký |
+| Web an toàn | JWT/RBAC/validate/rate-limit; case study SQL Injection (1 endpoint thử nghiệm cố ý lỗi, chứng minh bằng `sqlmap`, vá bằng tham số hoá); verify HMAC + so số tiền ở VNPay IPN; chống dò email qua thời gian phản hồi; chống IDOR theo `owner`; chống cộng ví 2 lần khi IPN lặp; sổ ví chỉ thêm, không sửa; chống race condition bằng unique index/exclusion constraint; ACL chặn trạm đọc/ghi lệnh của trạm khác; thu hồi quyền tức thì khi khoá tài khoản; WebSocket có xác thực; captcha Cloudflare Turnstile ở đăng nhập/đăng ký; chống prompt injection ở trợ lý AI (tool chỉ đọc, không gửi dữ liệu cá nhân, kiểm câu trả lời) |
 | GIS | Buffer vùng phục vụ + tìm khoảng trống phủ sóng; nearest neighbor; đếm điểm trong vùng phục vụ |
 
 Khi viết báo cáo, mỗi người lập 1 bảng "kỹ thuật đã làm → mục yêu cầu trong đề cương môn", trỏ đúng vào code/kết quả.
@@ -63,4 +63,4 @@ Ghi lại để không ai đề xuất lại giữa đường. Muốn thêm lạ
 - Routing thật tới trạm (OSRM/pgRouting) — dùng đường chim bay
 - Quên/đặt lại mật khẩu (phải gửi email: thêm thư viện, cấu hình SMTP)
 - Web push, email thông báo (xe đầy pin, phí chiếm chỗ): cảnh báo chỉ đi qua WebSocket khi trang đang mở
-- Đánh giá trạm, chatbot gọi AI (trợ lý hiện có chỉ dùng luật viết sẵn), app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường
+- Đánh giá trạm, app mobile/PWA, gói VIP, gợi ý trạm theo tuyến đường
