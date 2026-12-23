@@ -22,4 +22,4 @@ Phiên dừng, chỉ trả phần điện đã ghi nhận. Muốn sạc tiếp t
 
 ## Không rút được súng hoặc cần người hỗ trợ
 
-Trạm không có người trực. Trợ lý chưa có số điện thoại hỗ trợ để cung cấp. Đừng cố giật súng: bấm Dừng trên trang sạc, chờ trụ ngắt điện rồi rút lại. Trụ có dấu hiệu cháy, khói hoặc rò điện thì tránh xa và gọi cứu hoả 114.
+Trạm không có nhân viên trực. Trợ lý chưa có số hotline hỗ trợ để cung cấp. Súng bị kẹt thì đừng cố giật: bấm Dừng trên trang sạc, chờ trụ ngắt điện rồi rút lại. Trụ có dấu hiệu cháy, khói hoặc rò điện thì tránh xa và gọi cứu hoả 114.

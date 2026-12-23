@@ -6,19 +6,46 @@ const CANARY = crypto.randomBytes(8).toString('hex');
 
 const MAX_REPLY_LENGTH = 1500;
 
-const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
-const PHONE = /(?<!\d)(?:\+?84|0)(?:[\s.-]?\d){8,9}(?!\d)/g;
-const CARD_NUMBER = /(?<!\d)\d(?:[\s-]?\d){11,18}(?!\d)/g;
+const HIDDEN = '[đã ẩn]';
+const SEPARATOR = '[\\s.()/–—-]{0,3}';
+const EMAIL = /[^\s@]+ {0,3}@ {0,3}[^\s@]+\.[^\s@]+/g;
+// Di động 10 số, số bàn 11 số, mã nước viết +84, 84, 0084, +84 (0)…; và số nước ngoài có dấu +
+const PHONE = new RegExp(
+  `(?<!\\d)\\(?(?:(?:(?:\\+|00)?84|0(?=[1-9]|${SEPARATOR}[2-9]))(?:${SEPARATOR}\\d){8,10}|\\+(?:${SEPARATOR}\\d){8,15})(?!\\d|:\\d)`,
+  'g',
+);
+const LONG_NUMBER = new RegExp(`(?<!\\d)\\d(?:${SEPARATOR}\\d){11,18}(?!\\d)`, 'g');
+// Ngày và số tiền có dấu chấm hàng nghìn, tách ra trước để không bị ghép với số bên cạnh thành số điện thoại hay số thẻ
+const DATE_OR_AMOUNT = new RegExp(
+  `((?<!\\d)\\d{1,2}[-/.]\\d{1,2}[-/.](?:19|20)\\d{2}(?![-/.]?\\d)|(?<![\\d+]${SEPARATOR})[1-9]\\d{0,2}(?:[.,]\\d{3}){1,2}(?![.,]?\\d))`,
+);
+
+// Số thẻ, số CCCD. Viết liền từ 12 số trở lên thì che; viết rời thì phải ra dáng số thẻ, vì "100000-200000" cũng đủ 12 số.
+const hideLongNumber = (match) => {
+  const groups = match.split(/\D+/);
+  const digits = groups.join('');
+  const isCard = digits.length >= 13 && groups[0].length >= 4 && !groups.every((group) => group.endsWith('00'));
+  const isCitizenId = digits.length === 12 && digits.startsWith('0');
+  return groups.length === 1 || isCard || isCitizenId ? HIDDEN : match;
+};
+
+const hideNumbers = (text) =>
+  text
+    .split(DATE_OR_AMOUNT)
+    .map((part, i) => (i % 2 ? part : part.replace(PHONE, HIDDEN).replace(LONG_NUMBER, hideLongNumber)))
+    .join('');
 
 // Chữ từ trình duyệt trước khi gửi sang Google: bỏ ký tự điều khiển, che thông tin liên lạc và số thẻ,
 // đổi < > để không giả được thẻ <tai_lieu>, <cau_hoi> của prompt.
+// NFKC đưa chữ số và @ kiểu fullwidth về dạng thường; ký tự vô hình phải xoá hẳn, để lại dấu cách là email bị tách đôi.
 const cleanInput = (text) =>
-  text
-    .normalize('NFC')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-    .replace(EMAIL, '[đã ẩn]')
-    .replace(CARD_NUMBER, '[đã ẩn]')
-    .replace(PHONE, '[đã ẩn]')
+  hideNumbers(
+    text
+      .normalize('NFKC')
+      .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+      .replace(/\p{Cc}/gu, ' ')
+      .replace(EMAIL, HIDDEN),
+  )
     .replace(/</g, '‹')
     .replace(/>/g, '›')
     .trim();

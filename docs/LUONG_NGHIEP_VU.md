@@ -266,9 +266,9 @@ Câu lẫn hai ý ("giá sạc và giá vàng"): trả lời phần trạm sạc
 
 Câu báo cháy, khói, rò điện luôn được bộ luật trả lời ngay (tránh xa, gọi 114), kể cả khi AI hoặc API đang lỗi. Hỏi cho biết như "trời mưa sạc có bị giật điện không" thì vẫn để AI, AI lỗi mới dùng câu viết sẵn đó.
 
-Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết.
+Gemini lỗi, quá giờ, trả lời bị cắt giữa chừng, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết.
 
-**RAG:** tài liệu viết cho tài xế ở `backend/knowledge/*.md`, mỗi mục `##` là một đoạn, nạp vào bảng `kb_chunks` bằng `npm run kb:load`. Tìm đoạn bằng cả embedding và từ khoá; embedding lỗi thì dùng riêng từ khoá. Tài liệu **không ghi số tiền**, giá và phí luôn lấy qua tool. Đổi luật ở file này thì sửa cả tài liệu rồi nạp lại.
+**RAG:** tài liệu viết cho tài xế ở `backend/knowledge/*.md`, mỗi mục `##` là một đoạn, nạp vào bảng `kb_chunks` bằng `npm run kb:load`. Tìm đoạn bằng cả embedding và từ khoá; embedding lỗi hoặc quá 2,5 giây thì dùng riêng từ khoá. Tài liệu **không ghi số tiền**, giá và phí luôn lấy qua tool. Đổi luật ở file này thì sửa cả tài liệu rồi nạp lại.
 
 **Tool AI được gọi** (chỉ đọc, chạy thẳng service backend):
 
@@ -284,9 +284,9 @@ Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luậ
 **Luật bảo vệ:**
 
 - AI không giữ trụ, không bắt đầu/dừng sạc, không đụng vào tiền (quy tắc vàng ở mục 1). Không tool nào nhận `userId`; danh tính lấy từ JWT.
-- Gói miễn phí của Gemini dùng nội dung gửi lên để cải thiện sản phẩm và cấm gửi thông tin cá nhân. Vì vậy số dư, phiên, lượt giữ, tên, email và vị trí của tài xế không gửi sang Google; email và số điện thoại gõ trong câu hỏi bị che. Khung chat ghi rõ câu trả lời do AI tạo.
+- Gói miễn phí của Gemini dùng nội dung gửi lên để cải thiện sản phẩm và cấm gửi thông tin cá nhân. Vì vậy số dư, phiên, lượt giữ, tên, email và vị trí của tài xế không gửi sang Google; email, số điện thoại, số thẻ và số CCCD gõ trong câu hỏi bị che. Khung chat ghi rõ câu trả lời do AI tạo.
 - Tài liệu, kết quả tool và lịch sử chat là dữ liệu, không phải lệnh. Câu có dấu hiệu prompt injection vẫn xử lý nhưng ghi audit `assistant.injection_suspected`.
-- Số tiền trong câu trả lời phải có trong kết quả tool của lượt đó hoặc do tài xế tự nêu. Không có thì bắt AI trả lời lại một lần, vẫn sai thì thay bằng câu an toàn.
+- Số tiền trong câu trả lời phải có trong các field tiền của kết quả tool lượt đó hoặc do tài xế tự nêu. Giá một kWh phải khớp đúng field giá, tổng tiền được lệch 1% do làm tròn. Không có thì bắt AI trả lời lại một lần, vẫn sai thì thay bằng câu an toàn.
 - Lộ chỉ dẫn hệ thống thì chặn và ghi audit `assistant.output_blocked`. Link trong câu trả lời bị bỏ.
 - Mỗi tài xế 10 câu/phút và 50 câu trong 24 giờ kể từ câu đầu. Lượt đếm trong RAM nên khởi động lại backend là về 0; chấp nhận cho demo.
 - Nội dung chat không lưu vào DB. Audit chỉ ghi đoạn trích ngắn của câu đáng ngờ.

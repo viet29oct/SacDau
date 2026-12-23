@@ -6,7 +6,7 @@ Giá mỗi kWh phụ thuộc công suất của trụ và khung giờ. Trụ cô
 
 ## Khung giờ thấp điểm, bình thường, cao điểm
 
-Thấp điểm từ 0h đến 6h hằng ngày. Cao điểm từ 17h30 đến 22h30, thứ 2 đến thứ 7. Các giờ còn lại là bình thường, kể cả chiều tối Chủ nhật. Ngày lễ tính như ngày thường. Muốn rẻ nhất thì sạc trong khung thấp điểm, ví dụ 23h vẫn là giá bình thường, phải sau 0h mới là thấp điểm.
+Thấp điểm là ban đêm, từ 0h đến 6h hằng ngày. Cao điểm từ 17h30 đến 22h30, thứ 2 đến thứ 7. Các giờ còn lại là bình thường, kể cả chiều tối Chủ nhật. Ngày lễ tính như ngày thường. Muốn rẻ nhất thì sạc trong khung thấp điểm, ví dụ 23h vẫn là giá bình thường, phải sau 0h mới là thấp điểm.
 
 ## Phiên sạc kéo qua hai khung giờ
 

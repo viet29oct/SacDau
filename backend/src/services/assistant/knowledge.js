@@ -4,6 +4,8 @@ const { normalize } = require('./text');
 
 const TOP_K = 4;
 const RRF_K = 60;
+// Embedding treo thì bỏ qua để dùng từ khoá, phần giờ còn lại dành cho AI trả lời
+const EMBED_TIMEOUT_MS = 2500;
 
 // Mỗi mục ## là một đoạn; phần trước ## đầu tiên là ghi chú cho người viết, không nạp
 const splitMarkdown = (source, markdown) =>
@@ -16,21 +18,32 @@ const splitMarkdown = (source, markdown) =>
       return { source, title: title.trim(), content: body.join('\n').trim() };
     });
 
+// Từ đệm đứng một mình thì đoạn nào cũng có, chỉ tính khi nằm trong cặp từ ("bao nhieu")
+const FILLERS = new Set(
+  'thi sao co khong ko la gi the nao duoc dc ma va bi roi minh toi cho o bao nhieu lam de'.split(' '),
+);
+
 // Từ đơn và cặp từ liền nhau: tiếng Việt bỏ dấu dễ trùng từ đơn, "rut sung" phân biệt tốt hơn "rut"
 const termsOf = (text) => {
   const words = normalize(text).split(' ').filter(Boolean);
-  return new Set([...words, ...words.slice(1).map((word, i) => `${words[i]} ${word}`)]);
+  return new Set([
+    ...words.filter((word) => !FILLERS.has(word)),
+    ...words.slice(1).map((word, i) => `${words[i]} ${word}`),
+  ]);
 };
 
-// Từ xuất hiện ở ít đoạn thì nặng điểm hơn
+// Từ xuất hiện ở ít đoạn thì nặng điểm hơn, trúng tiêu đề tính gấp đôi. Chia theo độ dài vì đoạn dài trúng nhiều từ
+// hơn chỉ do dài; 0.25/0.75 là mức hay dùng của BM25.
 const keywordScores = (question, chunks) => {
+  const titleTerms = chunks.map((chunk) => termsOf(chunk.title));
   const chunkTerms = chunks.map((chunk) => termsOf(`${chunk.title} ${chunk.content}`));
+  const averageSize = chunkTerms.reduce((sum, terms) => sum + terms.size, 0) / chunks.length;
   const scores = chunks.map(() => 0);
   for (const term of termsOf(question)) {
     const hits = chunkTerms.flatMap((terms, i) => (terms.has(term) ? [i] : []));
-    for (const i of hits) scores[i] += Math.log(1 + chunks.length / hits.length);
+    for (const i of hits) scores[i] += Math.log(1 + chunks.length / hits.length) * (titleTerms[i].has(term) ? 2 : 1);
   }
-  return scores;
+  return scores.map((score, i) => score / (0.25 + (0.75 * chunkTerms[i].size) / averageSize));
 };
 
 const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
@@ -52,8 +65,9 @@ const searchKnowledge = async (question, deadline) => {
 
   const rankings = [rankOf(keywordScores(question, chunks))];
   if (chunks.every((chunk) => chunk.embedding && chunk.embedding_model === gemini.EMBEDDING_MODEL)) {
-    // Embedding lỗi hoặc hết hạn mức thì còn từ khoá
-    const vector = await gemini.embedQuestion(question, deadline).catch(() => null);
+    // Embedding lỗi, treo hoặc hết hạn mức thì còn từ khoá
+    const embedDeadline = Math.min(deadline, Date.now() + EMBED_TIMEOUT_MS);
+    const vector = await gemini.embedQuestion(question, embedDeadline).catch(() => null);
     if (vector) rankings.push(rankOf(chunks.map((chunk) => dot(vector, chunk.embedding))));
   }
   return chunks

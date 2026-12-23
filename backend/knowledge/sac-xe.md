@@ -12,7 +12,7 @@ Mở mục "Sạc" trên web rồi nhập mã cổng in trên trụ, ví dụ ST
 
 ## Điều kiện để bắt đầu sạc
 
-Trạm đang hoạt động, cổng đang trống và không bị người khác giữ, tài xế không có phiên sạc nào khác chưa đóng, và ví đủ số dư tối thiểu. Mỗi tài khoản chỉ có 1 phiên sạc cùng lúc. Không đủ số dư thì trang sạc hiện nút nạp tiền.
+Trạm đang hoạt động; cổng ghi "Đang trống" hoặc "Đã cắm súng", chưa có phiên nào chạy và không bị người khác giữ; tài xế không có phiên sạc nào khác chưa đóng, và ví đủ số dư tối thiểu. Mỗi tài khoản chỉ có 1 phiên sạc cùng lúc. Không đủ số dư thì trang sạc hiện nút nạp tiền.
 
 ## Chọn số tiền và tự ngắt khi đủ
 

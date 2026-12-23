@@ -3,7 +3,7 @@ const { logAudit } = require('../audit');
 const gemini = require('./gemini');
 const guard = require('./guard');
 const { searchKnowledge } = require('./knowledge');
-const { moneyIn, numbersIn, unknownMoney } = require('./money');
+const { moneyFromTool, statedMoney, unknownMoney } = require('./money');
 const { DECLARATIONS, runTool } = require('./tools');
 
 const MAX_ROUNDS = 4;
@@ -75,7 +75,8 @@ const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory
 
   const cards = [];
   const toolsUsed = [];
-  const known = [message, ...history.filter((h) => h.role === 'user').map((h) => h.text)].flatMap(moneyIn);
+  const stated = [message, ...history.filter((h) => h.role === 'user').map((h) => h.text)].flatMap(statedMoney);
+  const known = { stated, prices: [], gaps: [], totals: [] };
   const input = [userInput(buildPrompt({ message, history, chunks }))];
   const finish = (reply, sources, outcome) => {
     logger.info({ ms: Date.now() - startedAt, tools: toolsUsed, outcome }, 'assistant');
@@ -85,7 +86,7 @@ const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory
   let corrected = false;
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
     const isLast = round === MAX_ROUNDS;
-    const { steps = [] } = await gemini.createInteraction({
+    const { status, steps = [] } = await gemini.createInteraction({
       system: SYSTEM_PROMPT,
       input,
       tools: DECLARATIONS,
@@ -93,6 +94,11 @@ const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory
       deadline,
     });
     onAnswered();
+    // Chạm max_output_tokens: câu cụt có thể đổi hẳn nghĩa ("không bị tính phí nếu"), để bộ luật ở frontend trả lời
+    if (status === 'incomplete') {
+      logger.warn({ round }, 'Gemini trả lời bị cắt giữa chừng');
+      throw gemini.unavailable();
+    }
 
     const calls = steps.filter((step) => step.type === 'function_call');
     if (calls.length > 0 && !isLast) {
@@ -103,7 +109,7 @@ const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory
             ? await runTool(call.name, call.arguments, { userId, cards })
             : { error: 'Gọi quá nhiều tool một lúc' };
         toolsUsed.push(call.name);
-        known.push(...numbersIn(result));
+        for (const [kind, amounts] of Object.entries(moneyFromTool(result, call.arguments))) known[kind].push(...amounts);
         input.push({
           type: 'function_result',
           name: call.name,

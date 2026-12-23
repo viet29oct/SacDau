@@ -18,7 +18,7 @@ Giữ mà không sạc tổng cộng 90 phút trong 24 giờ thì tạm thời k
 
 ## Trụ đang có người khác giữ
 
-Cổng ghi "Đang giữ chỗ" thì người khác chưa sạc được cho tới khi lượt giữ hết hạn hoặc bị huỷ. Tối đa 30 phút là trụ trống lại. Hãy chọn cổng khác hoặc chờ.
+Cổng ghi "Đang giữ chỗ" thì người khác chưa sạc được cho tới khi lượt giữ hết hạn hoặc bị huỷ. Mỗi lượt giữ tối đa 30 phút, nhưng người giữ mà tới sạc thì trụ còn bận tới khi họ sạc xong và rút súng. Cần sạc ngay thì nên chọn cổng khác.
 
 ## Đang giữ trụ này mà sạc ở trụ khác
 

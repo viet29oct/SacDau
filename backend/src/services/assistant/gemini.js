@@ -48,7 +48,8 @@ const post = async (path, body, deadline) => {
   }
 };
 
-// store: false để Google không giữ hội thoại; đổi lại mỗi vòng phải gửi đủ các step trước đó
+// store: false để Google không giữ hội thoại; đổi lại mỗi vòng phải gửi đủ các step trước đó.
+// max_output_tokens tính cả phần suy nghĩ, nên để rộng hơn nhiều so với câu trả lời 1-4 câu.
 const createInteraction = ({ system, input, tools, toolChoice, deadline }) =>
   post(
     '/interactions',
@@ -58,7 +59,7 @@ const createInteraction = ({ system, input, tools, toolChoice, deadline }) =>
       system_instruction: system,
       input,
       tools,
-      generation_config: { tool_choice: toolChoice, thinking_level: 'low', max_output_tokens: 1500 },
+      generation_config: { tool_choice: toolChoice, thinking_level: 'low', max_output_tokens: 3000 },
     },
     deadline,
   );
