@@ -346,7 +346,7 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 |---|---|---|---|
 | POST | `/auth/register` | `{ name, email, password, captchaToken }` — luôn tạo `driver` (field `role` nếu gửi chỉ chấp nhận `"driver"`) | `{ user }` + đặt cookie |
 | POST | `/auth/login` | `{ email, password, captchaToken }` | `{ user }` + đặt cookie |
-| POST | `/auth/refresh` | — (đọc cookie `sd_refresh`) | `{ user }` + đặt lại cookie `sd_access`. Lỗi thì xoá cả 2 cookie |
+| POST | `/auth/refresh` | — (đọc cookie `sd_refresh`) | `{ user }` + đặt lại cookie `sd_access`. Lỗi `401` (token hỏng hoặc hết hạn, tài khoản bị khoá hoặc đã xoá) thì xoá cả 2 cookie; lỗi khác (vd `500`) giữ nguyên cookie để gọi lại được |
 | POST | `/auth/logout` | — | `null`, xoá cả 2 cookie |
 | GET | `/users/me` | — | `User` |
 | GET | `/users` *(admin)* | — | `User[]` |

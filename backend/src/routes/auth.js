@@ -90,8 +90,9 @@ router.post(
       setAccessCookie(req, res, user);
       ok(res, { user: toUser(user) });
     } catch (err) {
-      // Refresh hỏng thì xoá luôn cookie, lần sau trình duyệt không gửi lại token chết
-      clearAuthCookies(req, res);
+      // Chỉ 401 mới xoá cookie (token chết, tài khoản khoá/đã xoá). DB lỗi thoáng qua mà cũng xoá
+      // thì người dùng bị đăng xuất oan dù refresh token còn hạn.
+      if (err instanceof AppError && err.status === 401) clearAuthCookies(req, res);
       throw err;
     }
   }),

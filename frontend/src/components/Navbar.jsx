@@ -84,13 +84,15 @@ export default function Navbar() {
               </NavLink>
             )}
           </nav>
-          <div className="app-nav__user">
-            <span className="pill">{roleLabel[user?.role] ?? user?.role}</span>
-            <span>{user?.name}</span>
-            <button type="button" onClick={handleLogout} className="btn btn--sm">
-              Đăng xuất
-            </button>
-          </div>
+          {user && (
+            <div className="app-nav__user">
+              <span className="pill">{roleLabel[user.role] ?? user.role}</span>
+              <span>{user.name}</span>
+              <button type="button" onClick={handleLogout} className="btn btn--sm">
+                Đăng xuất
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>
