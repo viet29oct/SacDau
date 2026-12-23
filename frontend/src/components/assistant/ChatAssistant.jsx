@@ -230,6 +230,17 @@ function loadState(userId) {
   return { userId, open: false, messages: [GREETING] };
 }
 
+// Câu đang chờ trả lời. Giữ ngoài component vì chuyển trang là component bị gỡ, còn request vẫn chạy:
+// trang mới chờ tiếp kết quả đó thay vì hỏi AI lần nữa.
+let pending = null;
+
+function startReply(userId, text, previous) {
+  const result = classify(text);
+  const answer = (result.local ? answerByRules(result) : answerByAi(text, result, previous)).then((a) => ({ at: Date.now(), ...a }));
+  pending = { userId, text, answer };
+  return answer;
+}
+
 export default function ChatAssistant() {
   const { user } = useAuth();
   const [state, setState] = useState(() => loadState(user?.id));
@@ -263,13 +274,15 @@ export default function ChatAssistant() {
     for (const m of MOODS) new Image().src = mascotSrc(m);
   }, [open]);
 
-  // Chuyển trang lúc đang tra cứu thì câu trả lời mất theo trang cũ: trả lời lại câu còn treo
+  // Chuyển trang lúc đang tra cứu: nhận tiếp câu trả lời đang chờ. Tải lại trang thì request cũ mất, phải hỏi lại
   const resumed = useRef(false);
   useEffect(() => {
     if (resumed.current || user?.role !== 'driver') return;
     resumed.current = true;
     const last = state.messages[state.messages.length - 1];
-    if (last?.from === 'me') reply(last.text, state.messages.slice(0, -1));
+    if (last?.from !== 'me') return;
+    const waiting = pending?.userId === user.id && pending.text === last.text;
+    showReply(waiting ? pending.answer : startReply(user.id, last.text, state.messages.slice(0, -1)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -294,17 +307,14 @@ export default function ChatAssistant() {
     if (!text || thinking) return;
     setInput('');
     push({ from: 'me', text });
-    reply(text, messages);
+    showReply(startReply(user.id, text, messages));
   }
 
-  async function reply(text, previous) {
-    const result = classify(text);
+  async function showReply(waiting) {
     setThinking(true);
-    const started = Date.now();
-    const answer = await (result.local ? answerByRules(result) : answerByAi(text, result, previous));
-    await wait(Math.max(0, MIN_THINK_MS - (Date.now() - started)));
+    const [answer] = await Promise.all([waiting, wait(MIN_THINK_MS)]);
     setThinking(false);
-    push({ from: 'bot', at: Date.now(), ...answer });
+    push({ from: 'bot', ...answer });
   }
 
   const last = messages[messages.length - 1];

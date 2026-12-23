@@ -87,6 +87,46 @@ describe('POST /assistant/chat: quyền và đầu vào', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  // Header ratelimit-* do limiter ghi sau cùng, tức giới hạn ngày
+  const left = (res) => Number(res.headers['ratelimit-remaining']);
+
+  it('lượt trong ngày: Gemini lỗi thì trả lại, Gemini đã trả lời thì không', async () => {
+    mockGemini({ status: 429 });
+    await ask('hi');
+    await ask({ message: '' });
+    jest.restoreAllMocks();
+    mockGemini(says('Chào bạn'));
+    expect(left(await ask('hi'))).toBe(49);
+    jest.restoreAllMocks();
+    // Trả lời vòng 1 rồi mới lỗi: hạn mức đã mất
+    mockGemini(calls('get_pricing'), { status: 429 });
+    expect((await ask('giá')).status).toBe(503);
+    jest.restoreAllMocks();
+    mockGemini(says('Chào bạn'));
+    expect(left(await ask('hi'))).toBe(47);
+  });
+
+  it('client ngắt kết nối giữa chừng vẫn mất lượt', async () => {
+    let answer;
+    const received = new Promise((resolve) => {
+      jest.spyOn(global, 'fetch').mockImplementation(() => {
+        resolve();
+        return new Promise((done) => {
+          answer = () => done({ ok: true, status: 200, json: async () => says('Chào bạn') });
+        });
+      });
+    });
+    const dropped = ask('hi');
+    dropped.end(() => {});
+    await received;
+    dropped.abort();
+    await new Promise((resolve) => setTimeout(resolve, 100)); // để server kịp thấy kết nối đóng
+    answer();
+    jest.restoreAllMocks();
+    mockGemini(says('Chào bạn'));
+    expect(left(await ask('hi'))).toBe(48);
+  });
+
   it('câu thứ 11 trong một phút -> 429', async () => {
     mockGemini(says('Chào bạn'));
     for (let i = 0; i < 10; i += 1) expect((await ask('hi')).status).toBe(200);

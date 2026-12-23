@@ -1,4 +1,4 @@
-const rateLimit = require('express-rate-limit');
+const { rateLimit, MemoryStore } = require('express-rate-limit');
 const { fail } = require('../utils/http');
 const rules = require('../config/rules');
 
@@ -41,10 +41,13 @@ const assistantMinuteLimiter = assistantLimiter(
   { windowMs: 60 * 1000, limit: rules.ASSISTANT_PER_MINUTE },
   'Bạn hỏi trợ lý AI hơi nhanh, chờ một phút rồi hỏi tiếp nhé',
 );
-// AI lỗi thì không tính vào lượt trong ngày
+const assistantDayStore = new MemoryStore();
 const assistantDayLimiter = assistantLimiter(
-  { windowMs: 24 * 60 * 60 * 1000, limit: rules.ASSISTANT_PER_DAY, skipFailedRequests: true },
+  { windowMs: 24 * 60 * 60 * 1000, limit: rules.ASSISTANT_PER_DAY, store: assistantDayStore },
   'Bạn đã dùng hết lượt hỏi trợ lý AI hôm nay',
 );
+// Route tự trả lại lượt khi câu hỏi chưa tốn hạn mức Gemini. Không dùng skipFailedRequests: nó trả lại cả khi
+// client ngắt kết nối giữa chừng, mà lúc đó Gemini đã nhận câu hỏi rồi.
+const refundAssistantDay = (userId) => assistantDayStore.decrement(String(userId));
 
-module.exports = { loginRateLimiter, registerRateLimiter, assistantMinuteLimiter, assistantDayLimiter };
+module.exports = { loginRateLimiter, registerRateLimiter, assistantMinuteLimiter, assistantDayLimiter, refundAssistantDay };

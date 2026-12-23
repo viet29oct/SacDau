@@ -57,7 +57,8 @@ const outputText = (steps) =>
     .join('')
     .trim();
 
-const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory = [] }) => {
+// onAnswered: gọi khi Gemini đã trả lời, tức là câu hỏi đã tốn hạn mức dù sau đó có lỗi
+const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory = [], onAnswered = () => {} }) => {
   if (!gemini.isConfigured()) throw gemini.unavailable();
   const startedAt = Date.now();
   const deadline = startedAt + TOTAL_TIMEOUT_MS;
@@ -91,6 +92,7 @@ const answerQuestion = async ({ userId, message: rawMessage, history: rawHistory
       toolChoice: isLast ? 'none' : 'auto',
       deadline,
     });
+    onAnswered();
 
     const calls = steps.filter((step) => step.type === 'function_call');
     if (calls.length > 0 && !isLast) {
