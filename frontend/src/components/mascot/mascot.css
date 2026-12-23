@@ -1,18 +1,48 @@
-.mascot { position: relative; flex: none; opacity: 0; pointer-events: none; user-select: none; transition: opacity var(--dur-short) var(--ease-out); }
-.mascot.is-ready { opacity: 1; }
+.mascot { position: relative; flex: none; opacity: 0; pointer-events: none; user-select: none; }
+/* Chỉ hiện dần, không mờ dần: lúc đổi tư thế mà mờ dần thì lộ ảnh mới đang tải dở */
+.mascot.is-ready { opacity: 1; transition: opacity var(--dur-short) var(--ease-out); }
 /* Gốc ở bàn chân: thở thì người nhô lên, chân và bóng dưới đất đứng yên */
 .mascot__rig { position: absolute; inset: 0; transform-origin: 50% 91%; }
 .mascot__layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Ảnh gốc vẽ khác cỡ nhau, căn cho đầu và chân trùng với hello. Số do cut_layers.py in ra */
+.mascot--thinking .mascot__rig { inset: 4.4% 3.2% 1.8% 2.9%; transform-origin: 50% 91.9%; }
+.mascot--found .mascot__rig { inset: 4.4% 4.2% 3.6% 3.9%; transform-origin: 50% 93.8%; }
+.mascot--oops .mascot__rig { inset: 1% 0.5% -0.2% 0.2%; transform-origin: 50% 90.3%; }
+.mascot--sleepy .mascot__rig { inset: 4.4% 4% 3.3% 3.7%; transform-origin: 50% 93.4%; }
 /* Vai: điểm (90, 154) trên ảnh gốc 320x320 */
 .mascot__layer--arm { transform-origin: 28.125% 48.125%; }
-.mascot__layer--blink { opacity: 0; }
+/* Vai của oops: (92, 162) và đối xứng bên kia */
+.mascot__layer--arm-left { transform-origin: 28.75% 50.625%; }
+.mascot__layer--arm-right { transform-origin: 71.25% 50.625%; }
+/* Chân mắt cười của found, hàng 101 */
+.mascot__layer--eyes { transform-origin: 50% 31.5%; }
+.mascot__layer--blink, .mascot__layer--glow { opacity: 0; }
+.mascot__zzz { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke: var(--color-green-2); }
+
+/* Nhịp sáng chỉ đổi độ trong suốt nên giảm chuyển động vẫn giữ (lớp ảnh có keep-motion để base.css không tắt) */
+.mascot.is-busy.is-ready .mascot__layer--glow { animation: mascot-glow 1.8s ease-in-out infinite; }
 
 /* Landing gắn keep-motion cho mọi thẻ nên luật chung ở base.css không tắt được, phải tự khai ở đây.
-   Giảm chuyển động thì chỉ còn hiện dần, không vẫy, không thở, không chớp mắt */
+   Giảm chuyển động thì chỉ còn hiện dần và nhịp sáng, không phần nào di chuyển */
 @media (prefers-reduced-motion: no-preference) {
   .mascot--hello.is-ready .mascot__layer--arm { animation: mascot-wave 2.2s ease-in-out 0.3s; }
   .mascot--hello.is-ready .mascot__rig { animation: mascot-breathe 3.2s ease-in-out 0.3s 3; }
   .mascot--hello.is-ready .mascot__layer--blink { animation: mascot-blink 3.2s linear 0.3s 3; }
+
+  .mascot--thinking.is-ready .mascot__rig { animation: mascot-lean 2.2s var(--ease-in-out) 0.3s; }
+
+  .mascot--found.is-ready .mascot__rig { animation: mascot-hop 0.9s ease-in-out 0.3s, mascot-breathe 3.2s ease-in-out 1.2s 3; }
+  .mascot--found.is-ready .mascot__layer--eyes { animation: mascot-squint 3.2s linear 1.2s 3; }
+
+  .mascot--oops.is-ready .mascot__rig { animation: mascot-shrug 1.5s ease-in-out 0.3s; }
+  .mascot--oops.is-ready .mascot__layer--arm-left { --lift: 8deg; animation: mascot-shrug-arm 1.5s ease-in-out 0.3s; }
+  .mascot--oops.is-ready .mascot__layer--arm-right { --lift: -8deg; animation: mascot-shrug-arm 1.5s ease-in-out 0.3s; }
+
+  .mascot--sleepy.is-ready .mascot__rig { animation: mascot-breathe 4.8s ease-in-out 0.3s 3; }
+  /* Bay xong thì chữ Z tắt hẳn */
+  .mascot--sleepy.is-ready .mascot__zzz path { animation: mascot-zzz 4.8s ease-in-out 0.3s 3 both; }
+  .mascot--sleepy.is-ready .mascot__zzz g:nth-child(2) path { animation-delay: 0.8s; }
+  .mascot--sleepy.is-ready .mascot__zzz g:nth-child(3) path { animation-delay: 1.3s; }
 }
 
 /* Không quá 9 độ về phía thân, hơn nữa là ngón cái chui ra sau thân */
@@ -32,4 +62,37 @@
 @keyframes mascot-blink {
   0%, 76%, 82%, 100% { opacity: 0; }
   77.5%, 80.5% { opacity: 1; }
+}
+/* Nghiêng bằng skew chứ không xoay: bàn chân và bóng dưới đất nằm yên */
+@keyframes mascot-lean {
+  0%, 100% { transform: skewX(0deg); }
+  35%, 65% { transform: skewX(4deg); }
+}
+@keyframes mascot-glow {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 0.9; }
+}
+@keyframes mascot-hop {
+  0%, 100% { transform: scale(1); }
+  22% { transform: scale(1.05, 0.92); }
+  50% { transform: scale(0.97, 1.06); }
+  76% { transform: scale(1.015, 0.98); }
+}
+/* Mắt found vốn đã nhắm cười, chớp là nheo lại */
+@keyframes mascot-squint {
+  0%, 74%, 84%, 100% { transform: scaleY(1); }
+  77%, 81% { transform: scaleY(0.45); }
+}
+@keyframes mascot-shrug {
+  0%, 100% { transform: scale(1); }
+  32%, 58% { transform: scale(0.992, 1.015); }
+}
+@keyframes mascot-shrug-arm {
+  0%, 100% { transform: none; }
+  32%, 58% { transform: translateY(-1.25%) rotate(var(--lift)); }
+}
+@keyframes mascot-zzz {
+  0% { opacity: 0; transform: translate(-4px, 8px) scale(0.7); }
+  30%, 60% { opacity: 1; }
+  100% { opacity: 0; transform: translate(4px, -8px) scale(1.1); }
 }
