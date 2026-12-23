@@ -1,8 +1,11 @@
 const request = require('supertest');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const pino = require('pino');
+const pinoHttp = require('pino-http');
 const app = require('../src/app');
 const pool = require('../src/db');
+const { REDACT } = require('../src/logger');
 const { frontendOrigins } = require('../src/config/frontendOrigins');
 const { createAdmin, createUser, readSetCookies, registerUser, resetDb } = require('./helpers');
 
@@ -313,5 +316,28 @@ describe('Chống CSRF: request ghi có cookie phải đến từ frontend', () 
     const { user, accessToken } = await registerUser();
     const res = await request(app).patch(`/users/${user.id}`).set('Authorization', `Bearer ${accessToken}`).send({ name: 'Script' });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('Log request', () => {
+  it('không ghi token ở header authorization, cookie, set-cookie', async () => {
+    const lines = [];
+    // Logger của app im lặng khi test, nên bọc thêm một lớp pino-http cùng cấu hình che
+    const logged = express();
+    logged.use(pinoHttp({ logger: pino({ redact: REDACT }, { write: (line) => lines.push(line) }) }), app);
+
+    await registerUser();
+    const login = await request(logged).post('/auth/login').send({ email: 'a@example.com', password: 'matkhau123' });
+    const cookies = readSetCookies(login);
+    await request(logged).get('/users/me').set('Authorization', `Bearer ${cookies.sd_access}`);
+    await request(logged).get('/users/me').set('Cookie', `sd_access=${cookies.sd_access}`);
+
+    const log = lines.join('');
+    expect(lines).toHaveLength(3);
+    expect(log).toContain('/users/me');
+    for (const token of [cookies.sd_access, cookies.sd_refresh]) {
+      expect(token).toMatch(/^ey/);
+      expect(log).not.toContain(token);
+    }
   });
 });
