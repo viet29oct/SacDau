@@ -73,8 +73,13 @@ export const laterSession = (prev, next) =>
   prev?.id === next.id && STATE_ORDER[prev.state] > STATE_ORDER[next.state] ? prev : next;
 // Ước tính cho trang sạc: kWh làm tròn xuống 3 số lẻ, phút làm tròn lên
 export const estimateCharge = (amount, pricePerKwh, maxPowerKw) => {
-  const kwh = Math.floor((amount / pricePerKwh) * 1000) / 1000;
+  const kwh = Math.floor((amount * 1000) / pricePerKwh) / 1000;
   return { kwh, minutes: Math.ceil((kwh / maxPowerKw) * 60) };
+};
+// Mốc đổi giá gần nhất trong các cổng (ms), null là không có
+export const nextPriceChange = (ports) => {
+  const times = ports.filter((p) => p.nextPrice?.from).map((p) => new Date(p.nextPrice.from).getTime());
+  return times.length ? Math.min(...times) : null;
 };
 export const pricesForPower = (tiers, maxPowerKw) =>
   [...tiers].sort((a, b) => b.minPowerKw - a.minPowerKw).find((t) => t.minPowerKw <= maxPowerKw)?.prices ?? null;

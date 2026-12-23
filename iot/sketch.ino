@@ -65,7 +65,7 @@ struct Port {
   bool plugged;
   long sessionId;              // NO_SESSION = null
   const char* stopReason;      // nullptr = null
-  float energyKwh;
+  double energyKwh;            // cộng dồn mỗi vòng loop vài phần triệu kWh, float làm tròn mất
   float maxEnergyKwh;
   float chargeKw;              // min(maxPowerKw của lệnh, MAX_POWER_KW)
   bool waiting;                // đã nhận start nhưng chưa cắm súng
@@ -199,7 +199,7 @@ bool publishStatus(Port &p) {
   else doc["stopReason"] = nullptr;
   float kw = currentPowerKw(p);
   doc["powerKw"] = roundf(kw * 100) / 100;
-  doc["energyKwh"] = roundf(p.energyKwh * 1000) / 1000;
+  doc["energyKwh"] = round(p.energyKwh * 1000) / 1000;
   if (isnan(temperature)) doc["temperature"] = nullptr;
   else doc["temperature"] = roundf(temperature * 10) / 10;
   if (isnan(humidity)) doc["humidity"] = nullptr;
@@ -279,7 +279,7 @@ void updateSession(Port &p, unsigned long nowMs, unsigned long deltaMs) {
       setStatus(p, "finished");
       return;
     }
-    p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0f);   // chỉ tăng trong phiên
+    p.energyKwh += currentPowerKw(p) * (deltaMs / 3600000.0);   // chỉ tăng trong phiên
     if (p.energyKwh >= p.maxEnergyKwh) {
       p.energyKwh = p.maxEnergyKwh;
       p.stopReason = "energy_limit";

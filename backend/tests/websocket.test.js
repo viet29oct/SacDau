@@ -87,6 +87,7 @@ it('session:update chỉ tới tài xế của phiên, quản lý trạm, admin;
     stationId: 'ST01',
     portId,
     status: 'charging',
+    serviceStatus: 'in_service',
     powerKw: 7,
     online: true,
     recordedAt: expect.any(String),

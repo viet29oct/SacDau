@@ -40,6 +40,7 @@ module.exports = {
 
   // Phiên sạc / thiết bị
   ENERGY_TOLERANCE_KWH: 0.05, // sai số làm tròn khi kiểm tra điện năng tăng vô lý
+  ENERGY_LATE_SECONDS: 10, // bản tin có thể tới trễ, contracts.md cho nhịp gửi tới 10 giây
   DEVICE_CLOCK_SKEW_MINUTES: 5,
   IDLE_POWER_KW: 0.1, // công suất <= mức này coi như xe đã đầy
   IDLE_DETECT_MINUTES: 5, // công suất thấp liên tục 5' -> báo xe đầy

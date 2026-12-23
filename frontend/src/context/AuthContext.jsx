@@ -8,6 +8,9 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Vừa bấm Đăng xuất thì ProtectedRoute không nhớ trang đang mở, để người đăng nhập sau không bị đưa vào đó
+  const [loggedOut, setLoggedOut] = useState(false);
+  const clearLoggedOut = useCallback(() => setLoggedOut(false), []);
 
   // Cookie HttpOnly nên JS không biết có đang đăng nhập không: cứ hỏi server, 401 (sau khi thử refresh) là chưa
   useEffect(() => {
@@ -21,6 +24,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password, captchaToken) => {
     const data = await api.post('/auth/login', { email, password, captchaToken });
     reconnectSocket();
+    setLoggedOut(false);
     setUser(data.user);
     return data.user;
   }, []);
@@ -28,6 +32,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(async ({ name, email, password, role, captchaToken }) => {
     const data = await api.post('/auth/register', { name, email, password, role, captchaToken });
     reconnectSocket();
+    setLoggedOut(false);
     setUser(data.user);
     return data.user;
   }, []);
@@ -41,11 +46,12 @@ export function AuthProvider({ children }) {
     } catch {
       // storage bị chặn thì cũng không có gì để xoá
     }
+    setLoggedOut(true);
     setUser(null);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, loggedOut, clearLoggedOut }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BAND_LABEL, END_REASON_LABEL, END_REASON_TEXT, OPEN_STATES, getMySessions } from '../api/charging';
-import { useSocketEvent } from '../api/socket';
+import { useSocketEvent, useSocketResync } from '../api/socket';
 import '../styles/history.css';
 
 // Lịch sử phiên sạc bằng ví (luồng mới)
@@ -59,6 +59,16 @@ export default function SessionHistoryPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Tải lại ngầm: lỗi thì giữ danh sách đang có, không hiện lỗi
+  useSocketResync(() => {
+    getMySessions()
+      .then((list) => {
+        setSessions(list);
+        setLoadError('');
+      })
+      .catch(() => {});
+  });
 
   useSocketEvent('session:update', (s) => {
     setSessions((list) => (list ? [s, ...list.filter((x) => x.id !== s.id)] : list));

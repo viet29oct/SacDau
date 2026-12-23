@@ -13,20 +13,23 @@ const router = Router();
 
 // YYYY-MM-DD là cả ngày theo giờ VN: from lấy đầu ngày, to lấy hết ngày.
 // Không xử lý riêng thì new Date('2026-11-30') là 00:00 UTC, lọc to=hôm nay ra gần như trống.
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_START = /^(\d{4}-\d{2}-\d{2})(T.*)?$/;
 const parseBound = (value, edge) => {
   if (!value) return null;
-  if (typeof value === 'string' && DATE_ONLY.test(value)) {
-    let day;
-    try {
-      day = vnDayRange(value);
-    } catch {
-      // Ngày không tồn tại (2026-02-30): trả Invalid Date để báo chung một câu với from=abc
-      return new Date(NaN);
-    }
-    return edge === 'from' ? day.from : new Date(day.to.getTime() - 1);
+  // Sai gì cũng trả Invalid Date để báo chung một câu
+  const match = typeof value === 'string' && DATE_START.exec(value);
+  if (!match) return new Date(NaN);
+  const year = Number(match[1].slice(0, 4));
+  if (year < 2000 || year > 2100) return new Date(NaN);
+  let day;
+  try {
+    // Kiểm cả chuỗi có giờ: new Date tự cuộn 2026-02-30T00:00:00Z sang tháng 3
+    day = vnDayRange(match[1]);
+  } catch {
+    return new Date(NaN);
   }
-  return new Date(value);
+  if (match[2]) return new Date(value);
+  return edge === 'from' ? day.from : new Date(day.to.getTime() - 1);
 };
 
 // from/to tùy chọn, dạng ISO 8601 hoặc YYYY-MM-DD

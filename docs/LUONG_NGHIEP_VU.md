@@ -63,7 +63,7 @@ Trụ công suất cao sạc nhanh hơn nên giá mỗi kWh cao hơn. Công su�
 
 - Giá **đã gồm VAT**, là giá tài xế thấy và bị trừ ví. Giá bán là giá mẫu để demo.
 - Tính theo **kWh**, không theo phút: xe nhận điện chậm thì khách không bị thiệt.
-- Mỗi kWh tính theo giá của lúc điện chạy vào xe. Phiên vắt qua mốc giờ thì chia: phần trước 17h30 tính giá bình thường, phần sau tính giá cao điểm. Bản tin vắt qua mốc thì chia kWh theo thời gian mỗi bên. Trụ mất mạng rồi tự ngắt thì chỉ chia trong 10 phút đầu, vì sau đó không còn điện.
+- Mỗi kWh tính theo giá của lúc điện chạy vào xe. Phiên vắt qua mốc giờ thì chia: phần trước 17h30 tính giá bình thường, phần sau tính giá cao điểm. Bản tin vắt qua mốc thì chia kWh theo thời gian mỗi bên. Phiên kết thúc trong lúc trụ mất mạng thì server ước giờ ngắt điện = số kWh mới ÷ công suất gần nhất, tối đa 10 phút sau khi mất mạng (sau đó trụ đã tự ngắt), rồi chia trong khoảng đó. Số kWh lớn hơn mức chạy hết công suất trong 10 phút thì trụ vẫn sạc suốt, chỉ server mất bản tin, nên không áp mốc 10 phút.
 - Cả 3 giá chụp vào phiên lúc bắt đầu. Admin đổi giá không ảnh hưởng phiên đang chạy.
 - Ngày lễ chưa có lịch riêng, tính như ngày thường.
 
@@ -80,7 +80,7 @@ Trụ công suất cao sạc nhanh hơn nên giá mỗi kWh cao hơn. Công su�
 - Phí chiếm chỗ thuộc về công ty, không chia: đối tác tự quản mặt bằng của mình.
 - Trạm công ty tự vận hành (chưa gắn đối tác) thì phần đối tác bằng 0.
 
-Báo cáo tách doanh thu, phần đối tác, phần công ty; đối tác chỉ thấy các phiên bắt đầu lúc mình đang giữ trạm.
+Báo cáo tách doanh thu, phần đối tác, phần công ty. Đối tác chỉ thấy các phiên bắt đầu lúc mình đang giữ trạm, ở cả trang báo cáo lẫn trang vận hành.
 
 ## 4. Giữ trụ
 
@@ -155,7 +155,8 @@ Mạch báo lý do ngắt (`stopReason`), server đổi thành `endReason` để
 | Admin đóng tay | `manual_close` | Phiên được nhân viên đóng |
 
 - Dừng sạc → trừ tiền điện vào ví ngay, phiên sang `finished`. Rút súng → phiên `closed`.
-- Rút súng sau khi đã `finished` không ghi đè lý do trước đó.
+- **Trụ báo `fault` → phiên `closed` luôn**, dù đang sạc hay đang chờ rút súng. Trụ đang lỗi không báo được lúc rút súng, chờ thì khách không sang trụ khác được.
+- Rút súng sau khi đã `finished` không ghi đè lý do trước đó, kể cả khi trụ tự ngắt lúc mất mạng và bản tin đầu tiên sau đó đã là `idle`.
 - **Bấm Dừng khi trụ mất mạng:** quá 10 giây không có phản hồi → chốt tiền theo số đo cuối server đã nhận, đóng phiên, báo tài xế rút súng. Điện mạch cấp thêm sau đó công ty chịu.
 
 ## 7. Pin đầy và phí chiếm chỗ
@@ -166,6 +167,7 @@ Mạch báo lý do ngắt (`stopReason`), server đổi thành `endReason` để
 | Dừng vì `energy_limit`, `user_stop` hoặc `vehicle_full` mà chưa rút súng | **15 phút ân hạn**, sau đó phí chiếm chỗ 1.000đ/phút, **trần 100.000đ mỗi phiên**, trừ ví khi rút súng |
 | Dừng vì lý do khác | **Không tính phí chiếm chỗ** |
 | Trụ mất mạng trong lúc chờ rút súng | Chỉ tính phí tới bản tin cuối cùng server nhận được |
+| Trụ báo lỗi trong lúc chờ rút súng | Chỉ tính phí tới lúc trụ báo lỗi, kể cả khi súng vẫn cắm |
 
 Danh sách trên là danh sách **được** tính phí: thêm lý do dừng mới thì mặc định không tính, muốn tính phải ghi thêm vào đây.
 
@@ -179,7 +181,7 @@ Phí chiếm chỗ là khoản duy nhất có thể làm ví âm, tối đa kho�
 4. **Đối chiếu mỗi bản tin:** mạch báo `charging` mà server không muốn phiên đó chạy (id lạ, đã huỷ, đã chốt, đã bấm Dừng) → gửi lại `stop`. Lệnh `stop` bị mất vì thế được gửi lại. Id lạ thì cảnh báo thêm cho admin.
 5. `charging` thiếu `sessionId` là firmware cũ: không mở phiên, ghi log rõ.
 6. Phiên `starting` nhận `idle`/`plugged` → bỏ qua, đó là bản tin gửi trước khi mạch thực hiện lệnh. Phiên `charging` nhận bản tin không có `sessionId` → mạch đã khởi động lại, chốt theo số điện cuối.
-7. Điện năng chỉ tăng (lấy giá trị lớn hơn). Tăng vô lý, vượt công suất cổng × thời gian → bỏ giá trị đó, gắn `needsReview`.
+7. Điện năng chỉ tăng (lấy giá trị lớn hơn). Tăng vô lý, vượt công suất cổng × thời gian → bỏ giá trị đó, gắn `needsReview`. Thời gian tính từ lần gần nhất **nhận** được số điện, cộng 10 giây cho bản tin tới trễ, nên số đúng gửi sau đó vẫn được nhận.
 8. **Mất tín hiệu, phiên chưa chốt:** im lặng > 60 giây → cổng offline, mở `incident`. Có mạng lại thì nhận số kWh mới theo `sessionId` và tính tiền bình thường. Quá 30 phút → server tự chốt theo số đo cuối, gắn `needsReview`.
 9. **Phiên đã chốt là bất biến:** mạch báo kWh lớn hơn thì chỉ ghi phần chênh là hao hụt của công ty, gửi `stop` nếu còn cấp điện. Không trừ thêm ví, không mở lại phiên, không tính phí chiếm chỗ.
 10. Watchdog bỏ qua 90 giây đầu sau khi backend khởi động/kết nối lại broker, và bỏ qua cổng chưa từng gửi bản tin.
@@ -215,9 +217,9 @@ Cổng (mạch):  idle ─cắm─► plugged ─start─► charging ─ngắt 
               charging ─rút súng─► idle
               bất kỳ ─lỗi / ≥ 80°C─► fault ─hết lỗi─► idle hoặc plugged
 
-Phiên:        starting ─charging─► charging ─dừng─► finished ─rút súng─► closed
+Phiên:        starting ─charging─► charging ─dừng─► finished ─rút súng / trụ lỗi─► closed
               starting ─không trả lời / từ chối / không cắm / Dừng trước khi cắm─► cancelled
-              charging ─rút súng / mất tín hiệu 30 phút / trụ mất mạng mà bấm Dừng─► closed
+              charging ─rút súng / trụ lỗi / mất tín hiệu 30 phút / trụ mất mạng mà bấm Dừng─► closed
 
 Nạp tiền:     pending ─IPN─► success (cộng ví)
               pending ─hết hạn / thất bại─► failed ─IPN thành công đến muộn─► success (cộng ví)

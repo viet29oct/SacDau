@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../api/client';
 import {
@@ -73,6 +73,8 @@ export default function AdminStationsPage() {
   const [tierError, setTierError] = useState('');
   const [tierDone, setTierDone] = useState('');
   const [savingTiers, setSavingTiers] = useState(false);
+  // State chưa kịp khoá nút giữa hai lần bấm liền nhau
+  const savingTiersRef = useRef(false);
   const [powerEdit, setPowerEdit] = useState(null); // { portId, value, error }
   const [printId, setPrintId] = useState(null);
 
@@ -181,20 +183,34 @@ export default function AdminStationsPage() {
   const setTier = (i, key, value) => setTiers((list) => list.map((t, j) => (j === i ? { ...t, [key]: value } : t)));
 
   async function saveTiers() {
+    if (savingTiersRef.current) return;
     setTierError('');
     setTierDone('');
+    // Number('') ra 0 nên phải chặn ô trống trước khi đổi sang số
+    if (tiers.some((t) => [t.minPowerKw, ...PRICE_BANDS.map((b) => t.prices[b])].some((v) => !String(v).trim()))) {
+      setTierError('Hãy nhập đủ công suất và giá của từng bậc');
+      return;
+    }
+    savingTiersRef.current = true;
     setSavingTiers(true);
     try {
       await savePriceTiers(numericTiers);
       setTierDone('Đã lưu. Phiên đang chạy giữ giá cũ.');
+      // Giá từng cổng trong danh sách trạm lấy từ server
+      api.get('/stations/managed').then(setStations).catch(() => {});
     } catch (err) {
       setTierError(err.message);
     } finally {
+      savingTiersRef.current = false;
       setSavingTiers(false);
     }
   }
 
   async function savePower(st, port) {
+    if (!(Number(powerEdit.value) > 0)) {
+      setPowerEdit((e) => ({ ...e, error: 'Công suất phải lớn hơn 0 và không quá 360 kW' }));
+      return;
+    }
     setPowerEdit((e) => ({ ...e, error: '', busy: true }));
     try {
       const updated = await updatePortPower(port.id, Number(powerEdit.value));

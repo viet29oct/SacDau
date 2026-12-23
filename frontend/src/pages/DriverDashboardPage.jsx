@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   END_REASON_LABEL,
@@ -13,7 +13,7 @@ import {
   idleGraceLeftMs,
   runningCost,
 } from '../api/charging';
-import { useSocketEvent } from '../api/socket';
+import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
 import '../styles/driver.css';
@@ -54,7 +54,9 @@ const firstName = (name = '') => name.trim().split(/\s+/).pop() || 'bạn';
 // Đồng hồ chung của trang, nhảy mỗi giây chỉ khi cần đếm giây
 function useNow(stepMs) {
   const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Đổi nhịp thì mốc cũ có thể trễ tới 30 giây, lấy lại giờ trước khi vẽ
+    setNow(new Date());
     const t = setInterval(() => setNow(new Date()), stepMs);
     return () => clearInterval(t);
   }, [stepMs]);
@@ -123,6 +125,8 @@ export default function DriverDashboardPage() {
   useEffect(() => {
     load().catch((err) => setLoadError(err.message));
   }, [load]);
+
+  useSocketResync(() => load().catch(() => {}));
 
   useSocketEvent('session:update', (session) => {
     if (session.userId !== user?.id) return;

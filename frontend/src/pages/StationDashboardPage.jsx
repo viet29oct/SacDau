@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { useSocketEvent } from '../api/socket';
-import { END_REASON_LABEL, getStationSessions, laterSession, stopSession } from '../api/charging';
+import { useSocketEvent, useSocketResync } from '../api/socket';
+import { END_REASON_LABEL, getStationSessions, laterSession, nextPriceChange, stopSession } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import { isReserved, portState } from '../utils/portState';
 import PageErrorBoundary from '../components/PageErrorBoundary';
@@ -11,7 +11,6 @@ import '../styles/ops.css';
 
 const SESSIONS_SHOWN = 10;
 const ALERTS_SHOWN = 5;
-const MAX_PORT_POWER_KW = 22; // contracts.md mục 4, giới hạn kWh khi đóng tay
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
 const formatTime = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
@@ -81,6 +80,7 @@ function StationDashboardPageContent() {
   const [sessions, setSessions] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [loadedAt, setLoadedAt] = useState(null);
 
   const [incidents, setIncidents] = useState([]);
   const [incidentView, setIncidentView] = useState('open');
@@ -96,6 +96,7 @@ function StationDashboardPageContent() {
   const loadStations = useCallback(async () => {
     const list = await api.get('/stations/managed');
     setStations(list);
+    setLoadedAt(Date.now());
     setStationId((current) => current || (list[0] ? String(list[0].id) : ''));
   }, []);
 
@@ -121,12 +122,35 @@ function StationDashboardPageContent() {
     loadStationData(stationId).catch((err) => setLoadError(err.message));
   }, [stationId, loadStationData]);
 
+  useSocketResync(() => {
+    loadStations().catch(() => {});
+    if (stationId) loadStationData(stationId).catch(() => {});
+    loadIncidents(incidentView).catch(() => {});
+  });
+
+  // Trang mở qua mốc đổi giá thì tải lại giá. Cộng 5 giây phòng đồng hồ máy chạy nhanh hơn server.
+  const nextPriceAt = nextPriceChange(stations?.flatMap((s) => s.ports) ?? []);
+  useEffect(() => {
+    if (!nextPriceAt) return undefined;
+    const t = setTimeout(() => loadStations().catch(() => {}), Math.max(0, nextPriceAt - Date.now()) + 5000);
+    return () => clearTimeout(t);
+  }, [nextPriceAt, loadedAt, loadStations]);
+
   // port:update phát cho mọi trạm, chỉ lấy cổng thuộc trạm đang xem
   useSocketEvent('port:update', (p) => {
     setStations((list) =>
       list?.map((s) => ({
         ...s,
-        ports: s.ports.map((port) => (port.id === p.portId ? { ...port, status: p.status, online: p.online } : port)),
+        ports: s.ports.map((port) =>
+          port.id === p.portId
+            ? {
+                ...port,
+                status: p.status,
+                online: p.online,
+                ...(p.serviceStatus !== undefined ? { serviceStatus: p.serviceStatus } : {}),
+              }
+            : port,
+        ),
       })),
     );
   });
@@ -195,6 +219,10 @@ function StationDashboardPageContent() {
   async function submitForceClose(e) {
     e.preventDefault();
     startAction();
+    if (!closing.note.trim()) {
+      setActionError('Hãy nhập ghi chú');
+      return;
+    }
     setSubmitting(true);
     try {
       const closed = await api.post(`/sessions/${closing.session.id}/force-close`, {
@@ -230,6 +258,10 @@ function StationDashboardPageContent() {
   async function submitResolve(e) {
     e.preventDefault();
     startAction();
+    if (!resolving.note.trim()) {
+      setActionError('Hãy nhập ghi chú');
+      return;
+    }
     setSubmitting(true);
     try {
       await api.patch(`/incidents/${resolving.id}/resolve`, { note: resolving.note.trim() });
@@ -521,7 +553,7 @@ function StationDashboardPageContent() {
               <h3 className="ops-card__title">Đóng tay phiên #{closing.session.id}</h3>
               <p className="form-note">
                 Nhập số điện đọc trên công tơ của cổng. Hệ thống chỉ nhận từ {closing.session.energyKwh} kWh (số đo
-                cuối) tới số đo cuối cộng {MAX_PORT_POWER_KW} kW × thời gian mất tín hiệu. Thao tác được ghi audit.
+                cuối) tới số đo cuối cộng {portOf(closing.session.portId)?.maxPowerKw ?? '—'} kW × thời gian mất tín hiệu. Thao tác được ghi audit.
               </p>
               <Input
                 id="force-energy"

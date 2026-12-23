@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { query } = require('../db');
 const { authMiddleware, assertOwnerOrAdmin } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
+const { parseId } = require('../utils/ids');
 const { logAudit } = require('../services/audit');
 const { frontendOrigins } = require('../config/frontendOrigins');
 const vnpay = require('../services/vnpay');
@@ -13,8 +14,8 @@ const router = Router();
 // file này là các route VNPay gọi về và tra giao dịch.
 
 const parsePaymentId = (raw) => {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy giao dịch');
+  const id = parseId(raw);
+  if (!id) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy giao dịch');
   return id;
 };
 
@@ -23,6 +24,16 @@ const findPayment = async (id) => {
   const payment = rows[0];
   if (!payment) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy giao dịch');
   return payment;
+};
+
+// jsonb không nhận ký tự \u0000, query lạ vẫn phải ghi được log
+const cleanForLog = (value) => {
+  if (typeof value === 'string') return value.replaceAll('\u0000', '');
+  if (Array.isArray(value)) return value.map(cleanForLog);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [cleanForLog(k), cleanForLog(v)]));
+  }
+  return value;
 };
 
 // Lưu ý thứ tự route: các path cố định (/vnpay-return, /vnpay-ipn) phải khai báo TRƯỚC
@@ -36,7 +47,7 @@ router.get(
     const [frontendUrl] = frontendOrigins();
     const valid = vnpay.verifySignature(req.query);
     if (!valid) {
-      await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-return', query: req.query });
+      await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-return', query: cleanForLog(req.query) });
       res.redirect(`${frontendUrl}/payment-result?status=failed&reason=invalid_signature`);
       return;
     }
@@ -56,7 +67,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const params = req.query;
     if (!vnpay.verifySignature(params)) {
-      await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-ipn', params });
+      await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-ipn', params: cleanForLog(params) });
       res.json({ RspCode: '97', Message: 'Invalid signature' });
       return;
     }

@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const rules = require('../config/rules');
+const { MAX_ID } = require('../utils/ids');
 const { parseEmail, parseName, parsePassword } = require('../services/users');
 
 // Bọc lại các hàm validate tay đã có (giữ đúng quy tắc cũ: trim/lowercase email,
@@ -58,29 +59,42 @@ const updateUserSchema = z
 
 // --- Mô hình nghiệp vụ mới (1 công ty vận hành nhiều trạm) — xem docs/contracts.md ---
 
-const latField = z.number({ error: () => 'lat phải là số' }).gte(-90).lte(90);
-const lngField = z.number({ error: () => 'lng phải là số' }).gte(-180).lte(180);
-const stationNameField = z.string({ error: () => 'name là bắt buộc' }).trim().min(1).max(200);
+const numberIn = (min, max, message) => z.number({ error: () => message }).gte(min, message).lte(max, message);
+const idField = (message) => z.number({ error: () => message }).int(message).positive(message).max(MAX_ID, message);
+const textField = (max, message) =>
+  z.string({ error: () => message }).trim().min(1, message).max(max, message);
+
+const latField = numberIn(-90, 90, 'Vĩ độ phải từ -90 đến 90');
+const lngField = numberIn(-180, 180, 'Kinh độ phải từ -180 đến 180');
+const stationNameField = textField(200, 'Hãy nhập tên trạm (tối đa 200 ký tự)');
 // Mã trạm IoT gửi lên MQTT (vd "ST01"), khác với name hiển thị — xem contracts.md mục 1.
 // Chỉ chữ in hoa/số/gạch dưới: mã này nằm trong mã cổng trên QR (frontend luôn viết hoa, route
 // /ports/by-code chỉ nhận [A-Za-z0-9_]) và làm username MQTT, ký tự lạ thì QR không mở được.
-const stationCodeField = z
-  .string({ error: () => 'code là bắt buộc' })
-  .trim()
-  .min(1)
-  .max(50)
+const stationCodeField = textField(50, 'Hãy nhập mã trạm (tối đa 50 ký tự)')
   .regex(/^[A-Z0-9_]+$/, 'Mã trạm chỉ gồm chữ in hoa, số và dấu gạch dưới');
 
 // % tiền điện chia cho đối tác mặt bằng
-const partnerShareField = z.number().int().min(0).max(rules.MAX_PARTNER_SHARE_PERCENT);
+const PARTNER_SHARE_MESSAGE = `Phần chia cho đối tác phải là số nguyên từ 0 đến ${rules.MAX_PARTNER_SHARE_PERCENT}%`;
+const partnerShareField = numberIn(0, rules.MAX_PARTNER_SHARE_PERCENT, PARTNER_SHARE_MESSAGE).int(PARTNER_SHARE_MESSAGE);
+
+// Cột công suất chỉ giữ 2 số lẻ, nhận nhiều hơn thì DB làm tròn âm thầm
+const POWER_MESSAGE = 'Công suất cổng phải lớn hơn 0 và không quá 360 kW';
+const powerField = numberIn(0.01, 360, POWER_MESSAGE)
+  .refine((kw) => Math.round(kw * 100) / 100 === kw, 'Công suất chỉ nhận tối đa 2 số lẻ');
+
+const PORTS_MESSAGE = 'Trạm phải có từ 1 đến 50 cổng';
 
 const createStationSchema = z.object({
   name: stationNameField,
   code: stationCodeField,
   lat: latField,
   lng: lngField,
-  portsCount: z.number().int().min(1).max(50).optional(),
-  ports: z.array(z.object({ maxPowerKw: z.number().positive().max(360) })).min(1).max(50).optional(),
+  portsCount: numberIn(1, 50, PORTS_MESSAGE).int(PORTS_MESSAGE).optional(),
+  ports: z
+    .array(z.object({ maxPowerKw: powerField }, { error: () => PORTS_MESSAGE }), { error: () => PORTS_MESSAGE })
+    .min(1, PORTS_MESSAGE)
+    .max(50, PORTS_MESSAGE)
+    .optional(),
   partnerSharePercent: partnerShareField.optional(),
 });
 
@@ -96,41 +110,55 @@ const updateStationSchema = z
   });
 
 const assignOwnerSchema = z.object({
-  ownerId: z.number({ error: () => 'ownerId là bắt buộc' }).int().positive(),
+  ownerId: idField('Đối tác không hợp lệ'),
 });
 
 const portServiceSchema = z.object({
   serviceStatus: z.enum(['in_service', 'maintenance'], {
     error: () => 'serviceStatus phải là in_service hoặc maintenance',
   }),
-  reason: z.string().trim().max(500).optional(),
+  reason: z
+    .string({ error: () => 'Lý do tối đa 500 ký tự' })
+    .trim()
+    .max(500, 'Lý do tối đa 500 ký tự')
+    .optional(),
 });
 
 const createBookingSchema = z.object({
-  portId: z.number({ error: () => 'portId là bắt buộc' }).int().positive(),
+  portId: idField('Cổng không hợp lệ'),
 });
 
 const cancelBookingSchema = z.object({
-  reason: z.string().trim().min(1).max(500).optional(),
+  reason: textField(500, 'Lý do phải có 1-500 ký tự').optional(),
 });
 
 const forceCloseSchema = z.object({
-  energyKwh: z.number({ error: () => 'energyKwh phải là số' }).min(0).max(100000),
-  note: z.string({ error: () => 'note là bắt buộc' }).trim().min(1, 'note là bắt buộc').max(500),
+  energyKwh: numberIn(0, 100000, 'Số kWh phải là số từ 0 trở lên'),
+  note: textField(500, 'Hãy nhập ghi chú'),
 });
 
 // Luồng sạc 2 chiều (bản 20/12/2026): portCode dạng <mã trạm>-<số cổng>, vd ST01-1
+const PORT_CODE_MESSAGE = 'Mã cổng không đúng, ví dụ ST01-1';
+const AMOUNT_LIMIT_MESSAGE = 'Số tiền phải là số nguyên từ 1.000đ đến 10.000.000đ';
+const AMOUNT_MESSAGE = 'Số tiền phải là số nguyên';
 const startSessionSchema = z.object({
-  portCode: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9_]+-\d+$/),
-  amountLimit: z.number().int().min(1000).max(10000000).optional(),
+  portCode: z
+    .string({ error: () => PORT_CODE_MESSAGE })
+    .trim()
+    .min(3, PORT_CODE_MESSAGE)
+    .max(60, PORT_CODE_MESSAGE)
+    .regex(/^[A-Za-z0-9_]+-\d+$/, PORT_CODE_MESSAGE),
+  amountLimit: numberIn(1000, 10000000, AMOUNT_LIMIT_MESSAGE).int(AMOUNT_LIMIT_MESSAGE).optional(),
 });
 
-const topupSchema = z.object({ amount: z.number().int().positive() });
+const topupSchema = z.object({
+  amount: z.number({ error: () => AMOUNT_MESSAGE }).int(AMOUNT_MESSAGE).positive(AMOUNT_MESSAGE),
+});
 
-const portPowerSchema = z.object({ maxPowerKw: z.number().positive().max(360) });
+const portPowerSchema = z.object({ maxPowerKw: powerField });
 
 const resolveIncidentSchema = z.object({
-  note: z.string({ error: () => 'note là bắt buộc' }).trim().min(1, 'note là bắt buộc').max(1000),
+  note: textField(1000, 'Hãy nhập ghi chú'),
 });
 
 module.exports = {

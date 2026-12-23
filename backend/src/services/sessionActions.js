@@ -31,6 +31,9 @@ const startSession = (user, { portCode, amountLimit }) =>
     );
     const port = portRows[0];
     if (!port) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy cổng sạc');
+    // Câu trên đọc trạm theo ảnh chụp trước khi chờ khoá cổng: admin có thể vừa ngừng trạm, phải đọc lại
+    const { rows: stationRows } = await client.query('SELECT is_active FROM stations WHERE id = $1', [port.station_id]);
+    port.station_is_active = stationRows[0].is_active;
     if (!port.station_is_active) throw new AppError(409, 'STATION_NOT_OPERATIONAL', 'Trạm đã ngừng hoạt động');
 
     // Cổng idle (chưa cắm súng) vẫn cho bắt đầu: mạch tự chờ cắm 120 giây

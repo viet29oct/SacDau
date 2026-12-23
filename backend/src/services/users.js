@@ -14,14 +14,14 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const parseName = (value) => {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 100) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'name phải là chuỗi 1-100 ký tự');
+    throw new AppError(400, 'VALIDATION_ERROR', 'Họ tên phải có 1-100 ký tự');
   }
   return value.trim();
 };
 
 const parseEmail = (value) => {
   if (typeof value !== 'string' || value.length > 254 || !EMAIL_RE.test(value.trim())) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'email không hợp lệ');
+    throw new AppError(400, 'VALIDATION_ERROR', 'Email không hợp lệ');
   }
   return value.trim().toLowerCase();
 };
@@ -29,7 +29,7 @@ const parseEmail = (value) => {
 const parsePassword = (value) => {
   // bcrypt chỉ dùng 72 byte đầu, quá dài thì phần sau bị bỏ qua âm thầm -> chặn luôn
   if (typeof value !== 'string' || value.length < 8 || Buffer.byteLength(value) > 72) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'password phải dài 8-72 ký tự');
+    throw new AppError(400, 'VALIDATION_ERROR', 'Mật khẩu phải dài 8-72 ký tự');
   }
   return value;
 };

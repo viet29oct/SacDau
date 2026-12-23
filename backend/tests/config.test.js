@@ -2,7 +2,7 @@ const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
 const rules = require('../src/config/rules');
-const { resetDb } = require('./helpers');
+const { createAdmin, resetDb } = require('./helpers');
 
 // Bảng giá nằm trong DB, file test khác có thể đã thay -> nạp lại bảng mặc định
 beforeEach(resetDb);
@@ -30,5 +30,18 @@ describe('GET /config', () => {
       idleFeeCap: 100000,
       holdMinutes: 30,
     });
+  });
+});
+
+describe('PUT /price-tiers song song', () => {
+  it('6 lần cùng lúc đều 200', async () => {
+    const admin = await createAdmin();
+    const tiers = [{ minPowerKw: 0, prices: { offPeak: 2900, normal: 3900, peak: 5900 } }];
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        request(app).put('/price-tiers').set('Authorization', `Bearer ${admin.accessToken}`).send(tiers),
+      ),
+    );
+    expect(results.map((res) => res.status)).toEqual([200, 200, 200, 200, 200, 200]);
   });
 });

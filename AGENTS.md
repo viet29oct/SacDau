@@ -19,7 +19,7 @@ Trước khi sửa file hay chạy lệnh có tác dụng (không tính đọc c
 | Đọc thêm khi việc đụng tới | |
 |---|---|
 | `docs/contracts.md` | API, payload MQTT/WebSocket, field, error code |
-| `docs/LUONG_NGHIEP_VU.md` | đặt chỗ, check-in, phiên sạc, thanh toán, tiền |
+| `docs/LUONG_NGHIEP_VU.md` | giữ trụ, phiên sạc, ví, thanh toán, tiền |
 | `docs/TECH_STACK.md` | thêm/đổi thư viện, version |
 | `docs/FEATURES.md` | thêm/bỏ tính năng |
 | `README` riêng của thư mục (`gis/`, `mosquitto/`…) | làm trong thư mục đó |

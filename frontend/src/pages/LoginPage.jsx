@@ -9,7 +9,7 @@ import TurnstileWidget, { TURNSTILE_SITE_KEY } from '../components/auth/Turnstil
 import '../styles/ops.css';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, clearLoggedOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const tiltRef = useRef(null);
@@ -23,6 +23,7 @@ export default function LoginPage() {
   const [done, setDone] = useState(false);
   const leaveTimer = useRef(null);
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  useEffect(() => clearLoggedOut(), [clearLoggedOut]);
 
   function handleMouseMove(e) {
     const el = tiltRef.current;

@@ -164,7 +164,7 @@ const INTENTS = [
     id: 'price',
     kind: 'text',
     example: 'Giá sạc bao nhiêu?',
-    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu'],
+    strong: ['gia sac', 'bang gia', 'kwh', 'gia dien', 'phi sac', 'tien sac', 'sac het bao nhieu', 'cao diem', 'thap diem', 'gio cao diem', 'gio thap diem'],
     weak: ['gia', 'phi', 'bao nhieu tien', 'chi phi', 'het bao nhieu', 'tinh tien'],
     answer: () =>
       `Giá mỗi kWh theo công suất trụ, đã gồm VAT (thấp điểm / bình thường / cao điểm):\n${priceLines()}\n${bandHoursText(RULES.priceBands)}.\nMỗi kWh tính theo giá của lúc điện vào xe. Tiền một phiên = tiền điện + phí chiếm chỗ (nếu có), trừ thẳng vào ví. Giá của từng trụ hiện ở trang sạc khi bạn quét QR.`,
@@ -182,7 +182,7 @@ const INTENTS = [
     id: 'portStatus',
     kind: 'text',
     example: 'Cổng mất kết nối là sao?',
-    strong: ['mat ket noi', 'bao tri', 'loi thiet bi', 'trang thai cong', 'cong dang sac', 'mau cong'],
+    strong: ['mat ket noi', 'bao tri', 'loi thiet bi', 'trang thai cong', 'cong dang sac', 'mau cong', 'tru hong', 'tru bi hong', 'tru loi', 'tru bi loi', 'tram hong', 'tram bi hong', 'tram bi loi', 'cong hong', 'cong bi hong', 'cong bi loi'],
     weak: ['trang thai', 'dang sac'],
     answer: () =>
       'Trạng thái cổng cập nhật trực tiếp từ thiết bị:\n• Đang trống: quét QR để sạc ngay.\n• Đã cắm súng: có xe vừa cắm, chưa bắt đầu sạc.\n• Đang sạc: có xe đang dùng.\n• Chờ rút súng: đã sạc xong, xe chưa rời trụ.\n• Đang giữ chỗ: có người giữ trước, hết giờ hoặc họ huỷ thì trống lại.\n• Lỗi thiết bị / Mất kết nối: tạm không sạc được, hãy chọn trụ khác.\n• Bảo trì: quản lý trạm tạm đóng cổng.',

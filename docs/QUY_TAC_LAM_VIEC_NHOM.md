@@ -54,7 +54,7 @@ Field/endpoint/payload trong `docs/contracts.md` là thoả thuận giữa IoT, 
 
 - Đổi tên, đổi kiểu, xoá field → báo nhóm, **sửa `contracts.md` trước**, rồi mọi người sửa code theo.
 - Thêm field mới (không đổi cái cũ) → thêm vào `contracts.md` và báo 1 câu trong chat.
-- Đổi luồng nghiệp vụ (đặt chỗ, check-in, tiền) → sửa `LUONG_NGHIEP_VU.md` trước.
+- Đổi luồng nghiệp vụ (giữ trụ, phiên sạc, tiền) → sửa `LUONG_NGHIEP_VU.md` trước.
 - Thêm/bỏ tính năng → sửa `FEATURES.md` trước, cả nhóm đồng ý.
 
 ## 5. Biến môi trường (`.env`)

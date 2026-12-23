@@ -67,6 +67,10 @@ export default function WalletPage() {
   async function topup() {
     setError('');
     setPendingPaymentId(null);
+    if (!Number.isInteger(Number(amount))) {
+      setError('Số tiền phải là số nguyên');
+      return;
+    }
     setBusy(true);
     try {
       const { paymentId, paymentUrl } = await topupWallet(Number(amount));

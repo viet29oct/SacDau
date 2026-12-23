@@ -1,7 +1,8 @@
 const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
-const { createAdmin, registerUser, resetDb } = require('./helpers');
+const notify = require('../src/services/notify');
+const { createAdmin, createStationWithPort, registerUser, resetDb } = require('./helpers');
 
 beforeEach(resetDb);
 afterAll(() => pool.end());
@@ -397,5 +398,52 @@ describe('Giá sàn: không bán lỗ tiền điện', () => {
     expectLoss(res, { stationName: 'Trạm Cầu Giấy', band: 'normal', minPrice: 3960 }, 'cổng 1');
     const after = (await request(app).get(`/stations/${station.id}`)).body.data;
     expect(after.ports[0].maxPowerKw).toBe(22);
+  });
+});
+
+describe('ngừng trạm cùng lúc có người giữ trụ hoặc sạc', () => {
+  it.each([
+    ['/bookings', (portId) => ({ portId })],
+    ['/sessions', () => ({ portCode: 'ST01-1' })],
+  ])('DELETE song song với POST %s: không cùng thành công', async (url, body) => {
+    for (let i = 0; i < 10; i += 1) {
+      await resetDb();
+      const admin = await createAdmin();
+      const driver = await registerUser();
+      const { stationId, portId } = await createStationWithPort();
+      await pool.query('UPDATE users SET wallet_balance = 100000 WHERE id = $1', [driver.user.id]);
+
+      const [removed, taken] = await Promise.all([
+        request(app).delete(`/stations/${stationId}`).set('Authorization', `Bearer ${admin.accessToken}`),
+        request(app).post(url).set('Authorization', `Bearer ${driver.accessToken}`).send(body(portId)),
+      ]);
+
+      // Đúng một bên thắng
+      expect([removed.status < 300, taken.status < 300].filter(Boolean)).toHaveLength(1);
+      if (removed.status === 200) {
+        const { rows } = await pool.query(
+          `SELECT (SELECT count(*) FROM charging_sessions WHERE ended_at IS NULL)
+                + (SELECT count(*) FROM bookings WHERE status = 'confirmed') AS open`,
+        );
+        expect(Number(rows[0].open)).toBe(0);
+      }
+    }
+  }, 60000);
+});
+
+describe('PATCH /ports/:id/service phát port:update', () => {
+  it('gửi trạng thái bảo trì mới', async () => {
+    const admin = await createAdmin();
+    const { portId } = await createStationWithPort();
+    const spy = jest.spyOn(notify, 'portUpdated');
+    const res = await request(app)
+      .patch(`/ports/${portId}/service`)
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .send({ serviceStatus: 'maintenance' });
+    expect(res.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({ stationCode: 'ST01', portId, serviceStatus: 'maintenance', online: true, powerKw: null }),
+    );
+    spy.mockRestore();
   });
 });

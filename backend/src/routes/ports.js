@@ -3,6 +3,8 @@ const { query } = require('../db');
 const { withTransaction } = require('../db/transaction');
 const { authMiddleware, rbacMiddleware, assertOwnerOrAdmin } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
+const { MAX_ID, parseId } = require('../utils/ids');
+const notify = require('../services/notify');
 const { parseBody } = require('../validation/validate');
 const { portServiceSchema, portPowerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
@@ -14,8 +16,8 @@ const router = Router();
 
 const portNotFound = () => new AppError(404, 'NOT_FOUND', 'Không tìm thấy cổng sạc');
 const parsePortId = (raw) => {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw portNotFound();
+  const id = parseId(raw);
+  if (!id) throw portNotFound();
   return id;
 };
 const loadPort = async (id) => (await query(`${PORT_SELECT} WHERE p.id = $1`, [id])).rows[0];
@@ -26,7 +28,7 @@ router.get(
   '/ports/by-code/:code',
   asyncHandler(async (req, res) => {
     const match = /^([A-Za-z0-9_]+)-(\d+)$/.exec(String(req.params.code));
-    if (!match) throw portNotFound();
+    if (!match || Number(match[2]) > MAX_ID) throw portNotFound();
     const { rows } = await query(`${PORT_SELECT} WHERE s.code = $1 AND p.port_number = $2 AND s.is_active`, [
       match[1],
       Number(match[2]),
@@ -72,8 +74,7 @@ router.patch(
   authMiddleware,
   rbacMiddleware('owner', 'admin'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy cổng sạc');
+    const id = parsePortId(req.params.id);
     const port = await findPortWithStation(id);
     if (!port) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy cổng sạc');
     assertOwnerOrAdmin(req.user, port.station_owner_id);
@@ -96,7 +97,17 @@ router.patch(
       reason: reason ?? null,
       cancelledBookingId: closed?.hold.id ?? null,
     });
-    ok(res, { port: toPort(await loadPort(id)) });
+    const updated = toPort(await loadPort(id));
+    notify.portUpdated({
+      stationCode: port.station_code,
+      portId: id,
+      status: updated.status,
+      serviceStatus,
+      powerKw: null,
+      online: updated.online,
+      recordedAt: updated.lastSeenAt,
+    });
+    ok(res, { port: updated });
   }),
 );
 

@@ -59,7 +59,6 @@ Ghi lại để không ai đề xuất lại giữa đường. Muốn thêm lạ
 - Môn Phân tích & trực quan hoá dữ liệu (K-Means, dự đoán nhu cầu, Power BI)
 - Đặt chỗ theo khung giờ, cọc, check-in bằng mã, phiên trái phép (bản 18/11/2026) — thay bằng điều khiển từ xa và ví ngày 20/12/2026
 - Rút tiền từ ví, chuyển tiền giữa các ví
-- Giá theo khung giờ cao điểm/thấp điểm — hướng mở rộng
 - Cài đủ chuẩn OCPP, giao tiếp với xe (IEC 61851)
 - Routing thật tới trạm (OSRM/pgRouting) — dùng đường chim bay
 - Quên/đặt lại mật khẩu (phải gửi email: thêm thư viện, cấu hình SMTP)

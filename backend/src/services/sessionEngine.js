@@ -48,9 +48,10 @@ const resolveRecordedAt = (timestamp, now) => {
   return Math.abs(device.getTime() - now.getTime()) <= rules.DEVICE_CLOCK_SKEW_MINUTES * MINUTE_MS ? device : now;
 };
 
-// Điện năng tăng có hợp lý không (không vượt công suất cổng × thời gian kể từ bản tin trước)
+// Điện năng tăng có hợp lý không (không vượt công suất cổng × thời gian kể từ lần nhận số điện trước)
 const isPlausibleIncrease = (delta, sinceTime, now, maxPowerKw) => {
-  const hours = Math.max(now.getTime() - new Date(sinceTime).getTime(), 0) / (60 * MINUTE_MS);
+  const elapsedMs = Math.max(now.getTime() - new Date(sinceTime).getTime(), 0) + rules.ENERGY_LATE_SECONDS * 1000;
+  const hours = elapsedMs / (60 * MINUTE_MS);
   return delta <= maxPowerKw * hours + rules.ENERGY_TOLERANCE_KWH;
 };
 
@@ -91,26 +92,68 @@ const applyClose = (events, session, outcome) => {
   return outcome.session;
 };
 
+// Server không nhận bản tin một lúc rồi mới biết trụ đã dừng: đoán giờ hết điện theo công suất gần nhất,
+// không thì điện chạy trước mốc đổi giá bị tính theo giờ nối lại mạng.
+const estimatePowerOff = async (client, port, session, { deltaKwh, from, prevSeenAt, now }) => {
+  const { rows } = await client.query(
+    `SELECT power_kw FROM telemetry
+     WHERE port_id = $1 AND status = 'charging' AND recorded_at >= $2
+     ORDER BY recorded_at DESC, id DESC LIMIT 1`,
+    [port.id, session.started_at],
+  );
+  const measured = Number(rows[0]?.power_kw ?? 0);
+  const power = measured > rules.IDLE_POWER_KW ? measured : Number(port.max_power_kw);
+  const after = (kw) => from.getTime() + (deltaKwh / kw) * 60 * MINUTE_MS;
+  const guess = Math.min(offlineCutoff(new Date(prevSeenAt), now).getTime(), after(power));
+  // Chạy hết công suất cũng phải lâu hơn mức đó: trụ không tự ngắt, chỉ server mất bản tin
+  return new Date(Math.min(now.getTime(), Math.max(guess, after(Number(port.max_power_kw)))));
+};
+
+// Lúc điện ngừng chạy, để chia số điện mới theo khung giá
+const energyUntil = async (client, port, session, payload, { deltaKwh, from, prevSeenAt, now }) => {
+  if (payload.status === 'charging') return now;
+  let to = now;
+  if (payload.stopReason === 'offline_timeout') {
+    to = offlineCutoff(new Date(prevSeenAt ?? from), now);
+  } else if (prevSeenAt && now.getTime() - new Date(prevSeenAt).getTime() > rules.OFFLINE_AFTER_SECONDS * 1000) {
+    to = await estimatePowerOff(client, port, session, { deltaKwh, from, prevSeenAt, now });
+  }
+  return to < from ? from : to;
+};
+
 // Cập nhật điện năng của phiên starting/charging (mục 5.3). Vượt số kWh hoặc số tiền của phiên thì chỉ
 // tính tới giới hạn, phần dư ghi hao hụt. Trả dòng phiên mới nhất.
 const updateEnergy = async (client, port, session, payload, prevSeenAt, now, events) => {
   const reported = payload.energyKwh;
   // Phần đã ghi hao hụt cũng là điện mạch đã báo ở bản tin trước
   const stored = round3(Number(session.energy_kwh) + Number(session.unbilled_energy_kwh));
-  if (!has(reported) || reported <= stored) return session;
+  if (!has(reported) || reported < stored) return session;
+  if (reported === stored) {
+    const { rows } = await client.query('UPDATE charging_sessions SET energy_at = $2 WHERE id = $1 RETURNING *', [
+      session.id,
+      now,
+    ]);
+    return rows[0];
+  }
 
-  const from = new Date(prevSeenAt ?? session.started_at);
+  // Heartbeat trước lúc bắt đầu phiên không phải mốc điện chạy, nên lấy giờ muộn hơn
+  const from = new Date(
+    session.energy_at ?? Math.max(new Date(session.started_at).getTime(), new Date(prevSeenAt ?? 0).getTime()),
+  );
   if (!isPlausibleIncrease(reported - stored, from, now, Number(port.max_power_kw))) {
     logger.warn({ sessionId: session.id, stored, reported }, 'MQTT: điện năng tăng vô lý');
-    const { rows } = await client.query('UPDATE charging_sessions SET needs_review = true WHERE id = $1 RETURNING *', [
-      session.id,
-    ]);
+    // Giữ mốc cũ: dời tới now thì số đúng ở bản tin sau cũng bị coi là tăng vô lý
+    const { rows } = await client.query(
+      'UPDATE charging_sessions SET needs_review = true, energy_at = COALESCE(energy_at, $2) WHERE id = $1 RETURNING *',
+      [session.id, from],
+    );
     return track(events, rows[0]);
   }
 
-  const to = payload.stopReason === 'offline_timeout' ? offlineCutoff(from, now) : now;
-  const energy = addEnergy(session, { deltaKwh: reported - stored, from, to });
-  return track(events, await saveEnergy(client, session.id, energy));
+  const deltaKwh = reported - stored;
+  const to = await energyUntil(client, port, session, payload, { deltaKwh, from, prevSeenAt, now });
+  const energy = addEnergy(session, { deltaKwh, from, to });
+  return track(events, await saveEnergy(client, session.id, energy, now));
 };
 
 // Có điện vào xe thì lượt giữ mới xong. Lượt ở cổng khác phải khoá cổng đó nên để sau khi commit.
@@ -209,8 +252,8 @@ const reconcileStop = async (client, port, sessionRowId, reportedSessionId, now,
   return true;
 };
 
-// Phiên starting vừa sang charging mà người dùng đã bấm Dừng: lệnh stop cũ có thể đã bị coi là nhận
-// hoặc đã hết hạn khi mạch còn chờ cắm súng -> gửi lại, trừ khi còn lệnh stop đang chờ.
+// Đã yêu cầu dừng mà mạch vẫn báo charging: lệnh stop cũ có thể đã bị coi là nhận hoặc đã hết hạn
+// (vd lúc mạch còn chờ cắm súng) -> gửi lại, trừ khi còn lệnh stop đang chờ.
 const resendStopIfMissing = async (client, port, session, now, events) => {
   const { rows } = await client.query(
     "SELECT 1 FROM device_commands WHERE session_id = $1 AND action = 'stop' AND status = 'pending'",
@@ -265,7 +308,8 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
         now,
         endReason,
         needsReview,
-        nextState: nextState ?? (status === 'idle' ? 'closed' : 'finished'),
+        // Trụ lỗi không báo được lúc rút súng, để finished thì phiên treo mãi
+        nextState: nextState ?? (['idle', 'fault'].includes(status) ? 'closed' : 'finished'),
       }),
     );
   const cancel = async (endReason) =>
@@ -278,7 +322,7 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
     } else if (session.state === 'charging') {
       // Mạch khởi động lại giữa phiên: mất bộ đếm, chỉ tính phần đã ghi nhận
       await finish(session, { endReason: 'device_restart' });
-    } else if (session.state === 'finished' && status === 'idle') {
+    } else if (session.state === 'finished' && (status === 'idle' || status === 'fault')) {
       applyClose(events, session, await closeAfterUnplug(client, session, { until: unplugUntil(prevSeenAt, now) }));
     }
     return;
@@ -346,20 +390,26 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
       if (status === 'charging') {
         const row = await updated(session);
         await checkWhileCharging(client, port, row, payload, now, events);
+        if (session.stop_requested_at) await resendStopIfMissing(client, port, row, now, events);
       } else if (status === 'finished' || status === 'fault') {
         const row = await updated(session);
         const mapped = await mapStopReason(client, row, stopReason, status);
-        await finish(row, { ...mapped, nextState: 'finished' });
+        await finish(row, mapped);
       } else if (status === 'idle') {
         const row = await updated(session);
-        await finish(row, { endReason: 'unplugged', nextState: 'closed' });
+        const mapped =
+          stopReason && !['unplugged', 'plug_timeout'].includes(stopReason)
+            ? await mapStopReason(client, row, stopReason, status)
+            : { endReason: 'unplugged' };
+        await finish(row, { ...mapped, nextState: 'closed' });
       } else if (status === 'plugged') {
         await finish(session, { endReason: 'device_restart', nextState: 'finished' });
       }
       return;
     }
     case 'finished': {
-      if (status === 'idle') {
+      if (status === 'fault') await recordShortfall(client, session, payload, events);
+      if (status === 'idle' || status === 'fault') {
         applyClose(events, session, await closeAfterUnplug(client, session, { until: unplugUntil(prevSeenAt, now) }));
         return;
       }
@@ -374,8 +424,8 @@ const processMessage = async (client, port, payload, session, prevSeenAt, now, e
       return;
     }
     case 'cancelled': {
-      if (status !== 'charging') return;
       await recordShortfall(client, session, payload, events);
+      if (status !== 'charging') return;
       await reconcileStop(client, port, session.id, session.id, now, events);
       return;
     }
@@ -600,6 +650,7 @@ const handleMessage = async (topic, rawPayload, { now = new Date() } = {}) => {
     stationCode: result.station_code,
     portId: result.id,
     status: payload.status,
+    serviceStatus: result.service_status,
     powerKw: payload.powerKw,
     online: true,
     recordedAt: now,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Input from '../components/ui/Input';
 import {
@@ -45,8 +45,10 @@ const hhmm = (t) => vnTime.format(new Date(t));
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined;
+    // now đang là giờ lúc mở trang, lấy lại trước khi vẽ để đếm ngược không bị lệch
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [active]);
@@ -151,6 +153,9 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
         <section className="dv-hero dv-hero--ready" aria-live="polite">
           <p className="dv-hero__lead">Hoàn tất</p>
           <p className="dv-hero__note">{reason}</p>
+          {(session.endReason === 'over_temp' || session.endReason === 'device_fault') && (
+            <p className="dv-hero__note">Hãy rút súng khỏi xe</p>
+          )}
           <dl className="dv-facts">
             <div><dt>Điện năng</dt><dd>{kwh3(session.energyKwh)} kWh</dd></div>
             {session.energyBands.length > 1 && session.energyBands.map((b) => (
@@ -247,6 +252,10 @@ export default function ChargePage() {
 
   async function start() {
     setStartError(null);
+    if (!Number.isInteger(Number(amount))) {
+      setStartError({ code: 'VALIDATION_ERROR', message: 'Số tiền phải là số nguyên' });
+      return;
+    }
     setBusy(true);
     try {
       const s = await startSession(code, Number(amount));

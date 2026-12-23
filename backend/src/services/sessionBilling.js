@@ -53,12 +53,13 @@ const addEnergy = (session, { deltaKwh, from, to }) => {
 const offlineCutoff = (lostSince, now) =>
   new Date(Math.min(now.getTime(), lostSince.getTime() + rules.DEVICE_OFFLINE_CUTOFF_MINUTES * rules.MINUTE_MS));
 
-const saveEnergy = async (client, sessionId, energy) => {
+const saveEnergy = async (client, sessionId, energy, now) => {
   const { rows } = await client.query(
     `UPDATE charging_sessions
-     SET energy_kwh = $2, off_peak_kwh = $3, normal_kwh = $4, peak_kwh = $5, unbilled_energy_kwh = unbilled_energy_kwh + $6
+     SET energy_kwh = $2, off_peak_kwh = $3, normal_kwh = $4, peak_kwh = $5, unbilled_energy_kwh = unbilled_energy_kwh + $6,
+         energy_at = $7
      WHERE id = $1 RETURNING *`,
-    [sessionId, energy.energyKwh, energy.offPeakKwh, energy.normalKwh, energy.peakKwh, energy.unbilledKwh],
+    [sessionId, energy.energyKwh, energy.offPeakKwh, energy.normalKwh, energy.peakKwh, energy.unbilledKwh, now],
   );
   return rows[0];
 };

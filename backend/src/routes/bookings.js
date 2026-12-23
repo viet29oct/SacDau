@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { query } = require('../db');
 const { authMiddleware, rbacMiddleware } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
+const { parseId } = require('../utils/ids');
 const { parseBody } = require('../validation/validate');
 const { cancelBookingSchema, createBookingSchema } = require('../validation/schemas');
 const { BOOKING_SELECT, announceHoldClosed, cancelHoldById, toBooking } = require('../services/bookings');
@@ -13,8 +14,8 @@ const router = Router();
 
 const bookingNotFound = () => new AppError(404, 'NOT_FOUND', 'Không tìm thấy lượt giữ trụ');
 const parseBookingId = (raw) => {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw bookingNotFound();
+  const id = parseId(raw);
+  if (!id) throw bookingNotFound();
   return id;
 };
 const loadBooking = async (id) => (await query(`${BOOKING_SELECT} WHERE b.id = $1`, [id])).rows[0];

@@ -6,18 +6,19 @@ const { logger } = require('../logger');
 // không tự quyết ai được nhận — tránh lộ dữ liệu phiên/tài xế qua kênh công khai.
 
 // port:update — kênh công khai, chỉ trạng thái thiết bị, không có thông tin người dùng
-const portUpdated = ({ stationCode, portId, status, powerKw, online, recordedAt }) => {
+const portUpdated = ({ stationCode, portId, status, serviceStatus, powerKw, online, recordedAt }) => {
   broadcast('port:update', {
     stationId: stationCode,
     portId,
     status,
+    serviceStatus,
     powerKw: powerKw ?? null,
     online,
     recordedAt,
   });
 };
 
-// Người nhận sự kiện của 1 cổng: quản lý trạm đó + mọi admin (+ tài xế nếu truyền vào)
+// Người nhận cảnh báo của 1 cổng: đối tác của trạm + mọi admin (+ tài xế nếu truyền vào)
 const recipientsForPort = async (portId, extraUserIds = []) => {
   const { rows } = await query(
     `SELECT s.owner_id FROM ports p JOIN stations s ON s.id = p.station_id WHERE p.id = $1`,
@@ -38,7 +39,7 @@ const portHoldChanged = safe(({ stationCode, portId, reservedUntil }) => {
   broadcast('port:hold', { stationId: stationCode, portId, reservedUntil });
 });
 
-// session:update — chỉ tài xế của phiên, quản lý trạm, admin
+// session:update — tài xế của phiên, đối tác lúc phiên bắt đầu (không phải đối tác hiện tại của trạm), admin
 const sessionUpdated = safe(async (input) => {
   let session = input;
   // Engine và job đọc phiên không JOIN trạm nên thiếu portCode/stationName; đọc lại cho đủ field contract
@@ -47,7 +48,8 @@ const sessionUpdated = safe(async (input) => {
     const { rows } = await query(`${SESSION_SELECT} WHERE cs.id = $1`, [session.id]);
     if (rows[0]) session = toChargingSession(rows[0]);
   }
-  const userIds = await recipientsForPort(session.portId, [session.userId]);
+  const { rows: owners } = await query('SELECT partner_id FROM charging_sessions WHERE id = $1', [session.id]);
+  const userIds = [...new Set([session.userId, owners[0]?.partner_id].filter(Boolean))];
   sendToUsers(userIds, 'session:update', session, { includeAdmins: true });
 });
 

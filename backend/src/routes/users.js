@@ -6,14 +6,15 @@ const { emailTakenError, findUserById, isUniqueViolation, toUser } = require('..
 const { logAudit } = require('../services/audit');
 const { disconnectUser } = require('../services/websocket');
 const { AppError, asyncHandler, ok } = require('../utils/http');
+const { parseId } = require('../utils/ids');
 const { createUserSchema, updateUserSchema, userStatusSchema } = require('../validation/schemas');
 const { parseBody, validateBody } = require('../validation/validate');
 
 const router = Router();
 
 const parseUserId = (raw) => {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) {
+  const id = parseId(raw);
+  if (!id) {
     throw new AppError(400, 'VALIDATION_ERROR', 'id không hợp lệ');
   }
   return id;

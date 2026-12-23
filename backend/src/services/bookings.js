@@ -35,7 +35,12 @@ const lockPort = async (client, portId) => {
      FOR UPDATE OF p`,
     [portId],
   );
-  return rows[0] ?? null;
+  const port = rows[0];
+  if (!port) return null;
+  // Đọc lại trạm sau khi có khoá, như startSession
+  const { rows: stationRows } = await client.query('SELECT is_active FROM stations WHERE id = $1', [port.station_id]);
+  port.station_is_active = stationRows[0].is_active;
+  return port;
 };
 
 // Lượt còn hiệu lực trên cổng. Lượt đã quá giờ mà job chưa kịp đóng coi như không còn.

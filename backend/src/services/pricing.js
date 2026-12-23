@@ -32,7 +32,7 @@ const currentPrice = (prices, now = new Date()) => {
 };
 
 // Làm tròn xuống để điện năng tối đa không bao giờ quy ra tiền vượt số tiền tài xế chọn.
-const maxEnergyFor = (amountVnd, unitPrice) => Math.floor((amountVnd / unitPrice) * 1000) / 1000;
+const maxEnergyFor = (amountVnd, unitPrice) => Math.floor((amountVnd * 1000) / unitPrice) / 1000;
 
 const invalid = (message, details) => new AppError(400, 'VALIDATION_ERROR', message, details);
 
@@ -45,6 +45,7 @@ const validateTiers = (tiers) => {
     if (typeof kw !== 'number' || !Number.isFinite(kw) || kw < 0 || kw > 360) {
       throw invalid('Công suất bậc phải từ 0 đến 360 kW');
     }
+    if (Math.round(kw * 100) / 100 !== kw) throw invalid('Công suất chỉ nhận tối đa 2 số lẻ');
     for (const band of BANDS) {
       const price = tier.prices?.[band];
       if (!Number.isInteger(price) || price < 1 || price > 100000) {
@@ -61,8 +62,13 @@ const validateTiers = (tiers) => {
   return sorted;
 };
 
+// 2 admin sửa giá, % chia hay công suất cùng lúc không được cùng lọt qua kiểm tra giá sàn
+const lockPriceFloor = (client) => client.query("SELECT pg_advisory_xact_lock(hashtext('sacdau_price_floor'))");
+
 const replaceTiers = async (client, tiers) => {
   const sorted = validateTiers(tiers);
+  // Khoá trước DELETE: 2 lần thay bảng chạy song song thì lần sau chèn trùng bậc của lần trước
+  await lockPriceFloor(client);
   await client.query('DELETE FROM price_tiers');
   for (const { minPowerKw, prices } of sorted) {
     await client.query(
@@ -82,9 +88,9 @@ const BAND_LABELS = { offPeak: 'giờ thấp điểm', normal: 'giờ bình thư
 const money = (value) => `${value.toLocaleString('vi-VN')}đ`;
 
 // Gọi cuối transaction vừa đổi giá, % chia, trạm hoặc công suất cổng: có cổng nào bán dưới giá sàn thì
-// ném lỗi để huỷ cả transaction. Khoá để 2 admin sửa giá và % cùng lúc không cùng lọt.
+// ném lỗi để huỷ cả transaction.
 const assertNoLoss = async (client) => {
-  await client.query("SELECT pg_advisory_xact_lock(hashtext('sacdau_price_floor'))");
+  await lockPriceFloor(client);
 
   for (const { minPowerKw, prices } of await listTiers(client)) {
     for (const band of BANDS) {

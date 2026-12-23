@@ -127,8 +127,8 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 1. Payload sai schema, `stationId` khác mã trạm trên topic, hoặc cổng không tồn tại → bỏ, ghi log.
 2. Luôn `INSERT` vào `telemetry` (`recorded_at` = `timestamp` của thiết bị nếu lệch ≤ 5 phút so với giờ server, ngược lại = giờ server), cập nhật `ports.status` và `ports.last_seen_at`.
 3. `charging` mà phiên `sessionId` không ở trạng thái được sạc (lạ, đã huỷ, đã chốt, đã yêu cầu dừng) → gửi `stop`. Thiếu `sessionId` → firmware cũ, không mở phiên, ghi log.
-4. `energy_kwh = max(cũ, mới)`; tăng vượt `maxPowerKw` của cổng × thời gian → bỏ giá trị, gắn `needsReview`.
-5. `finished`/`fault`/`idle` khớp `sessionId` → chốt tiền điện, trừ ví. Lệnh gửi đi **sau khi** transaction đã commit.
+4. `energy_kwh = max(cũ, mới)`; tăng vượt `maxPowerKw` của cổng × (thời gian từ lần nhận số điện gần nhất + 10 giây) → bỏ giá trị, gắn `needsReview`.
+5. `finished`/`fault`/`idle` khớp `sessionId` → chốt tiền điện, trừ ví. `fault` và `idle` đóng luôn phiên. Lệnh gửi đi **sau khi** transaction đã commit.
 6. Sự cố theo điều kiện vận hành (chỉ cảnh báo): `temperature` ≥ 60°C → `overheat`; `humidity` ≥ 85% → `high_humidity`; đang `charging` mà trong 60 giây gần nhất công suất nhảy ≥ 3 lần → `power_unstable`. 2 bản tin liền nhau lệch ≥ max(3 kW, 15% công suất cổng) là một bước; các bước liên tiếp cùng chiều tính chung 1 lần nhảy. Phục hồi (`recoveredAt`) khi nhiệt độ < 55°C, độ ẩm < 80%, hoặc 60 giây không còn lần nhảy nào. Ngưỡng ở `backend/src/config/rules.js`.
 7. Sau mỗi bước, phát sự kiện WebSocket (mục 1b).
 
@@ -144,14 +144,14 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 
 | Event | Payload | Khi nào phát |
 |---|---|---|
-| `port:update` | `{ stationId, portId, status, powerKw, online, recordedAt }` | Mỗi khi backend nhận bản tin MQTT của cổng, hoặc watchdog đánh cổng offline. `stationId` là mã trạm, `portId` là `ports.id` |
+| `port:update` | `{ stationId, portId, status, serviceStatus, powerKw, online, recordedAt }` | Mỗi khi backend nhận bản tin MQTT của cổng, watchdog đánh cổng offline, hoặc bật/tắt bảo trì. `stationId` là mã trạm, `portId` là `ports.id` |
 | `port:hold` | `{ stationId, portId, reservedUntil }` | Khi cổng có người giữ, hoặc hết giữ (`reservedUntil: null`). Không kèm người giữ |
 
 **Kênh có xác thực:** trình duyệt mở `/ws` sẽ tự gửi cookie `sd_access`; backend xác thực ngay lúc handshake (chỉ khi `Origin` nằm trong `FRONTEND_URL`). Client không phải trình duyệt gửi `{ "type": "auth", "token": "<accessToken>" }` sau khi kết nối. Thành công thì server trả `{ "event": "auth:ok", "payload": { "userId", "role" } }`; token sai/hết hạn thì đóng kết nối mã `4401` (trình duyệt gọi `/auth/refresh` rồi kết nối lại).
 
 | Event | Payload | Ai nhận |
 |---|---|---|
-| `session:update` | object `ChargingSession` (mục 3) | Tài xế sở hữu phiên, đối tác của trạm, admin |
+| `session:update` | object `ChargingSession` (mục 3) | Tài xế sở hữu phiên, đối tác lúc phiên bắt đầu, admin |
 | `wallet:update` | `{ balance, transaction: WalletTransaction }` | Chính tài xế |
 | `alert` | `{ type, stationId, portId, sessionId?, message }` — `type` ∈ `unexpected_charging` \| `vehicle_full` \| `idle_fee_started` \| `port_offline` \| `port_fault` \| `port_overheat` \| `port_high_humidity` \| `port_power_unstable` | Đối tác của trạm + admin; `vehicle_full`/`idle_fee_started` gửi thêm cho tài xế của phiên |
 
@@ -179,7 +179,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 
 | Code | HTTP status | Khi nào dùng |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | Body/query không đúng định dạng hoặc vi phạm luật thời gian (thời lượng, giờ phục vụ...) |
+| `VALIDATION_ERROR` | 400 (413 khi body quá 100 KB) | Body/query không đúng định dạng hoặc vi phạm luật thời gian (thời lượng, giờ phục vụ...) |
 | `UNAUTHORIZED` | 401 | Thiếu token, token sai/hết hạn, hoặc tài khoản đã bị khoá/xoá |
 | `FORBIDDEN` | 403 | Có token nhưng không đủ quyền (RBAC) hoặc không sở hữu tài nguyên (chống IDOR) |
 | `ACCOUNT_DISABLED` | 403 | Đăng nhập đúng mật khẩu nhưng tài khoản đã bị admin khoá |
@@ -199,7 +199,6 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `BOOKING_CANCEL_NOT_ALLOWED` | 400 | Huỷ lượt giữ trụ đã kết thúc |
 | `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (đang có phiên khác, phiên đã đóng, số kWh ngoài giới hạn...) |
 | `PAYMENT_IN_PROGRESS` | 409 | Nạp tiền khi đã có giao dịch `pending` chưa hết hạn (lấy lại link cũ qua `/checkout`) |
-| `INVALID_SIGNATURE` | 400 | Chữ ký VNPay không khớp |
 | `CAPTCHA_FAILED` | 400 | `/auth/login`, `/auth/register`: thiếu `captchaToken`, hoặc Cloudflare Turnstile báo token sai/hết hạn/đã dùng |
 | `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`) |
 | `CAPTCHA_UNAVAILABLE` | 503 | `/auth/login`, `/auth/register`: không gọi được Cloudflare Turnstile để kiểm token (chặn, không cho qua) |
@@ -293,7 +292,7 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 }
 ```
 
-- `state` ∈ `starting` \| `charging` \| `finished` (đã dừng, chưa rút súng) \| `closed` \| `cancelled` (không bắt đầu được).
+- `state` ∈ `starting` \| `charging` \| `finished` (đã dừng, chưa rút súng) \| `closed` (đã rút súng, hoặc trụ báo lỗi) \| `cancelled` (không bắt đầu được).
 - `amountLimit` = mức tiền thực dùng, sau khi đã so với số dư ví.
 - `unitPrice` = giá lúc bắt đầu. `prices` = 3 giá chụp lúc bắt đầu, `null` nếu phiên cũ không có giá.
 - `energyBands` = kWh và tiền điện theo từng khung giờ, chỉ gồm khung có điện, thứ tự `offPeak`, `normal`, `peak`. Có cả lúc đang sạc: tổng `cost` là tiền tạm tính. Khi `energyCost` đã chốt thì tổng `cost` đúng bằng `energyCost`. Phiên cũ dồn hết vào `normal`.
@@ -388,7 +387,7 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | DELETE | `/stations/:id` *(admin)* | — ngừng hoạt động (soft), `409 STATION_IN_USE` nếu còn phiên mở hoặc lượt giữ trụ | `Station` |
 | PATCH | `/stations/:id/assign-owner` *(admin)* | `{ ownerId }` — tài khoản `owner` đang active | `Station` |
 | PATCH | `/ports/:id/service` *(đối tác của trạm/admin)* | `{ serviceStatus, reason? }` — bật bảo trì thì lượt giữ trên cổng bị huỷ | `{ port: Port }` |
-| GET | `/stations/:id/sessions` *(đối tác của trạm/admin)* | — | `ChargingSession[]` |
+| GET | `/stations/:id/sessions` *(đối tác của trạm/admin)* | — | `ChargingSession[]`; đối tác chỉ nhận phiên bắt đầu lúc mình giữ trạm |
 
 ### Phiên sạc — `/sessions`
 
@@ -397,7 +396,7 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | POST | `/sessions` *(driver)* | `{ portCode, amountLimit? }` — `amountLimit` từ 1.000đ, mặc định 100.000đ | `201` `ChargingSession` ở trạng thái `starting` |
 | POST | `/sessions/:id/stop` *(chủ phiên / đối tác của trạm / admin)* | — | `202` `ChargingSession` (đã ghi nhận yêu cầu, chưa chắc mạch đã ngắt) |
 | GET | `/sessions/me` | — | `ChargingSession[]` của chính mình |
-| GET | `/sessions/:id` *(chủ phiên / đối tác của trạm / admin)* | — | `ChargingSession` |
+| GET | `/sessions/:id` *(chủ phiên / đối tác lúc phiên bắt đầu / admin)* | — | `ChargingSession` |
 | POST | `/sessions/:id/force-close` *(admin)* | `{ energyKwh, note }` | `ChargingSession` |
 
 `POST /sessions` và `/stop` trả về ngay, không chờ mạch. Kết quả đến qua `session:update`: `charging` là bắt đầu được, `cancelled` kèm `endReason` là không; sau khi dừng là `finished` hoặc `closed`.
@@ -471,7 +470,7 @@ Huỷ lượt đã kết thúc hoặc đã quá giờ → `BOOKING_CANCEL_NOT_AL
 
 `from`/`to` tuỳ chọn, nhận ISO 8601 hoặc `YYYY-MM-DD`. Dạng `YYYY-MM-DD` tính trọn ngày theo giờ Việt Nam: `from` từ 00:00, `to` tới hết 23:59:59 của ngày đó.
 
-`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, chỉ trả cho admin, **không phải doanh thu**. `partnerShare` = tổng (tiền điện của phiên × % chia chụp lúc bắt đầu), làm tròn từng phiên; `companyShare` = doanh thu − `partnerShare`, gồm toàn bộ phí chiếm chỗ. Đối tác và admin nhận cùng các field này.
+`totalRevenue` = tổng `cost` của phiên đã đóng, đã gồm VAT; không tính phiên `cancelled`. `unbilledEnergyKwh` = điện công ty chịu vì lỗi kết nối. `walletTopups` = tiền nạp ví qua VNPay, đối tác nhận `null`, **không phải doanh thu**. `partnerShare` = tổng (tiền điện của phiên × % chia chụp lúc bắt đầu), làm tròn từng phiên; `companyShare` = doanh thu − `partnerShare`, gồm toàn bộ phí chiếm chỗ. Đối tác và admin nhận cùng các field này.
 
 Đối tác thấy các phiên mà mình là đối tác của trạm lúc phiên bắt đầu, kể cả khi trạm đã giao cho người khác; vì vậy response kèm `stationName`.
 

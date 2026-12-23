@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getMyBookings } from '../api/charging';
+import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getMyBookings, nextPriceChange } from '../api/charging';
 import { api } from '../api/client';
-import { useSocketEvent } from '../api/socket';
+import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
 import StationMap from '../components/stations/StationMap';
@@ -144,8 +144,34 @@ export default function StationsPage() {
     loadStations();
   }, [loadStations]);
 
+  // Tải lại ngầm: không đặt stations về null, lỗi thì giữ danh sách cũ
+  const refreshStations = useCallback(() => {
+    api
+      .get('/stations')
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        setStations(list);
+        setLoadedAt(Date.now());
+        setError('');
+      })
+      .catch(() => {});
+  }, []);
+
+  useSocketResync(() => {
+    refreshStations();
+    loadMyBookings();
+  });
+
+  // Trang mở qua mốc đổi giá thì tải lại giá. Cộng 5 giây phòng đồng hồ máy chạy nhanh hơn server.
+  const nextPriceAt = nextPriceChange(stations?.flatMap((st) => st.ports ?? []) ?? []);
+  useEffect(() => {
+    if (!nextPriceAt) return undefined;
+    const t = setTimeout(refreshStations, Math.max(0, nextPriceAt - Date.now()) + 5000);
+    return () => clearTimeout(t);
+  }, [nextPriceAt, loadedAt, refreshStations]);
+
   // port:update: cập nhật cổng trong danh sách, kéo theo bản đồ và chi tiết trạm
-  const applyUpdate = useCallback(({ portId, status, online, powerKw }) => {
+  const applyUpdate = useCallback(({ portId, status, online, powerKw, serviceStatus }) => {
     const patch = (ports) =>
       ports?.map((p) =>
         p.id === portId
@@ -154,6 +180,7 @@ export default function StationsPage() {
               status,
               online,
               ...(powerKw !== undefined ? { powerKw } : {}),
+              ...(serviceStatus !== undefined ? { serviceStatus } : {}),
             }
           : p,
       );
@@ -214,6 +241,7 @@ export default function StationsPage() {
       setReserved(port.id, booking.endTime);
     } catch (err) {
       setHoldError(err);
+      refreshStations();
     } finally {
       setHoldBusy(false);
     }

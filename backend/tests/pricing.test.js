@@ -39,6 +39,7 @@ describe('Bảng giá', () => {
     expect(maxEnergyFor(100000, 3900)).toBe(25.641);
     expect(maxEnergyFor(2000, 4200)).toBe(0.476);
     expect(maxEnergyFor(1000, 5400)).toBe(0.185);
+    expect(maxEnergyFor(4221, 4200)).toBe(1.005);
   });
 
   test('validateTiers từ chối bảng thiếu bậc 0, trùng bậc, giá lẻ, thiếu 1 khung', () => {

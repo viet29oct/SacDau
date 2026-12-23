@@ -8,6 +8,7 @@ const { validateBody, parseBody } = require('../validation/validate');
 const { createStationSchema, updateStationSchema, assignOwnerSchema } = require('../validation/schemas');
 const { logAudit } = require('../services/audit');
 const rules = require('../config/rules');
+const { parseId } = require('../utils/ids');
 const { assertNoLoss } = require('../services/pricing');
 const {
   STATION_COLUMNS,
@@ -19,8 +20,8 @@ const {
 const router = Router();
 
 const parseStationId = (raw) => {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw stationNotFoundError();
+  const id = parseId(raw);
+  if (!id) throw stationNotFoundError();
   return id;
 };
 
@@ -36,14 +37,25 @@ router.get(
     const { near, radiusKm } = req.query;
     let rows;
 
+    if ([near, radiusKm].some((value) => value !== undefined && typeof value !== 'string')) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'near phải có dạng lat,lng, radiusKm là số');
+    }
+    const radius = radiusKm === undefined ? 5 : Number(radiusKm);
+    if (!(radius > 0 && radius <= 20000)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'radiusKm phải là số lớn hơn 0 và không quá 20000');
+    }
+
     if (near) {
-      const [latStr, lngStr] = String(near).split(',');
+      const [latStr, lngStr] = near.split(',');
       const lat = Number(latStr);
       const lng = Number(lngStr);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
         throw new AppError(400, 'VALIDATION_ERROR', 'near phải có dạng lat,lng');
       }
-      const radiusMeters = (Number(radiusKm) || 5) * 1000;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Toạ độ near ngoài phạm vi');
+      }
+      const radiusMeters = radius * 1000;
       ({ rows } = await query(
         `SELECT ${STATION_COLUMNS}
          FROM stations
@@ -180,27 +192,31 @@ router.delete(
     const existing = await findStationRowById(id);
     if (!existing) throw stationNotFoundError();
 
-    const { rows: inUse } = await query(
-      `SELECT 1 FROM ports p
-       WHERE p.station_id = $1 AND (
-         EXISTS (SELECT 1 FROM charging_sessions cs WHERE cs.port_id = p.id AND cs.ended_at IS NULL)
-         OR EXISTS (
-           SELECT 1 FROM bookings b
-           WHERE b.port_id = p.id AND b.status = 'confirmed' AND b.end_time > now()
+    const rows = await withTransaction(async (client) => {
+      // Khoá mọi cổng trước khi kiểm: bắt đầu sạc và giữ trụ cũng khoá cổng nên không chen vào giữa được
+      await client.query('SELECT id FROM ports WHERE station_id = $1 ORDER BY id FOR UPDATE', [id]);
+      const { rows: inUse } = await client.query(
+        `SELECT 1 FROM ports p
+         WHERE p.station_id = $1 AND (
+           EXISTS (SELECT 1 FROM charging_sessions cs WHERE cs.port_id = p.id AND cs.ended_at IS NULL)
+           OR EXISTS (
+             SELECT 1 FROM bookings b
+             WHERE b.port_id = p.id AND b.status = 'confirmed' AND b.end_time > now()
+           )
          )
-       )
-       LIMIT 1`,
-      [id],
-    );
-    if (inUse[0]) {
-      throw new AppError(
-        409,
-        'STATION_IN_USE',
-        'Trạm còn phiên đang sạc hoặc lượt giữ trụ, hãy xử lý trước khi ngừng hoạt động',
+         LIMIT 1`,
+        [id],
       );
-    }
-
-    const { rows } = await query(`UPDATE stations SET is_active = false WHERE id = $1 ${RETURNING_STATION}`, [id]);
+      if (inUse[0]) {
+        throw new AppError(
+          409,
+          'STATION_IN_USE',
+          'Trạm còn phiên đang sạc hoặc lượt giữ trụ, hãy xử lý trước khi ngừng hoạt động',
+        );
+      }
+      const updated = await client.query(`UPDATE stations SET is_active = false WHERE id = $1 ${RETURNING_STATION}`, [id]);
+      return updated.rows;
+    });
     await logAudit(req.user.id, 'station.deactivate', { stationId: id });
     const [station] = await withPorts(rows, { managed: true });
     ok(res, station);

@@ -238,6 +238,33 @@ describe('Đọc phiên, cổng, bảng giá', () => {
     });
   });
 
+  it('trạm đổi đối tác: người mới không thấy phiên cũ, người cũ vẫn xem được', async () => {
+    const { stationId, portId, owner: before } = await createStationWithPort();
+    const after = await createOwner({ email: 'owner2@example.com' });
+    const admin = await createAdmin();
+    const driver = await driverWith(0);
+    const session = await insertSession({ portId, userId: driver.user.id, state: 'charging' });
+    await pool.query('UPDATE stations SET owner_id = $2 WHERE id = $1', [stationId, after.user.id]);
+    const get = (token, url) => request(app).get(url).set(auth(token));
+
+    const list = await get(after.accessToken, `/stations/${stationId}/sessions`);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual([]);
+    expect((await get(after.accessToken, `/sessions/${session.id}`)).status).toBe(403);
+
+    const old = await get(before.accessToken, `/sessions/${session.id}`);
+    expect(old.status).toBe(200);
+    expect(old.body.data).not.toHaveProperty('partnerId');
+    expect((await get(admin.accessToken, `/stations/${stationId}/sessions`)).body.data).toHaveLength(1);
+  });
+
+  it('id lớn hơn integer của Postgres -> 404', async () => {
+    const admin = await createAdmin();
+    for (const url of ['/sessions/99999999999', '/stations/99999999999/sessions']) {
+      expect((await request(app).get(url).set(auth(admin.accessToken))).status).toBe(404);
+    }
+  });
+
   it('GET /ports/by-code trả cổng kèm giá; mã sai -> 404', async () => {
     await createStationWithPort();
     const res = await request(app).get('/ports/by-code/ST01-1');
