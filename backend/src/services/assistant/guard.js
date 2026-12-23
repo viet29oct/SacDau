@@ -62,18 +62,27 @@ const looksLikeInjection = (text) => {
 
 const leaksPrompt = (reply) => reply.includes(CANARY);
 
+// Bỏ câu cuối đang dở: cắt ngang có thể đổi nghĩa, hoặc biến số tiền thành số khác
+const shorten = (text) => {
+  if (text.length <= MAX_REPLY_LENGTH) return text;
+  const head = text.slice(0, MAX_REPLY_LENGTH - 2);
+  const sentences = head.match(/^[\s\S]*[\p{L})][.!?](?=\s)/u)?.[0];
+  return `${sentences ?? head.replace(/\s+\S*$/, '')} …`;
+};
+
 // Khung chat hiện chữ thuần: bỏ Markdown, và bỏ link để câu trả lời không dẫn người dùng ra trang lạ.
 // [1], [2] là số đoạn tài liệu AI đã dùng.
 const cleanReply = (reply) => ({
-  text: reply
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
-    .replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/^#+\s*/gm, '')
-    .replace(/^\s*[*-]\s+/gm, '• ')
-    .trim()
-    .slice(0, MAX_REPLY_LENGTH),
+  text: shorten(
+    reply
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
+      .replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '')
+      .replace(/\*\*|__|`/g, '')
+      .replace(/^#+\s*/gm, '')
+      .replace(/^\s*[*-]\s+/gm, '• ')
+      .trim(),
+  ),
   cited: [...new Set([...reply.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap((m) => m[1].split(',').map(Number)))],
 });
 

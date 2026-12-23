@@ -16,6 +16,10 @@ Hệ thống ngăn được việc lấy điện khi chưa bắt đầu phiên, 
 
 Mọi người đều cần tài khoản để sạc, không có chế độ khách vãng lai. Đăng ký miễn phí trên web. Hiện chưa có chức năng quên mật khẩu qua email.
 
+## Tài khoản bị khoá
+
+Quản trị viên có thể khoá tài khoản, có hiệu lực ngay: web đăng xuất, đăng nhập lại thì báo tài khoản đã bị khoá, lượt giữ trụ đang có bị huỷ. Muốn mở lại phải liên hệ quản trị viên. Trợ lý không biết lý do tài khoản bị khoá và không mở khoá được.
+
 ## Xem lịch sử sạc
 
 Vào mục "Lịch sử" để xem các phiên đã sạc: thời gian, số kWh, tiền theo từng khung giờ, phí chiếm chỗ và lý do dừng. Phiên không bắt đầu được cũng hiện ở đây và ghi rõ không trừ tiền.

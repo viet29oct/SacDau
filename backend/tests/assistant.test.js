@@ -198,6 +198,23 @@ describe('Gọi tool', () => {
     ]);
   });
 
+  it.each([
+    ['Cầu Giấy, Hà Nội', ['CG1-1']],
+    ['cổng 1 trạm Cầu Giấy', ['CG1-1']],
+    ['trụ CV2-1', ['CV2-1']],
+    // "Cống" bỏ dấu trùng "cổng": không được tính là chữ thừa, kẻo ra cả trạm Vị Xuyên
+    ['Cống Vị', ['CV2-1']],
+    ['Đà Lạt', []],
+  ])('find_stations với tên "%s"', async (name, expected) => {
+    for (const [code, stationName] of [['CG1', 'Trạm Cầu Giấy'], ['CV2', 'Trạm sạc Cống Vị'], ['VX3', 'Trạm Vị Xuyên']]) {
+      const { stationId } = await createStationWithPort({ code, ownerId: null });
+      await pool.query('UPDATE stations SET name = $2 WHERE id = $1', [stationId, stationName]);
+    }
+    const spy = mockGemini(calls('find_stations', { name }), says('ok'));
+    await ask('trạm này còn trống không');
+    expect(toolResult(sentBodies(spy)[1]).stations.map((s) => s.ports[0].code)).toEqual(expected);
+  });
+
   it('find_stations lọc và xếp theo giá', async () => {
     await createStationWithPort({ code: 'A1', ownerId: null, powers: [120] });
     await createStationWithPort({ code: 'B1', ownerId: null, powers: [7.4] });
@@ -322,6 +339,18 @@ describe('Kiểm câu trả lời của AI', () => {
     expect(sources).toEqual(['Huỷ giữ trụ']);
   });
 
+  it('câu quá dài thì bỏ câu cuối đang dở, vẫn vừa giới hạn của history', async () => {
+    mockGemini(says('Rút súng rồi thì phí ngừng tính. '.repeat(60)));
+    const { reply } = (await ask('kể dài vào')).body.data;
+    expect(reply.length).toBeLessThanOrEqual(1500);
+    expect(reply).toMatch(/phí ngừng tính\. …$/);
+  });
+
+  it('câu quá dài không có dấu chấm thì cắt ở hết chữ, không cắt đôi số tiền', () => {
+    const { text } = guard.cleanReply(`${'dài '.repeat(373)}1.000.000đ và hết`);
+    expect(text).toMatch(/dài …$/);
+  });
+
   it.each([
     ['get_pricing', {}, 'Trụ 22 kW giá 3500/kWh.'],
     ['get_pricing', {}, 'Trụ 22 kW giá VND 3500.'],
@@ -421,6 +450,10 @@ describe('Kho tài liệu', () => {
     ['nạp bằng momo được không', 'Nạp tiền vào ví'],
     ['muốn lấy lại tiền trong ví', 'Rút tiền từ ví'],
     ['sung bi ket', 'Không rút được súng hoặc cần người hỗ trợ'],
+    ['trụ sáng đèn xanh dương là sao', 'Trụ đang có người khác giữ'],
+    ['cổng bảo trì thì lượt giữ của tôi có mất không', 'Lượt giữ bị huỷ dù chưa hết giờ'],
+    ['tới trụ đã giữ bấm sạc mà không có điện', 'Tới trụ đã giữ mà sạc không lên điện'],
+    ['sao tài khoản của tôi bị khoá', 'Tài khoản bị khoá'],
     ['giá sạc bao nhiêu\nthế ban đêm thì sao?', 'Khung giờ thấp điểm, bình thường, cao điểm'],
   ])('"%s" -> %s', async (question, title) => {
     await loadKnowledge(allChunks);

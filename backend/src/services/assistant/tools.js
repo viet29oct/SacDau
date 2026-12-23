@@ -45,18 +45,30 @@ const portState = (port) => {
   return port.status === 'plugged' ? 'đã cắm súng' : 'trống';
 };
 
-const matchesName = (station, name) => {
-  const wanted = normalize(name)
-    .split(' ')
-    .filter((word) => word && word !== 'tram' && word !== 'sac');
-  const words = new Set(normalize(`${station.name} ${station.ports.map((p) => p.code).join(' ')}`).split(' '));
-  return wanted.every((word) => words.has(word));
+const wordsOf = (text, ignored = []) => normalize(text).split(' ').filter((word) => word && !ignored.includes(word));
+const hasAll = (words, wanted) => wanted.every((word) => words.includes(word));
+
+// Thử từ chặt tới lỏng, dừng ở mức đầu tiên có kết quả. Bỏ "trụ", "cổng" ngay từ đầu thì "Cống Vị" chỉ còn "vị".
+const findByName = (stations, name) => {
+  const matchWith = (ignored) => {
+    const wanted = wordsOf(name, ignored);
+    return stations.filter((s) => hasAll(wordsOf([s.name, ...s.ports.map((p) => p.code)].join(' ')), wanted));
+  };
+  const matched = matchWith(['tram', 'sac']);
+  if (matched.length > 0) return matched;
+  const byCode = matchWith(['tram', 'sac', 'tru', 'cong']);
+  if (byCode.length > 0) return byCode;
+  // Tên khách gọi có chữ thừa ("Cầu Giấy, Hà Nội"): lấy trạm có đủ tên nằm trong đó
+  return stations.filter((s) => {
+    const own = wordsOf(s.name, ['tram', 'sac']);
+    return own.length > 0 && hasAll(wordsOf(name), own);
+  });
 };
 
 const findStations = async ({ name, onlyFree, minPowerKw, sortBy }) => {
   const { rows } = await query(`SELECT ${STATION_COLUMNS} FROM stations WHERE is_active ORDER BY id`);
-  const stations = (await withPorts(rows))
-    .filter((station) => !name || matchesName(station, name))
+  const all = await withPorts(rows);
+  const stations = (name ? findByName(all, name) : all)
     .map((station) => ({
       name: station.name,
       ports: station.ports
