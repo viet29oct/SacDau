@@ -1,0 +1,35 @@
+.mascot { position: relative; flex: none; opacity: 0; pointer-events: none; user-select: none; transition: opacity var(--dur-short) var(--ease-out); }
+.mascot.is-ready { opacity: 1; }
+/* Gốc ở bàn chân: thở thì người nhô lên, chân và bóng dưới đất đứng yên */
+.mascot__rig { position: absolute; inset: 0; transform-origin: 50% 91%; }
+.mascot__layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Vai: điểm (90, 154) trên ảnh gốc 320x320 */
+.mascot__layer--arm { transform-origin: 28.125% 48.125%; }
+.mascot__layer--blink { opacity: 0; }
+
+/* Landing gắn keep-motion cho mọi thẻ nên luật chung ở base.css không tắt được, phải tự khai ở đây.
+   Giảm chuyển động thì chỉ còn hiện dần, không vẫy, không thở, không chớp mắt */
+@media (prefers-reduced-motion: no-preference) {
+  .mascot--hello.is-ready .mascot__layer--arm { animation: mascot-wave 2.2s ease-in-out 0.3s; }
+  .mascot--hello.is-ready .mascot__rig { animation: mascot-breathe 3.2s ease-in-out 0.3s 3; }
+  .mascot--hello.is-ready .mascot__layer--blink { animation: mascot-blink 3.2s linear 0.3s 3; }
+}
+
+/* Không quá 9 độ về phía thân, hơn nữa là ngón cái chui ra sau thân */
+@keyframes mascot-wave {
+  0%, 100% { transform: rotate(0deg); }
+  14% { transform: rotate(9deg); }
+  28% { transform: rotate(-15deg); }
+  42% { transform: rotate(9deg); }
+  56% { transform: rotate(-14deg); }
+  70% { transform: rotate(7deg); }
+  84% { transform: rotate(-11deg); }
+}
+@keyframes mascot-breathe {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.008, 1.018); }
+}
+@keyframes mascot-blink {
+  0%, 76%, 82%, 100% { opacity: 0; }
+  77.5%, 80.5% { opacity: 1; }
+}
