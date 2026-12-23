@@ -279,7 +279,7 @@ Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luậ
 | `estimate_charge` | Tiền và thời gian ước tính theo số kWh, hoặc số kWh theo số tiền |
 | `estimate_idle_fee` | Phí chiếm chỗ theo số phút để xe lại sau khi dừng sạc |
 | `get_min_topup` | Mức nạp ít nhất theo số dư mà tài xế tự nói trong câu hỏi |
-| `show_account_card` | Chỉ câu "đã hiện thẻ". Số dư, phiên sạc, lượt giữ do backend trả thẳng cho web |
+| `show_account_card` | Chỉ câu "đã hiện thẻ". Số dư, phiên sạc, lượt giữ do backend trả thẳng cho web. Phiên đang chờ rút súng thì thẻ có thêm dòng phí chiếm chỗ, web tự tính từ `finishedAt`, `endReason` và `/config` |
 
 **Luật bảo vệ:**
 

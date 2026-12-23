@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { END_REASON_LABEL, getWallet, runningCost } from '../../api/charging';
+import { END_REASON_LABEL, IDLE_FEE_REASONS, getWallet, idleGraceLeftMs, runningCost } from '../../api/charging';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { isReserved } from '../../utils/portState';
@@ -12,6 +12,7 @@ import {
   MAX_LENGTH,
   OUT_OF_SCOPE,
   REST_OUT_OF_SCOPE,
+  RULES,
   STARTERS,
   STORAGE_KEY,
   applyConfig,
@@ -171,6 +172,8 @@ const RULES_CAN_ANSWER = new Set(['ASSISTANT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 
 async function answerByAi(text, result, previous) {
   try {
     const { reply, sources, cards } = await api.post('/assistant/chat', { message: text, history: historyFor(previous) });
+    // Thẻ phiên cần mức phí chiếm chỗ; không lấy được thì dùng số mặc định trong RULES
+    if (cards.some((c) => c.session?.state === 'finished')) await loadConfig().catch(() => {});
     return { text: reply, sources, cards, ai: true, chips: relatedFor(result.intents ?? []) };
   } catch (err) {
     // Mất mạng, hết phiên đăng nhập: bộ luật cũng không lấy được dữ liệu
@@ -184,7 +187,16 @@ async function answerByAi(text, result, previous) {
   }
 }
 
-function cardContent(card) {
+// Cùng câu với trang sạc, nhưng ghi giờ thay cho đếm ngược vì tin nhắn không tự cập nhật
+function idleFeeLine(session, at) {
+  if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return 'Không tính phí chiếm chỗ';
+  const left = idleGraceLeftMs(session, at, RULES.idleGraceMinutes);
+  if (left > 0) return `Sau ${clock(at + left)} sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút`;
+  const fee = Math.min(Math.floor(-left / 60000) * RULES.idleFeePerMin, RULES.idleFeeCap);
+  return `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(RULES.idleFeeCap)})`;
+}
+
+function cardContent(card, at) {
   if (card.type === 'wallet') {
     const low = card.balance < card.minBalance ? `, chưa đủ mức tối thiểu ${vnd(card.minBalance)} để sạc` : '';
     return { text: `Số dư ví: ${vnd(card.balance)}${low}`, to: '/vi', label: 'Mở ví' };
@@ -205,7 +217,7 @@ function cardContent(card) {
     return { text: `Đang sạc ở ${session.portCode}: ${energy}, tạm tính ${vnd(runningCost(session))}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
   }
   if (session.state === 'finished') {
-    return { text: `Đã dừng sạc ở ${session.portCode}, chờ rút súng: ${energy}, ${money(session.energyCost)}${why}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+    return { text: `Đã dừng sạc ở ${session.portCode}, chờ rút súng: ${energy}, ${money(session.energyCost)}${why}`, more: idleFeeLine(session, at), to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
   }
   const total = session.state === 'cancelled' ? 'không trừ tiền' : `${energy}, ${money(session.cost)}`;
   return { text: `Phiên gần nhất ở ${session.portCode}: ${total}${why}`, to: '/lich-su', label: 'Xem lịch sử' };
@@ -213,10 +225,12 @@ function cardContent(card) {
 
 // Dữ liệu tài khoản backend trả thẳng cho web, AI không thấy. at: tin nhắn cũ vẫn nằm trong khung chat nên phải ghi giờ
 function AccountCard({ card, at }) {
-  const { text, to, label } = cardContent(card);
+  const { text, more, to, label } = cardContent(card, at);
   return (
     <p className="assistant__card">
-      {text} <span className="assistant__at">(lúc {clock(at)})</span> · <Link to={to} className="link">{label}</Link>
+      {text}
+      {more && <br />}
+      {more} <span className="assistant__at">(lúc {clock(at)})</span> · <Link to={to} className="link">{label}</Link>
     </p>
   );
 }
