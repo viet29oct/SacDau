@@ -572,3 +572,10 @@ h1 { line-height: 1.12; }
 .assistant__dots i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes assistant-dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
 .assistant__msg--error { border-style: dashed; color: var(--color-ink-2); }
+
+/* Trợ lý AI: thẻ dữ liệu tài khoản, dòng nguồn tài liệu, ghi chú dưới ô nhập */
+.assistant__card { margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--color-line); white-space: normal; }
+.assistant__at { color: var(--color-muted); }
+.assistant__meta { margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); white-space: normal; }
+.assistant__form:has(+ .assistant__note) { padding-bottom: var(--space-xs); }
+.assistant__note { padding: 0 var(--space-md) var(--space-sm); background: var(--color-paper-3); font-size: var(--text-xs); color: var(--color-muted); }

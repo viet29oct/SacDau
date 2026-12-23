@@ -1,8 +1,9 @@
 import { PRICE_BANDS, bandHoursText } from '../../api/charging';
 
-// Trợ lý SacDau: chỉ trả lời trong phạm vi trạm sạc của web, không gọi AI bên ngoài.
+// Tầng luật viết sẵn của trợ lý SacDau: trả lời ngay các câu đơn giản để không tốn hạn mức AI, và trả lời
+// thay khi AI lỗi. Câu còn lại ChatAssistant gửi lên POST /assistant/chat (docs/LUONG_NGHIEP_VU.md mục 13).
 //
-// classify() trả về 1 trong 3 kết quả:
+// classify() trả về 1 trong 3 kết quả, kèm local = true khi bộ luật tự trả lời được, không cần AI:
 //   { type: 'answer', intent }   câu hỏi rõ ràng thuộc 1 chủ đề của web
 //   { type: 'clarify', intent? } có dấu hiệu đúng lĩnh vực nhưng chưa rõ ý, hỏi lại
 //   { type: 'refuse' }           ngoài lĩnh vực, không trả lời
@@ -108,7 +109,7 @@ const OFF_TOPIC = [
 const DOMAIN = [
   'sac', 'tram sac', 'tram nao', 'cong sac', 'cong nao', 'coc', 'dat cho', 'kwh', 'sacdau', 'pin', 'vnpay', 'check in', 'checkin',
   'xe dien', 'o to dien', 'xe may dien', 'sung sac', 'tru sac', 'qr', 'nap vi', 'so du',
-  'giu tru', 'giu cho', 'giu cong',
+  'giu tru', 'giu cho', 'giu cong', 'rut sung',
 ];
 
 const SHORT_WORDS = 4;
@@ -137,16 +138,23 @@ const INTENTS = [
     id: 'howToCharge',
     kind: 'text',
     example: 'Sạc thế nào?',
-    strong: ['sac the nao', 'cach sac', 'bat dau sac', 'huong dan sac', 'quet qr', 'ma qr', 'quet ma', 'ma cong', 'nhap ma', 'sac ngay', 'dung sac', 'huy sac', 'rut sung'],
+    strong: ['sac the nao', 'cach sac', 'bat dau sac', 'huong dan sac', 'quet qr', 'ma qr', 'quet ma', 'ma cong', 'nhap ma', 'sac ngay', 'dung sac', 'huy sac'],
     weak: ['qr', 'bat dau'],
     answer: () =>
       `Cách sạc:\n1. Quét mã QR trên trụ, hoặc nhập mã cổng (vd ST01-1) ở trang "Sạc".\n2. Cắm súng vào xe, chọn số tiền muốn sạc (mặc định ${vnd(RULES.defaultAmountLimit)}) rồi bấm "Bắt đầu sạc".\n3. Trụ tự ngắt khi đủ mức bạn chọn; muốn dừng sớm thì bấm "Dừng". Tiền điện trừ thẳng vào ví.\nVí cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.`,
   },
   {
+    id: 'balance',
+    kind: 'live',
+    example: 'Ví tôi còn bao nhiêu?',
+    strong: ['so du', 'so du vi', 'so du cua toi', 'vi cua toi', 'vi toi con', 'vi con', 'con bao nhieu tien'],
+    weak: [],
+  },
+  {
     id: 'wallet',
     kind: 'text',
     example: 'Nạp ví thế nào?',
-    strong: ['nap vi', 'nap tien', 'so du', 'vi tra truoc', 'vnpay', 'vi cua toi', 'vi con bao nhieu'],
+    strong: ['nap vi', 'nap tien', 'so du toi thieu', 'vi tra truoc', 'vnpay'],
     weak: ['nap', 'thanh toan', 'tra tien', 'chuyen khoan', 'tien mat', 'the ngan hang', 'hoan tien'],
     answer: () =>
       `Bạn nạp ở trang "Ví": chọn số tiền rồi thanh toán qua VNPay, không nhận tiền mặt.\n• Mỗi lần nạp từ ${vnd(RULES.minBalance)} tới 5.000.000đ.\n• Ví cần tối thiểu ${vnd(RULES.minBalance)} để bắt đầu sạc.\n• Tiền điện và phí chiếm chỗ (nếu có) trừ thẳng vào ví, số dư chỉ dùng để sạc trong SạcĐâu.`,
@@ -242,6 +250,7 @@ const RELATED = {
   freePorts: ['Giữ trụ trước thế nào?', 'Sạc thế nào?'],
   hold: ['Sạc thế nào?', 'Nạp ví thế nào?'],
   howToCharge: ['Nạp ví thế nào?', 'Phí chiếm chỗ là gì?'],
+  balance: ['Nạp ví thế nào?', 'Giá sạc bao nhiêu?'],
   wallet: ['Sạc thế nào?', 'Giá sạc bao nhiêu?'],
   idleFee: ['Giá sạc bao nhiêu?', 'Sạc thế nào?'],
   price: ['Phí chiếm chỗ là gì?', 'Nạp ví thế nào?'],
@@ -276,10 +285,26 @@ function secondIntent(text, first, pick) {
   return top;
 }
 
+// Từ đệm và từ chung của lĩnh vực, không làm câu hỏi khác đi. Không có "được": "nạp tiền không được"
+// là báo lỗi chứ không phải hỏi cách nạp.
+const FILLER = new Set(
+  ('la gi the nao sao lam nhu bao nhieu may cho minh toi em anh chi ban hoi oi a nhe nha voi va thi co can phai muon xin biet ' +
+    'cach huong dan o dau day vay hien bay gio nay mot cai ve cua xe sac tram tru cong vi tien dien gia phi').split(' '),
+);
+
+// Câu đơn giản: bỏ các cụm đã khớp và từ đệm thì không còn chữ nào. Còn chữ lạ ("quên rút súng…", "…rẻ nhất",
+// "60 kWh…") nghĩa là câu có ý riêng mà câu trả lời viết sẵn không nói tới.
+function isCovered(text, phrases) {
+  if (has(text, 'vi sao') || has(text, 'tai sao')) return false;
+  let rest = ` ${text.replace(/ (duoc )?(khong|ko|k)$/, '')} `;
+  for (const p of [...phrases].sort((a, b) => b.length - a.length)) rest = rest.replaceAll(` ${p} `, ' ');
+  return rest.split(' ').every((word) => !word || FILLER.has(word));
+}
+
 export function classify(rawText) {
   const text = normalize((rawText ?? '').slice(0, MAX_LENGTH));
-  if (!text) return { type: 'refuse' };
-  if (OFF_TOPIC.some((p) => has(text, p))) return { type: 'refuse' };
+  if (!text) return { type: 'refuse', local: true };
+  if (OFF_TOPIC.some((p) => has(text, p))) return { type: 'refuse', local: true };
 
   const inDomain = DOMAIN.some((p) => has(text, p));
 
@@ -288,12 +313,12 @@ export function classify(rawText) {
   if (strong) {
     const second = secondIntent(text, strong, pick);
     const intents = second ? [strong, second].sort((a, b) => firstHit(text, pick(a)) - firstHit(text, pick(b))) : [strong];
-    return { type: 'answer', intent: strong, intents, text };
+    return { type: 'answer', intent: strong, intents, text, local: isCovered(text, intents.flatMap(pick)) };
   }
 
   if (text.split(' ').length <= SHORT_WORDS) {
     const social = best(text, (i) => i.social ?? []);
-    if (social) return { type: 'answer', intent: social, intents: [social], text };
+    if (social) return { type: 'answer', intent: social, intents: [social], text, local: true };
   }
 
   // Có từ khoá yếu nhưng thiếu ngữ cảnh trạm sạc ("giá bao nhiêu", "huỷ thế nào"): hỏi lại

@@ -200,8 +200,9 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (đang có phiên khác, phiên đã đóng, số kWh ngoài giới hạn...) |
 | `PAYMENT_IN_PROGRESS` | 409 | Nạp tiền khi đã có giao dịch `pending` chưa hết hạn (lấy lại link cũ qua `/checkout`) |
 | `CAPTCHA_FAILED` | 400 | `/auth/login`, `/auth/register`: thiếu `captchaToken`, hoặc Cloudflare Turnstile báo token sai/hết hạn/đã dùng |
-| `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`) |
+| `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`, `/assistant/chat`) |
 | `CAPTCHA_UNAVAILABLE` | 503 | `/auth/login`, `/auth/register`: không gọi được Cloudflare Turnstile để kiểm token (chặn, không cho qua) |
+| `ASSISTANT_UNAVAILABLE` | 503 | `/assistant/chat`: chưa cấu hình `GEMINI_API_KEY`, Gemini lỗi, quá giờ hoặc hết hạn mức. Frontend trả lời bằng bộ luật có sẵn |
 | `DB_UNAVAILABLE` | 500 | Riêng cho `/health`: không kết nối được DB (không trả chi tiết lỗi) |
 | `INTERNAL_ERROR` | 500 | Lỗi server không xác định |
 
@@ -336,6 +337,23 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 
 `type` ∈ `fault` \| `offline` \| `overheat` \| `high_humidity` \| `power_unstable` (3 loại sau: mục 1, quy tắc 6). `detail` = giá trị đo lúc mở/mở lại sự cố, `null` với `fault`/`offline`. `recoveredAt` = lúc thiết bị báo bình thường trở lại; `resolvedAt` = lúc đối tác/admin đóng sự cố.
 
+### AssistantReply
+
+```json
+{
+  "reply": "Quá 15 phút sau khi sạc xong mà chưa rút súng thì bắt đầu tính phí chiếm chỗ.",
+  "sources": ["Phí chiếm chỗ tính thế nào"],
+  "cards": [{ "type": "wallet", "balance": 120000, "minBalance": 20000 }]
+}
+```
+
+- `reply` là chữ thuần, không có HTML, Markdown hay link.
+- `sources` = tiêu đề các đoạn tài liệu mà câu trả lời dựa vào, rỗng nếu chỉ dùng dữ liệu trạm hoặc giá.
+- `cards` = dữ liệu riêng của người hỏi, backend lấy từ DB và trả thẳng cho web, **không gửi cho Gemini**. Mỗi loại tối đa 1 thẻ:
+  - `{ "type": "wallet", "balance", "minBalance" }`
+  - `{ "type": "session", "session": ChargingSession | null }` — phiên mới nhất
+  - `{ "type": "hold", "hold": Booking | null }` — lượt giữ đang có hiệu lực
+
 ---
 
 ## 4. Danh sách endpoint
@@ -460,6 +478,16 @@ Huỷ lượt đã kết thúc hoặc đã quá giờ → `BOOKING_CANCEL_NOT_AL
 |---|---|---|---|
 | GET | `/incidents` *(owner/admin)* | `?status=open\|resolved` (mặc định `open`) — đối tác chỉ thấy trạm mình | `Incident[]` |
 | PATCH | `/incidents/:id/resolve` *(đối tác của trạm/admin)* | `{ note }` | `Incident` |
+
+### Trợ lý AI — `/assistant`
+
+| Method | Path | Body | `data` trả về |
+|---|---|---|---|
+| POST | `/assistant/chat` *(driver)* | `{ message, history? }` — `message` 1–300 ký tự; `history` tối đa 6 lượt gần nhất `[{ role: "user" \| "assistant", text }]`, mỗi `text` tối đa 1.500 ký tự | `AssistantReply` |
+
+Mỗi tài xế 10 câu/phút và 50 câu/ngày, quá thì `TOO_MANY_REQUESTS`. Backend coi `history` là dữ liệu không tin cậy. Frontend chỉ gọi API này khi bộ luật có sẵn không trả lời được (`LUONG_NGHIEP_VU.md` mục 13), và không đưa nội dung thẻ vào `history`.
+
+**Biến môi trường** (`backend/.env.example`): `GEMINI_API_KEY` (để trống = tắt AI), `GEMINI_MODEL`. Key chỉ nằm ở backend.
 
 ### Báo cáo — `/reports` (admin: toàn hệ thống; đối tác: trạm của mình)
 

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { END_REASON_LABEL, getWallet, runningCost } from '../../api/charging';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { isReserved } from '../../utils/portState';
@@ -26,6 +28,11 @@ const GREETING = {
   text: 'Chào bạn, mình là trợ lý SạcĐâu. Mình trả lời về trạm còn trống, cách sạc, giữ trụ, nạp ví và giá sạc trên trang này.',
   chips: STARTERS,
 };
+
+const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
+const money = (n) => (n == null ? '—' : vnd(n));
+const clock = (time) =>
+  new Date(time).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 
 // Mascot pin đổi tư thế theo tình huống: chào, đang tra cứu, tìm được, lỗi/từ chối, ban đêm
 const MOODS = ['hello', 'thinking', 'found', 'oops', 'sleepy'];
@@ -98,10 +105,115 @@ function loadConfig() {
 async function answerIntent(intent, text) {
   if (intent.kind === 'text') {
     await loadConfig();
-    return intent.answer();
+    return { text: intent.answer() };
   }
-  if (intent.id === 'freePorts') return answerFreePorts(text);
-  return OUT_OF_SCOPE;
+  if (intent.id === 'balance') {
+    const { balance, minBalance } = await getWallet();
+    // Số tiền chỉ nằm trong thẻ: phần chữ của tin nhắn có thể gửi sang AI làm lịch sử
+    return { text: 'Số dư ví của bạn ở ngay bên dưới.', cards: [{ type: 'wallet', balance, minBalance }] };
+  }
+  return { text: await answerFreePorts(text) };
+}
+
+const HISTORY_SENT = 6;
+
+// Vài lượt gần nhất để AI hiểu câu hỏi nối tiếp. Không kèm thẻ, và bỏ lời chào, câu từ chối, câu báo lỗi.
+function historyFor(messages) {
+  return messages
+    .filter((m) => m.from === 'me' || (!m.tone && m.text !== GREETING.text))
+    .slice(-HISTORY_SENT)
+    .map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', text: m.text.slice(0, 1500) }));
+}
+
+// Bộ luật trả lời theo kết quả classify(): { text, cards, tone, mood, chips }
+async function answerByRules(result) {
+  if (result.type === 'refuse') {
+    // Không phải chủ đề ngoài lề mà là bộ luật không hiểu (AI đang lỗi): đừng nói câu hỏi sai phạm vi
+    return result.local
+      ? { text: OUT_OF_SCOPE, tone: 'refuse', chips: STARTERS.slice(0, 3) }
+      : { text: CLARIFY, chips: STARTERS };
+  }
+  if (result.type === 'clarify') {
+    // Đoán được chủ đề thì gợi ý đúng câu để bấm, không tự trả lời thay
+    const guess = result.intent?.example;
+    return guess
+      ? { text: `Mình chỉ hỗ trợ về trạm sạc SạcĐâu. Có phải bạn muốn hỏi "${guess}"?`, chips: [guess] }
+      : { text: CLARIFY, chips: STARTERS };
+  }
+
+  const parts = [];
+  let failed = false;
+  for (const intent of result.intents) {
+    try {
+      parts.push(await answerIntent(intent, result.text));
+    } catch (err) {
+      failed = true;
+      parts.push({ text: `Mình chưa lấy được dữ liệu (${err.message}). Bạn thử lại sau ít phút.` });
+    }
+  }
+  const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
+  return {
+    text: parts.map((p) => p.text).join('\n\n'),
+    cards: parts.flatMap((p) => p.cards ?? []),
+    chips: relatedFor(result.intents),
+    ...(failed ? { tone: 'error' } : {}),
+    ...(found ? { mood: 'found' } : {}),
+  };
+}
+
+const RULES_CAN_ANSWER = new Set(['ASSISTANT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 'INTERNAL_ERROR']);
+
+async function answerByAi(text, result, previous) {
+  try {
+    const { reply, sources, cards } = await api.post('/assistant/chat', { message: text, history: historyFor(previous) });
+    return { text: reply, sources, cards, ai: true, chips: relatedFor(result.intents ?? []) };
+  } catch (err) {
+    // Mất mạng, hết phiên đăng nhập: bộ luật cũng không lấy được dữ liệu
+    if (!RULES_CAN_ANSWER.has(err.code)) return { text: err.message, tone: 'error', chips: STARTERS.slice(0, 3) };
+
+    const answer = await answerByRules(result);
+    const why = err.code === 'TOO_MANY_REQUESTS' ? err.message : 'AI đang bận';
+    // Bộ luật chỉ hỏi lại hoặc báo lỗi thì chưa phải câu trả lời
+    const answered = result.type === 'answer' && !answer.tone;
+    return { ...answer, notice: answered ? `${why}. Đây là câu trả lời có sẵn.` : `${why}.` };
+  }
+}
+
+function cardContent(card) {
+  if (card.type === 'wallet') {
+    const low = card.balance < card.minBalance ? `, chưa đủ mức tối thiểu ${vnd(card.minBalance)} để sạc` : '';
+    return { text: `Số dư ví: ${vnd(card.balance)}${low}`, to: '/vi', label: 'Mở ví' };
+  }
+  if (card.type === 'hold') {
+    const { hold } = card;
+    return hold
+      ? { text: `Bạn đang giữ ${hold.portCode} (${hold.stationName}) đến ${clock(hold.endTime)}`, to: `/sac/${hold.portCode}`, label: 'Mở trang sạc' }
+      : { text: 'Bạn không giữ trụ nào', to: '/stations', label: 'Tìm trạm' };
+  }
+  const { session } = card;
+  if (!session) return { text: 'Bạn chưa có phiên sạc nào', to: '/sac', label: 'Nhập mã cổng' };
+  const energy = `${session.energyKwh.toLocaleString('vi-VN', { minimumFractionDigits: 3 })} kWh`;
+  const reason = END_REASON_LABEL[session.endReason];
+  const why = reason ? ` (${reason})` : '';
+  if (session.state === 'starting') return { text: `Đang khởi động trụ ${session.portCode}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+  if (session.state === 'charging') {
+    return { text: `Đang sạc ở ${session.portCode}: ${energy}, tạm tính ${vnd(runningCost(session))}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+  }
+  if (session.state === 'finished') {
+    return { text: `Đã dừng sạc ở ${session.portCode}, chờ rút súng: ${energy}, ${money(session.energyCost)}${why}`, to: `/sac/${session.portCode}`, label: 'Mở trang sạc' };
+  }
+  const total = session.state === 'cancelled' ? 'không trừ tiền' : `${energy}, ${money(session.cost)}`;
+  return { text: `Phiên gần nhất ở ${session.portCode}: ${total}${why}`, to: '/lich-su', label: 'Xem lịch sử' };
+}
+
+// Dữ liệu tài khoản backend trả thẳng cho web, AI không thấy. at: tin nhắn cũ vẫn nằm trong khung chat nên phải ghi giờ
+function AccountCard({ card, at }) {
+  const { text, to, label } = cardContent(card);
+  return (
+    <p className="assistant__card">
+      {text} <span className="assistant__at">(lúc {clock(at)})</span> · <Link to={to} className="link">{label}</Link>
+    </p>
+  );
 }
 
 function loadState(userId) {
@@ -153,7 +265,7 @@ export default function ChatAssistant() {
     if (resumed.current || user?.role !== 'driver') return;
     resumed.current = true;
     const last = state.messages[state.messages.length - 1];
-    if (last?.from === 'me') reply(last.text);
+    if (last?.from === 'me') reply(last.text, state.messages.slice(0, -1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -178,53 +290,17 @@ export default function ChatAssistant() {
     if (!text || thinking) return;
     setInput('');
     push({ from: 'me', text });
-    reply(text);
+    reply(text, messages);
   }
 
-  async function reply(text) {
+  async function reply(text, previous) {
     const result = classify(text);
     setThinking(true);
     const started = Date.now();
-    const settle = () => wait(Math.max(0, MIN_THINK_MS - (Date.now() - started)));
-    if (result.type === 'refuse') {
-      await settle();
-      setThinking(false);
-      push({ from: 'bot', text: OUT_OF_SCOPE, tone: 'refuse', chips: STARTERS.slice(0, 3) });
-      return;
-    }
-    if (result.type === 'clarify') {
-      // Đoán được chủ đề thì gợi ý đúng câu để bấm, không tự trả lời thay
-      const guess = result.intent?.example;
-      await settle();
-      setThinking(false);
-      push(
-        guess
-          ? { from: 'bot', text: `Mình chỉ hỗ trợ về trạm sạc SạcĐâu. Có phải bạn muốn hỏi "${guess}"?`, chips: [guess] }
-          : { from: 'bot', text: CLARIFY, chips: STARTERS },
-      );
-      return;
-    }
-
-    const parts = [];
-    let failed = false;
-    for (const intent of result.intents) {
-      try {
-        parts.push(await answerIntent(intent, result.text));
-      } catch (err) {
-        failed = true;
-        parts.push(`Mình chưa lấy được dữ liệu (${err.message}). Bạn thử lại sau ít phút.`);
-      }
-    }
-    await settle();
+    const answer = await (result.local ? answerByRules(result) : answerByAi(text, result, previous));
+    await wait(Math.max(0, MIN_THINK_MS - (Date.now() - started)));
     setThinking(false);
-    const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
-    push({
-      from: 'bot',
-      text: parts.join('\n\n'),
-      chips: relatedFor(result.intents),
-      ...(failed ? { tone: 'error' } : {}),
-      ...(found ? { mood: 'found' } : {}),
-    });
+    push({ from: 'bot', at: Date.now(), ...answer });
   }
 
   const last = messages[messages.length - 1];
@@ -270,6 +346,13 @@ export default function ChatAssistant() {
               <li key={i} className={`assistant__msg assistant__msg--${m.from}${m.tone ? ` assistant__msg--${m.tone}` : ''}`}>
                 <span className="visually-hidden">{m.from === 'me' ? 'Bạn: ' : 'Trợ lý: '}</span>
                 {m.text}
+                {m.cards?.map((card) => <AccountCard key={card.type} card={card} at={m.at} />)}
+                {m.ai && (
+                  <p className="assistant__meta">
+                    AI Gemini trả lời{m.sources?.length > 0 && `, theo tài liệu: ${m.sources.join('; ')}`}
+                  </p>
+                )}
+                {m.notice && <p className="assistant__meta">{m.notice}</p>}
               </li>
             ))}
             {thinking && (
@@ -306,6 +389,7 @@ export default function ChatAssistant() {
               ref={inputRef}
               className="field__input"
               autoComplete="off"
+              aria-describedby="assistant-note"
               maxLength={MAX_LENGTH}
               placeholder="Hỏi về cách sạc, giữ trụ, giá…"
               value={input}
@@ -315,6 +399,9 @@ export default function ChatAssistant() {
               Gửi
             </Button>
           </form>
+          <p id="assistant-note" className="assistant__note">
+            AI có thể sai. Đừng nhập thông tin cá nhân.
+          </p>
         </section>
       )}
 

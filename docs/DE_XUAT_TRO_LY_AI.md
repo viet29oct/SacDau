@@ -1,6 +1,6 @@
 # Đề xuất: trợ lý AI cho tài xế (chatbot + RAG + gọi API)
 
-> **Trạng thái: ĐỀ XUẤT, chưa chốt, chưa code.** Nhóm bàn lại; khi khởi động tính năng này thì làm các bước ở mục 10. Tới lúc đó, `FEATURES.md` vẫn đúng: "chatbot gọi AI" nằm trong mục đã cắt, trợ lý hiện tại chỉ dùng luật viết sẵn (`DECISIONS.md` 10/12/2026).
+> **Trạng thái: đã chốt làm ngày 23/12/2026, file này chỉ còn là lịch sử.** Bản đang dùng ở `LUONG_NGHIEP_VU.md` mục 13 và `contracts.md`. Nội dung bên dưới viết theo luồng cọc + check-in cũ, tool và action đã đổi.
 
 Viết ngày 11/12/2026.
 

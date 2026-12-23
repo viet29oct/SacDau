@@ -77,4 +77,8 @@ module.exports = {
 
   // Thanh toán
   PAYMENT_EXPIRE_MINUTES: 15,
+
+  // Trợ lý AI, số câu mỗi tài xế
+  ASSISTANT_PER_MINUTE: 10,
+  ASSISTANT_PER_DAY: 50,
 };

@@ -247,6 +247,42 @@ Giữ trụ:      confirmed ─có điện vào xe─► completed
 - Trạm chỉ có toạ độ, chưa có địa chỉ chữ.
 - Bản đồ lấy tile thẳng từ `tile.openstreetmap.org`, chỉ đủ cho lưu lượng demo. Chạy thật phải đổi sang nhà cung cấp có key (CARTO, MapTiler…), có thể mất phí.
 
+## 13. Trợ lý hỏi đáp
+
+Chỉ cho tài xế đã đăng nhập, trên trang Tìm trạm và trang chủ. Hai tầng:
+
+```
+Tài xế gõ câu hỏi (≤ 300 ký tự)
+  ├─ câu đơn giản: chào hỏi, 1–2 chủ đề có sẵn, số dư ví ─► luật if/else ở frontend trả lời ngay
+  ├─ chủ đề ngoài lề rõ ràng (thời tiết, giá vàng…) ──────► câu từ chối có sẵn
+  └─ còn lại ─► POST /assistant/chat
+                 tìm 4 đoạn tài liệu liên quan (RAG) ─► Gemini ─► gọi tool khi cần số thật ─► kiểm câu trả lời
+```
+
+"Đơn giản" nghĩa là bỏ từ khoá của chủ đề và các từ đệm ("là gì", "thế nào", "bao nhiêu"…) thì câu không còn chữ nào. Còn chữ lạ, vd "quên rút súng thì sao", là câu có ý riêng, để AI trả lời.
+
+Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết.
+
+**RAG:** tài liệu viết cho tài xế ở `backend/knowledge/*.md`, mỗi mục `##` là một đoạn, nạp vào bảng `kb_chunks` bằng `npm run kb:load`. Tìm đoạn bằng cả embedding và từ khoá; embedding lỗi thì dùng riêng từ khoá. Tài liệu **không ghi số tiền**, giá và phí luôn lấy qua tool. Đổi luật ở file này thì sửa cả tài liệu rồi nạp lại.
+
+**Tool AI được gọi** (chỉ đọc, chạy thẳng service backend):
+
+| Tool | Trả cho AI |
+|---|---|
+| `find_stations` | Trạm đang hoạt động, trạng thái, công suất và giá hiện tại từng cổng |
+| `get_pricing` | Bảng giá, khung giờ, số dư tối thiểu, phí chiếm chỗ, mức nạp |
+| `estimate_charge` | Tiền và thời gian ước tính theo số kWh, hoặc số kWh theo số tiền |
+| `show_account_card` | Chỉ câu "đã hiện thẻ". Số dư, phiên sạc, lượt giữ do backend trả thẳng cho web |
+
+**Luật bảo vệ:**
+
+- AI không giữ trụ, không bắt đầu/dừng sạc, không đụng vào tiền (quy tắc vàng ở mục 1). Không tool nào nhận `userId`; danh tính lấy từ JWT.
+- Gói miễn phí của Gemini dùng nội dung gửi lên để cải thiện sản phẩm và cấm gửi thông tin cá nhân. Vì vậy số dư, phiên, lượt giữ, tên, email và vị trí của tài xế không gửi sang Google; email và số điện thoại gõ trong câu hỏi bị che. Khung chat ghi rõ câu trả lời do AI tạo.
+- Tài liệu, kết quả tool và lịch sử chat là dữ liệu, không phải lệnh. Câu có dấu hiệu prompt injection vẫn xử lý nhưng ghi audit `assistant.injection_suspected`.
+- Số tiền trong câu trả lời phải có trong kết quả tool của lượt đó hoặc do tài xế tự nêu. Không có thì bắt AI trả lời lại một lần, vẫn sai thì thay bằng câu an toàn.
+- Lộ chỉ dẫn hệ thống thì chặn và ghi audit `assistant.output_blocked`. Link trong câu trả lời bị bỏ.
+- Nội dung chat không lưu vào DB. Audit chỉ ghi đoạn trích ngắn của câu đáng ngờ.
+
 ---
 
 Cách chạy demo (tunnel VNPay, mạch Wokwi): `README.md` và `mosquitto/README.md`.
