@@ -7,6 +7,8 @@ const { bandAt, listBands, nextBandChange } = require('../priceBands');
 const { STATION_COLUMNS, withPorts } = require('../stations');
 const { SESSION_SELECT, toChargingSession } = require('../chargingSessions');
 const { BOOKING_SELECT, toBooking } = require('../bookings');
+const { idleFeeAfter } = require('../sessionClose');
+const { topupLimits } = require('../wallet');
 const { normalize } = require('./text');
 
 // Tool cho AI (docs/LUONG_NGHIEP_VU.md mục 13): chỉ đọc, không tool nào nhận userId.
@@ -25,6 +27,13 @@ const nowBand = (now = new Date()) => {
 };
 
 const byBand = (prices) => ({ thapDiem: prices.offPeak, binhThuong: prices.normal, caoDiem: prices.peak });
+
+// AI không được tự trừ hai giá, nên tính sẵn phần chênh
+const bandGaps = ({ thapDiem, binhThuong, caoDiem }) => ({
+  caoDiemHonThapDiem: caoDiem - thapDiem,
+  caoDiemHonBinhThuong: caoDiem - binhThuong,
+  binhThuongHonThapDiem: binhThuong - thapDiem,
+});
 
 const portState = (port) => {
   if (port.serviceStatus === 'maintenance') return 'bảo trì';
@@ -63,7 +72,10 @@ const findStations = async ({ name, onlyFree, minPowerKw, sortBy }) => {
 };
 
 const getPricing = async () => ({
-  tiers: (await pricing.listTiers(pool)).map((tier) => ({ fromPowerKw: tier.minPowerKw, pricePerKwh: byBand(tier.prices) })),
+  tiers: (await pricing.listTiers(pool)).map((tier) => {
+    const prices = byBand(tier.prices);
+    return { fromPowerKw: tier.minPowerKw, pricePerKwh: prices, priceGap: bandGaps(prices) };
+  }),
   bands: listBands().map(({ band, from, to, days }) => ({ band: BAND_NAMES[band], from, to, daysOfWeek: days })),
   bandsNote: 'daysOfWeek: 0 là Chủ nhật. Giờ không nằm trong bands là khung bình thường',
   now: nowBand(),
@@ -79,6 +91,20 @@ const getPricing = async () => ({
   holdMinutes: rules.HOLD_MINUTES,
 });
 
+const estimateIdleFee = async ({ minutesAfterStop }) => {
+  const { idleMinutes, idleFee } = idleFeeAfter(minutesAfterStop);
+  return {
+    minutesAfterStop,
+    graceMinutes: rules.IDLE_GRACE_MINUTES,
+    chargedMinutes: idleMinutes,
+    idleFee,
+    reachedCap: idleFee >= rules.IDLE_FEE_CAP,
+    note: 'Chỉ tính khi sạc dừng vì đủ mức đã chọn, tài xế bấm Dừng hoặc pin đầy',
+  };
+};
+
+const getMinTopup = async ({ balanceVnd }) => ({ minTopup: topupLimits(balanceVnd).minTopup });
+
 const estimateCharge = async ({ energyKwh, amountVnd, powerKw }) => {
   const tiers = await pricing.listTiers(pool);
   const powers = powerKw ? [powerKw] : tiers.map((tier) => tier.minPowerKw || 7.4);
@@ -86,15 +112,17 @@ const estimateCharge = async ({ energyKwh, amountVnd, powerKw }) => {
     powers.map(async (power) => {
       const prices = byBand(await pricing.pricesForPower(pool, power));
       const kwhFor = (price) => energyKwh ?? pricing.maxEnergyFor(amountVnd, price);
+      const costs = energyKwh && Object.fromEntries(Object.entries(prices).map(([band, price]) => [band, Math.round(energyKwh * price)]));
       return {
         powerKw: power,
+        ...(costs && { costGap: bandGaps(costs) }),
         byBand: Object.fromEntries(
           Object.entries(prices).map(([band, price]) => [
             band,
             {
               pricePerKwh: price,
               energyKwh: kwhFor(price),
-              costVnd: energyKwh ? Math.round(energyKwh * price) : amountVnd,
+              costVnd: costs ? costs[band] : amountVnd,
               minutes: Math.ceil((kwhFor(price) / power) * 60),
             },
           ]),
@@ -153,10 +181,35 @@ const TOOLS = [
   {
     name: 'get_pricing',
     description:
-      'Lấy mọi số tiền và mức quy định hiện tại: bảng giá theo công suất và khung giờ, khung giờ đang áp dụng, số dư tối thiểu, mức nạp, phí chiếm chỗ. Bắt buộc gọi trước khi nói ra số tiền.',
+      'Lấy mọi số tiền và mức quy định hiện tại: bảng giá theo công suất và khung giờ, chênh lệch giá giữa các khung, khung giờ đang áp dụng, số dư tối thiểu, mức nạp, phí chiếm chỗ. Bắt buộc gọi trước khi nói ra số tiền.',
     parameters: { type: 'object', properties: {} },
     schema: z.object({}),
     run: getPricing,
+  },
+  {
+    name: 'estimate_idle_fee',
+    description: 'Tính phí chiếm chỗ khi để xe lại sau khi sạc xong. Dùng khi tài xế hỏi để quên bao lâu thì mất bao nhiêu tiền.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutesAfterStop: { type: 'integer', description: 'Số phút từ lúc dừng sạc tới lúc rút súng, tính cả thời gian ân hạn' },
+      },
+      required: ['minutesAfterStop'],
+    },
+    schema: z.object({ minutesAfterStop: z.number().int().min(0).max(10080) }),
+    run: estimateIdleFee,
+  },
+  {
+    name: 'get_min_topup',
+    description:
+      'Tính số tiền phải nạp ít nhất khi ví đang âm hoặc gần hết. Chỉ dùng khi tài xế tự nói số dư trong câu hỏi; không nói thì gọi show_account_card.',
+    parameters: {
+      type: 'object',
+      properties: { balanceVnd: { type: 'integer', description: 'Số dư tài xế nói, đơn vị đồng. Ví âm thì là số âm, ví dụ -30000' } },
+      required: ['balanceVnd'],
+    },
+    schema: z.object({ balanceVnd: z.number().int().min(-1000000).max(rules.WALLET_MAX_BALANCE_VND) }),
+    run: getMinTopup,
   },
   {
     name: 'estimate_charge',

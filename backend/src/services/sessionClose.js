@@ -39,13 +39,17 @@ const finishSession = async (client, session, { now, endReason, nextState, needs
   return { session: rows[0], wallet: await charge(client, rows[0], 'charge', energyCost) };
 };
 
+const idleFeeAfter = (elapsedMinutes) => {
+  const minutes = Math.max(0, elapsedMinutes - rules.IDLE_GRACE_MINUTES);
+  const idleMinutes = Math.min(minutes, rules.IDLE_FEE_CAP / rules.IDLE_FEE_PER_MIN);
+  return { idleMinutes, idleFee: idleMinutes * rules.IDLE_FEE_PER_MIN };
+};
+
 // Phí chiếm chỗ chỉ tính khi phiên dừng vì lý do phía tài xế/xe; lỗi trụ thì không.
 const idleFeeFor = (session, until) => {
   if (!FEE_ELIGIBLE_REASONS.includes(session.end_reason) || !session.finished_at) return { idleMinutes: 0, idleFee: 0 };
   const elapsed = Math.floor((new Date(until).getTime() - new Date(session.finished_at).getTime()) / MINUTE_MS);
-  const minutes = Math.max(0, elapsed - rules.IDLE_GRACE_MINUTES);
-  const idleMinutes = Math.min(minutes, rules.IDLE_FEE_CAP / rules.IDLE_FEE_PER_MIN);
-  return { idleMinutes, idleFee: idleMinutes * rules.IDLE_FEE_PER_MIN };
+  return idleFeeAfter(elapsed);
 };
 
 const closeAfterUnplug = async (client, session, { until }) => {
@@ -76,4 +80,4 @@ const cancelSession = async (client, session, { now, endReason }) => {
 const closeAtLastReading = (client, session, { now, endReason, needsReview = false }) =>
   finishSession(client, session, { now, endReason, nextState: 'closed', needsReview });
 
-module.exports = { finishSession, closeAfterUnplug, cancelSession, closeAtLastReading };
+module.exports = { idleFeeAfter, finishSession, closeAfterUnplug, cancelSession, closeAtLastReading };

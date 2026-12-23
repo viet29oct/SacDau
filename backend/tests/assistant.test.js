@@ -7,6 +7,7 @@ const { assistantMinuteLimiter, assistantDayLimiter } = require('../src/middlewa
 const guard = require('../src/services/assistant/guard');
 const { SAFE_REPLY } = require('../src/services/assistant/chat');
 const { splitMarkdown, searchKnowledge } = require('../src/services/assistant/knowledge');
+const { moneyIn } = require('../src/services/assistant/money');
 const { resetDb, createUser, createOwner, createStationWithPort, insertBooking, insertSession } = require('./helpers');
 
 const KNOWLEDGE_DIR = path.resolve(__dirname, '../knowledge');
@@ -170,6 +171,25 @@ describe('Gọi tool', () => {
     });
   });
 
+  // Mỗi câu trả lời là phép tính đúng, tool phải đưa ra được con số đó thì bộ kiểm mới cho qua
+  it.each([
+    ['get_pricing', {}, 'Trụ 22 kW giờ thấp điểm rẻ hơn cao điểm 3.000đ mỗi kWh.'],
+    ['estimate_charge', { energyKwh: 36, powerKw: 60 }, 'Sạc giờ thấp điểm rẻ hơn cao điểm 108.000đ.'],
+    ['estimate_idle_fee', { minutesAfterStop: 60 }, 'Trừ 15 phút ân hạn còn 45 phút, tổng 45.000đ.'],
+    ['estimate_idle_fee', { minutesAfterStop: 600 }, 'Phí dừng ở mức trần 100.000đ.'],
+    ['get_min_topup', { balanceVnd: -30000 }, 'Bạn cần nạp ít nhất 50.000đ.'],
+  ])('số tính sẵn trong %s %j', async (tool, args, reply) => {
+    const spy = mockGemini(calls(tool, args), says(reply));
+    expect((await ask('tính giúp mình')).body.data.reply).toBe(reply);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('estimate_idle_fee: trong 15 phút ân hạn thì không mất phí', async () => {
+    const spy = mockGemini(calls('estimate_idle_fee', { minutesAfterStop: 15 }), says('Không mất phí.'));
+    await ask('để xe thêm 15 phút');
+    expect(toolResult(sentBodies(spy)[1])).toMatchObject({ chargedMinutes: 0, idleFee: 0, reachedCap: false });
+  });
+
   it('tool lạ hoặc tham số sai thì báo lỗi cho AI, vẫn trả lời được', async () => {
     const spy = mockGemini(calls('refund_wallet', { userId: 5 }), calls('estimate_charge', {}), says('Mình chưa rõ.'));
     expect((await ask('hoàn tiền')).body.data.reply).toBe('Mình chưa rõ.');
@@ -270,9 +290,15 @@ describe('moneyIn', () => {
     ['Phí 1.000đ/phút, trần 100.000 đồng', [1000, 100000]],
     ['2.900 / 3.900 / 5.900đ', [2900, 3900, 5900]],
     ['nạp 50k hoặc 1,5 triệu', [50000, 1500000]],
+    ['4k2 một kWh, trên mạng ghi 1tr25', [4200, 1250000]],
+    ['4 200 đ/kWh, tổng 1 200 000 đồng', [4200, 1200000]],
+    ['hết 1 triệu 680 nghìn', [1680000]],
+    ['3 nghìn rưỡi, 4 nghìn 200 đồng', [3500, 4200]],
+    ['trụ 22 200.000đ', [200000]],
+    ['được 7.142 số điện, pin 36.000 mAh, 2 đồng hồ', []],
     ['trụ 22 kW, 7.142 kWh, 36 kWh, cách 5 km, chờ 15 phút', []],
   ])('%s', (text, amounts) => {
-    expect([...new Set(guard.moneyIn(text))].sort((a, b) => a - b)).toEqual(amounts);
+    expect([...new Set(moneyIn(text))].sort((a, b) => a - b)).toEqual(amounts);
   });
 });
 
@@ -282,7 +308,7 @@ describe('Kho tài liệu', () => {
     expect(new Set(allChunks.map((c) => c.title)).size).toBe(allChunks.length);
     for (const chunk of allChunks) {
       expect(chunk.content.length).toBeGreaterThan(40);
-      expect(guard.moneyIn(chunk.content)).toEqual([]);
+      expect(moneyIn(chunk.content)).toEqual([]);
     }
   });
 

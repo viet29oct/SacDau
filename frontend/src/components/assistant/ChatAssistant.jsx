@@ -10,6 +10,7 @@ import {
   CLARIFY,
   MAX_LENGTH,
   OUT_OF_SCOPE,
+  REST_OUT_OF_SCOPE,
   STARTERS,
   STORAGE_KEY,
   applyConfig,
@@ -156,7 +157,7 @@ async function answerByRules(result) {
   const found = !failed && result.intents.some((i) => FOUND_INTENTS.has(i.id));
   const mood = found ? 'found' : parts.find((p) => p.mood)?.mood;
   return {
-    text: parts.map((p) => p.text).join('\n\n'),
+    text: [...parts.map((p) => p.text), ...(result.mixed ? [REST_OUT_OF_SCOPE] : [])].join('\n\n'),
     cards: parts.flatMap((p) => p.cards ?? []),
     chips: relatedFor(result.intents),
     ...(failed ? { tone: 'error' } : {}),

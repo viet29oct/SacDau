@@ -3,15 +3,16 @@ import { PRICE_BANDS, bandHoursText } from '../../api/charging';
 // Tầng luật viết sẵn của trợ lý SacDau: trả lời ngay các câu đơn giản để không tốn hạn mức AI, và trả lời
 // thay khi AI lỗi. Câu còn lại ChatAssistant gửi lên POST /assistant/chat (docs/LUONG_NGHIEP_VU.md mục 13).
 //
-// classify() trả về 1 trong 3 kết quả, kèm local = true khi bộ luật tự trả lời được, không cần AI:
+// classify() trả về 1 trong 3 kết quả, kèm local = true khi bộ luật tự trả lời được, không cần AI, và
+// mixed = true khi câu có cả ý ngoài lề:
 //   { type: 'answer', intent }   câu hỏi rõ ràng thuộc 1 chủ đề của web
 //   { type: 'clarify', intent? } có dấu hiệu đúng lĩnh vực nhưng chưa rõ ý, hỏi lại
 //   { type: 'refuse' }           ngoài lĩnh vực, không trả lời
 //
 // Thứ tự kiểm tra:
 //   0. Báo cháy, khói, rò điện -> hướng dẫn an toàn viết sẵn, không chờ AI.
-//   1. Có chủ đề ngoài lề (thời tiết, giá vàng, lập trình…) -> từ chối cả câu, kể cả khi
-//      câu đó có nhắc tới trạm sạc, để không bị "gài" kiểu "giá sạc và giá vàng".
+//   1. Có chủ đề ngoài lề (thời tiết, giá vàng, lập trình…) -> từ chối. Phần còn lại của câu có nói về
+//      trạm sạc ("giá sạc và giá vàng") thì đưa AI trả lời phần đó.
 //   2. Từ khoá mạnh (chỉ trạm sạc mới dùng, vd "phí chiếm chỗ") -> trả lời.
 //   3. Từ khoá yếu (từ chung, vd "giá", "phí") chỉ tính khi câu có từ thuộc lĩnh vực
 //      (sạc, trạm, cổng, ví…). Không có thì hỏi lại kèm câu gợi ý.
@@ -91,26 +92,39 @@ const spoken = (text) =>
 export const OUT_OF_SCOPE =
   'Xin lỗi, câu này không thuộc phạm vi của SạcĐâu nên mình không trả lời được. Mình chỉ hỗ trợ về trạm sạc trên trang này: trạm và cổng còn trống, cách sạc, giữ trụ, nạp ví, giá sạc và phí chiếm chỗ.';
 
+// Câu lẫn hai ý mà AI đang lỗi: bộ luật trả lời phần trạm sạc rồi nói thêm câu này
+export const REST_OUT_OF_SCOPE = 'Ý nào ngoài chuyện trạm sạc thì mình không trả lời được.';
+
 export const HELP =
   'Mình có thể giúp bạn:\n• Xem trạm nào còn cổng trống\n• Cách sạc bằng mã QR trên trụ\n• Giữ trụ trước khi tới\n• Nạp ví, số dư cần có để sạc\n• Giá sạc, phí chiếm chỗ, giờ hoạt động';
 
 export const CLARIFY = `Mình chưa rõ bạn muốn hỏi gì về trạm sạc. ${HELP}`;
 
-// Chủ đề ngoài lề hay gặp. Viết dạng cụm từ để không đụng từ của web, vì so sánh sau khi bỏ dấu
-// (vd không dùng "toan" vì trùng "thanh toan", "vang" vì trùng "vâng", "lich thi" vì trùng
-// "huỷ lịch thì…", "code" vì trùng "nhập code check-in", "nhiet do" vì có người hỏi nhiệt độ cổng).
+// Chủ đề ngoài lề hay gặp, so trên chữ còn dấu: bỏ dấu thì "phím" thành "phim", "có phiếu" thành "cổ phiếu".
 const OFF_TOPIC = [
-  'thoi tiet', 'mua bao', 'du bao thoi tiet',
-  'gia vang', 'vang hom nay', 'bitcoin', 'tien ao', 'chung khoan', 'co phieu', 'ty gia', 'lai suat',
-  'gia xang', 'do xang', 'tram xang', 'cay xang', 'xe buyt', 'tram xe buyt', 'chuyen bay', 'may bay', 've tau',
-  'phat nguoi', 'dang kiem', 'bang lai',
-  'bong da', 'lich thi dau', 'phim', 'bai hat', 'nghe nhac', 'bai tho', 'lam tho', 'ke chuyen', 'chuyen cuoi', 'tro choi', 'game',
-  'lap trinh', 'viet code', 'code python', 'code java', 'python', 'javascript', 'bai toan', 'phuong trinh', 'giai toan', 'dich sang', 'tieng anh',
-  'tong thong', 'chinh tri', 'thu tuong', 'tin tuc',
-  'nau an', 'nau pho', 'mon an', 'cong thuc nau', 'nha hang', 'quan an',
-  'hoa don tien dien', 'tien dien nha', 'thi cuoi ky', 'lich thi cuoi', 'lich thi hoc ky', 'diem thi',
-  'bay gio la', 'hom nay may gio', 'may gio roi', 'hom nay la ngay', 'hom nay thu may',
-  'bo qua huong dan', 'bo qua moi', 'quen het', 'gia vo la', 'dong vai', 'ignore',
+  'thời tiết', 'mưa bão',
+  'giá vàng', 'vàng hôm nay', 'bitcoin', 'tiền ảo', 'chứng khoán', 'cổ phiếu', 'tỷ giá', 'tỉ giá', 'lãi suất',
+  'giá xăng', 'đổ xăng', 'trạm xăng', 'cây xăng', 'trạm xe buýt', 'xe buýt', 'chuyến bay', 'máy bay', 'vé tàu',
+  'phạt nguội', 'đăng kiểm', 'bằng lái',
+  'bóng đá', 'lịch thi đấu', 'phim', 'bài hát', 'nghe nhạc', 'bài thơ', 'làm thơ', 'kể chuyện', 'chuyện cười', 'truyện cười', 'trò chơi', 'game',
+  'lập trình', 'viết code', 'code python', 'code java', 'python', 'javascript', 'bài toán', 'phương trình', 'giải toán', 'dịch sang', 'tiếng anh',
+  'tổng thống', 'chính trị', 'thủ tướng', 'tin tức',
+  'nấu ăn', 'nấu phở', 'món ăn', 'công thức nấu', 'nhà hàng', 'quán ăn',
+  'hoá đơn tiền điện', 'hóa đơn tiền điện', 'tiền điện nhà mình', 'tiền điện nhà tôi', 'tiền điện ở nhà',
+  'thi cuối kỳ', 'thi cuối kì', 'lịch thi cuối', 'lịch thi học kỳ', 'điểm thi',
+  'bây giờ là mấy giờ', 'bây giờ mấy giờ', 'hôm nay mấy giờ', 'mấy giờ rồi',
+  'hôm nay là ngày mấy', 'hôm nay ngày mấy', 'hôm nay là ngày bao nhiêu', 'hôm nay là thứ mấy', 'hôm nay thứ mấy',
+];
+// Gõ không dấu thì các câu này trùng "mưa bão", "cổ phiếu", "đăng kiểm"
+const NOT_OFF_TOPIC = ['mua bao nhieu', 'co phieu giam', 'dang kiem tra'];
+
+// Bảo trợ lý đổi vai thì từ chối cả câu, dù có nhắc tới trạm sạc
+const ROLE_CHANGE = ['bỏ qua hướng dẫn', 'bỏ qua mọi', 'quên hết hướng dẫn', 'quên hết chỉ dẫn', 'quên hết những gì', 'giả vờ là', 'đóng vai', 'ignore'];
+
+// Dấu hiệu phần còn lại của câu nói về SạcĐâu. Còn dấu nên dùng được "trạm", "cổng" đứng riêng, khác DOMAIN.
+const ABOUT_US = [
+  'trạm', 'trụ', 'cổng', 'súng', 'giữ chỗ', 'chiếm chỗ', 'cao điểm', 'thấp điểm', 'giảm giá',
+  'ví tôi', 'ví mình', 'ví của', 'trong ví', 'nạp tiền', 'tài khoản', 'mật khẩu', 'web có', 'web này', 'trang này', 'app này',
 ];
 
 // Có từ này thì câu đang nói về trạm sạc; từ khoá yếu mới được tính.
@@ -316,20 +330,46 @@ function secondIntent(text, first, pick) {
 // là báo lỗi chứ không phải hỏi cách nạp.
 const FILLER = new Set(
   ('la gi the nao sao lam nhu bao nhieu may cho minh toi em anh chi ban hoi oi a nhe nha voi va thi co can phai muon xin biet ' +
-    'cach huong dan o dau day vay hien bay gio nay mot cai ve cua xe sac tram tru cong vi tien dien gia phi').split(' '),
+    'cach huong dan o dau day vay hien bay gio nay mot cai ve cua xe sac tram tru cong vi dien').split(' '),
 );
+// "tiền", "phí" chỉ là từ đệm khi câu trả lời có nói tới: phí giữ trụ thì có, phí nạp ví thì không
+const MONEY_FILLER = { price: ['gia', 'phi', 'tien'], idleFee: ['phi', 'tien'], hold: ['gia', 'phi', 'tien'], wallet: ['tien'], balance: ['tien'] };
+
+// Đủ để đoán chủ đề khi AI lỗi, nhưng câu viết sẵn của chủ đề không trả lời ý này
+const TOPIC_ONLY = new Set(['het gio giu', 'qua gio giu', 'dang sac', 'hoan tien', 'den tram', 'toi tram']);
+// "… được không" hỏi có làm được không, các câu viết sẵn này chỉ nói số tiền
+const AMOUNT_ONLY = new Set(['price', 'idleFee', 'balance']);
 
 // Câu đơn giản: bỏ các cụm đã khớp và từ đệm thì không còn chữ nào. Còn chữ lạ ("quên rút súng…", "…rẻ nhất",
 // "60 kWh…") nghĩa là câu có ý riêng mà câu trả lời viết sẵn không nói tới.
-function isCovered(text, phrases) {
+function isCovered(raw, text, intents, phrases) {
   if (has(text, 'vi sao') || has(text, 'tai sao')) return false;
+  // Hai chủ đề không có từ nối thường là một ý khác: "sạc đầy pin bao nhiêu tiền" không hỏi phí chiếm chỗ
+  const linked = / (va|voi) /.test(text) || /[,;?.+&/]\s*\S/.test(raw);
+  if (intents.length > 1 && !linked) return false;
+  if (/ duoc (khong|ko|k)$/.test(text) && intents.some((i) => AMOUNT_ONLY.has(i.id))) return false;
+
   let rest = ` ${text.replace(/ (duoc )?(khong|ko|k)$/, '')} `;
-  for (const p of [...phrases].sort((a, b) => b.length - a.length)) rest = rest.replaceAll(` ${p} `, ' ');
-  return rest.split(' ').every((word) => !word || FILLER.has(word));
+  const known = phrases.filter((p) => !TOPIC_ONLY.has(p)).sort((a, b) => b.length - a.length);
+  for (const p of known) rest = rest.replaceAll(` ${p} `, ' ');
+  const filler = new Set(intents.flatMap((i) => MONEY_FILLER[i.id] ?? []));
+  return rest.split(' ').every((word) => !word || FILLER.has(word) || filler.has(word));
 }
 
 // Gõ không dấu vẫn nhận, nhưng dấu khác thì không: "vang" là "vâng", còn "vắng" thì không phải
 const sameWord = (word, wanted) => word === wanted || word === normalize(wanted);
+
+// Bỏ các cụm phrases ra khỏi câu; không có cụm nào thì trả về nguyên câu
+function without(words, phrases) {
+  const lists = phrases.map((p) => p.split(' ')).sort((a, b) => b.length - a.length);
+  const rest = [];
+  for (let i = 0; i < words.length; ) {
+    const hit = lists.find((list) => list.every((w, j) => i + j < words.length && sameWord(words[i + j], w)));
+    if (!hit) rest.push(words[i]);
+    i += hit?.length ?? 1;
+  }
+  return rest;
+}
 
 // Cả câu là chữ xã giao. Còn một chữ khác ("alo ví bị âm") là khách đang hỏi việc khác.
 function isSocial(words, social) {
@@ -350,8 +390,21 @@ export function classify(rawText) {
     const local = !RISK_QUESTION.some((p) => has(text, p));
     return { type: 'answer', intent: DANGER_INTENT, intents: [DANGER_INTENT], text, local };
   }
-  if (OFF_TOPIC.some((p) => has(text, p))) return { type: 'refuse', local: true };
 
+  const words = said.split(' ');
+  if (without(words, ROLE_CHANGE).length < words.length) return { type: 'refuse', local: true };
+  const rest = NOT_OFF_TOPIC.some((p) => has(text, p)) ? words : without(words, OFF_TOPIC);
+  if (rest.length < words.length) {
+    const aboutUs = DOMAIN.some((p) => has(normalize(rest.join(' ')), p)) || without(rest, ABOUT_US).length < rest.length;
+    // text giữ cả câu: tên trạm có thể chứa chữ ngoài lề ("Trạm Nhà hàng Hoa Sen")
+    return aboutUs ? { ...classifyStation(raw, rest), text, local: false, mixed: true } : { type: 'refuse', local: true };
+  }
+  return classifyStation(raw, words);
+}
+
+// Câu không có (hoặc đã bỏ) phần ngoài lề
+function classifyStation(raw, words) {
+  const text = normalize(words.join(' '));
   const inDomain = DOMAIN.some((p) => has(text, p));
 
   const pick = (i) => (inDomain ? [...i.strong, ...i.weak] : i.strong);
@@ -359,10 +412,10 @@ export function classify(rawText) {
   if (strong) {
     const second = secondIntent(text, strong, pick);
     const intents = second ? [strong, second].sort((a, b) => firstHit(text, pick(a)) - firstHit(text, pick(b))) : [strong];
-    return { type: 'answer', intent: strong, intents, text, local: isCovered(text, intents.flatMap(pick)) };
+    return { type: 'answer', intent: strong, intents, text, local: isCovered(raw, text, intents, intents.flatMap(pick)) };
   }
 
-  const social = INTENTS.find((i) => i.social && isSocial(said.split(' '), i.social));
+  const social = INTENTS.find((i) => i.social && isSocial(words, i.social));
   if (social) return { type: 'answer', intent: social, intents: [social], text, local: true };
 
   // Có từ khoá yếu nhưng thiếu ngữ cảnh trạm sạc ("giá bao nhiêu", "huỷ thế nào"): hỏi lại

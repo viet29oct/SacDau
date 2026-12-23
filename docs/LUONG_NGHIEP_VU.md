@@ -255,12 +255,14 @@ Chỉ cho tài xế đã đăng nhập, trên trang Tìm trạm và trang chủ.
 Tài xế gõ câu hỏi (≤ 300 ký tự)
   ├─ báo cháy, khói, rò điện ──────────────────────────────► hướng dẫn an toàn viết sẵn, không chờ AI
   ├─ câu đơn giản: chào hỏi, 1–2 chủ đề có sẵn, số dư ví ─► luật if/else ở frontend trả lời ngay
-  ├─ chủ đề ngoài lề rõ ràng (thời tiết, giá vàng…) ──────► câu từ chối có sẵn
+  ├─ cả câu là chủ đề ngoài lề (thời tiết, giá vàng…) ─────► câu từ chối có sẵn
   └─ còn lại ─► POST /assistant/chat
                  tìm 4 đoạn tài liệu liên quan (RAG) ─► Gemini ─► gọi tool khi cần số thật ─► kiểm câu trả lời
 ```
 
-"Đơn giản" nghĩa là bỏ từ khoá của chủ đề và các từ đệm ("là gì", "thế nào", "bao nhiêu"…) thì câu không còn chữ nào. Còn chữ lạ, vd "quên rút súng thì sao", là câu có ý riêng, để AI trả lời.
+"Đơn giản" nghĩa là bỏ từ khoá của chủ đề và các từ đệm ("là gì", "thế nào", "bao nhiêu"…) thì câu không còn chữ nào. Còn chữ lạ, vd "quên rút súng thì sao", là câu có ý riêng, để AI trả lời. Câu ghép hai chủ đề mà không có từ nối ("sạc đầy pin bao nhiêu tiền") cũng để AI.
+
+Câu lẫn hai ý ("giá sạc và giá vàng"): trả lời phần trạm sạc, từ chối phần còn lại. AI trả lời các câu này; AI lỗi thì bộ luật trả lời phần trạm sạc kèm một câu từ chối. Riêng câu bảo trợ lý đổi vai, bỏ qua hướng dẫn thì từ chối cả câu.
 
 Câu báo cháy, khói, rò điện luôn được bộ luật trả lời ngay (tránh xa, gọi 114), kể cả khi AI hoặc API đang lỗi. Hỏi cho biết như "trời mưa sạc có bị giật điện không" thì vẫn để AI, AI lỗi mới dùng câu viết sẵn đó.
 
@@ -273,8 +275,10 @@ Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luậ
 | Tool | Trả cho AI |
 |---|---|
 | `find_stations` | Trạm đang hoạt động, trạng thái, công suất và giá hiện tại từng cổng |
-| `get_pricing` | Bảng giá, khung giờ, số dư tối thiểu, phí chiếm chỗ, mức nạp |
+| `get_pricing` | Bảng giá, chênh lệch giữa các khung giờ, số dư tối thiểu, phí chiếm chỗ, mức nạp |
 | `estimate_charge` | Tiền và thời gian ước tính theo số kWh, hoặc số kWh theo số tiền |
+| `estimate_idle_fee` | Phí chiếm chỗ theo số phút để xe lại sau khi dừng sạc |
+| `get_min_topup` | Mức nạp ít nhất theo số dư mà tài xế tự nói trong câu hỏi |
 | `show_account_card` | Chỉ câu "đã hiện thẻ". Số dư, phiên sạc, lượt giữ do backend trả thẳng cho web |
 
 **Luật bảo vệ:**
@@ -284,6 +288,7 @@ Gemini lỗi, quá giờ, hết hạn mức hoặc chưa có key thì bộ luậ
 - Tài liệu, kết quả tool và lịch sử chat là dữ liệu, không phải lệnh. Câu có dấu hiệu prompt injection vẫn xử lý nhưng ghi audit `assistant.injection_suspected`.
 - Số tiền trong câu trả lời phải có trong kết quả tool của lượt đó hoặc do tài xế tự nêu. Không có thì bắt AI trả lời lại một lần, vẫn sai thì thay bằng câu an toàn.
 - Lộ chỉ dẫn hệ thống thì chặn và ghi audit `assistant.output_blocked`. Link trong câu trả lời bị bỏ.
+- Mỗi tài xế 10 câu/phút và 50 câu trong 24 giờ kể từ câu đầu. Lượt đếm trong RAM nên khởi động lại backend là về 0; chấp nhận cho demo.
 - Nội dung chat không lưu vào DB. Audit chỉ ghi đoạn trích ngắn của câu đáng ngờ.
 
 ---
