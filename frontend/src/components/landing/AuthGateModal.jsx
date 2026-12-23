@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 export default function AuthGateModal({ open, onClose }) {
   const navigate = useNavigate();
+  const panelRef = useRef(null);
   const primaryRef = useRef(null);
 
   useEffect(() => {
@@ -11,6 +12,13 @@ export default function AuthGateModal({ open, onClose }) {
     primaryRef.current?.focus();
     function handleKey(e) {
       if (e.key === 'Escape') onClose();
+      if (e.key !== 'Tab') return;
+      // Giữ Tab trong hộp. Bấm vào chữ thì focus rơi về body, lúc đó cũng kéo lại vào hộp
+      const buttons = [...panelRef.current.querySelectorAll('button')];
+      const edge = e.shiftKey ? buttons[0] : buttons.at(-1);
+      if (document.activeElement !== edge && buttons.includes(document.activeElement)) return;
+      e.preventDefault();
+      (e.shiftKey ? buttons.at(-1) : buttons[0]).focus();
     }
     document.addEventListener('keydown', handleKey);
     return () => {
@@ -24,6 +32,7 @@ export default function AuthGateModal({ open, onClose }) {
   return (
     <div className="dialog" onClick={onClose}>
       <div
+        ref={panelRef}
         className="dialog__panel"
         role="dialog"
         aria-modal="true"
