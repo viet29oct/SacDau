@@ -10,7 +10,7 @@ import {
   estimateCharge,
   findActiveHold,
   findOpenSession,
-  getConfig,
+  getConfigOrDefault,
   getMyBookings,
   getMySessions,
   getPortByCode,
@@ -115,11 +115,12 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
       );
     }
     case 'finished': {
-      const grace = config.idleGraceMinutes;
       let idleLine = 'Không tính phí chiếm chỗ';
+      let counting = false;
       if (IDLE_FEE_REASONS.includes(session.endReason) && session.finishedAt) {
-        const left = idleGraceLeftMs(session, now, grace);
-        if (left > 0) {
+        const left = idleGraceLeftMs(session, now, config.idleGraceMinutes);
+        counting = left > 0;
+        if (counting) {
           idleLine = `Sau ${mmss(left)} sẽ tính phí chiếm chỗ ${vnd(config.idleFeePerMin)}/phút`;
         } else {
           const fee = Math.min(Math.floor(-left / 60000) * config.idleFeePerMin, config.idleFeeCap);
@@ -132,7 +133,8 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
           <p className="dv-hero__note">{reason}</p>
           <p className="dv-hero__lead">Đã trừ {money(session.energyCost)}</p>
           <p className="dv-hero__note">Hãy rút súng khỏi xe</p>
-          <p className="dv-hero__heads-up" role="timer">{idleLine}</p>
+          {/* Cả thẻ là vùng aria-live: không tắt ở dòng đếm ngược thì trình đọc màn hình đọc lại mỗi giây */}
+          <p className="dv-hero__heads-up" role={counting ? 'timer' : undefined} aria-live={counting ? 'off' : undefined}>{idleLine}</p>
         </section>
       );
     }
@@ -198,30 +200,33 @@ export default function ChargePage() {
 
   // Lượt tải cũ về sau khi đã bấm sạc hoặc đã có lượt tải mới thì bỏ, không thì nó xoá mất thẻ phiên đang chạy
   const loadSeq = useRef(0);
+  const amountFilled = useRef(false); // chỉ điền sẵn một lần, tải lại sau đó không đè số người dùng đã gõ
 
   const load = useCallback(async () => {
     loadSeq.current += 1;
     const seq = loadSeq.current;
     setLoadError(null);
-    const cfgPromise = getConfig().then((c) => ({ ...FALLBACK_CONFIG, ...c })).catch(() => FALLBACK_CONFIG);
     try {
       const [byCode, wallet, sessions, cfg, bookings] = await Promise.all([
-        getPortByCode(code), getWallet(), getMySessions(), cfgPromise, getMyBookings().catch(() => null),
+        getPortByCode(code), getWallet(), getMySessions(), getConfigOrDefault(), getMyBookings().catch(() => null),
       ]);
-      if (seq !== loadSeq.current) return cfg;
+      if (seq !== loadSeq.current) return;
       setConfig(cfg);
+      if (!amountFilled.current) {
+        amountFilled.current = true;
+        setAmount(String(Math.max(MIN_AMOUNT, Math.min(Number(wallet.balance) || 0, cfg.defaultAmountLimit))));
+      }
       setData({ port: byCode.port, station: byCode.station, wallet, sessions, bookings });
       const current = findOpenSession(sessions);
       setActiveId(current && current.portCode === code ? current.id : null);
-      return cfg;
     } catch (err) {
       if (seq === loadSeq.current) setLoadError(err);
-      return null;
     }
   }, [code]);
 
   useEffect(() => {
-    load().then((cfg) => cfg && setAmount(String(cfg.defaultAmountLimit)));
+    amountFilled.current = false;
+    load();
   }, [load]);
 
   const { session: live, setSession, refresh } = useLiveSession(activeId);
@@ -291,8 +296,15 @@ export default function ChargePage() {
     }
   }
 
+  // Đã tự chọn số tiền thì lượt tải đang chạy không điền đè lên nữa
+  function pickAmount(value) {
+    amountFilled.current = true;
+    setAmount(value);
+  }
+
   // "Thử lại" / "Xong": quay về form với số dư và trạng thái cổng mới
   function reset() {
+    if (session?.state === 'closed') amountFilled.current = false; // phiên vừa trừ tiền, chọn sẵn lại theo số dư còn lại
     setActiveId(null);
     setStartError(null);
     load();
@@ -300,7 +312,7 @@ export default function ChargePage() {
 
   if (loadError?.code === 'NOT_FOUND') {
     return (
-      <div className="dv">
+      <div className="dv ch-page">
         <section className="dv-hero dv-hero--light" role="alert">
           <p className="dv-hero__lead">Không tìm thấy mã cổng {code}.</p>
           <div className="dv-hero__actions">
@@ -313,7 +325,7 @@ export default function ChargePage() {
 
   if (loadError && !data) {
     return (
-      <div className="dv">
+      <div className="dv ch-page">
         <section className="dv-hero dv-hero--light" role="alert">
           <p className="dv-eyebrow">Không tải được dữ liệu</p>
           <p className="dv-hero__lead">{loadError.message}</p>
@@ -325,7 +337,7 @@ export default function ChargePage() {
 
   if (!data || (activeId && !session)) {
     return (
-      <div className="dv" aria-busy="true">
+      <div className="dv ch-page" aria-busy="true">
         <p className="visually-hidden" role="status">Đang tải trang sạc…</p>
         <div className="dv-skel dv-skel--hero" />
       </div>
@@ -343,7 +355,7 @@ export default function ChargePage() {
 
   if (session) {
     return (
-      <div className="dv">
+      <div className="dv ch-page">
         {head}
         <SessionCard session={session} config={config} onStop={stop} stopping={stopping} stopError={stopError} onReset={reset} />
       </div>
@@ -352,7 +364,7 @@ export default function ChargePage() {
 
   if (current && current.portCode !== code) {
     return (
-      <div className="dv">
+      <div className="dv ch-page">
         {head}
         <section className="dv-hero dv-hero--light" role="status">
           <p className="dv-hero__lead">Bạn đang có phiên ở trụ {current.portCode}</p>
@@ -398,7 +410,7 @@ export default function ChargePage() {
   const minTopup = Math.max(minBalance, minBalance - balance);
 
   return (
-    <div className="dv">
+    <div className="dv ch-page">
       {head}
       <section className="dv-hero dv-hero--light" aria-labelledby="ch-port-h">
         <div className="dv-hero__top">
@@ -445,7 +457,7 @@ export default function ChargePage() {
 
         <div className="ch-quick">
           {QUICK_AMOUNTS.map((v) => (
-            <button key={v} type="button" className={`btn btn--sm${amountNum === v ? ' btn--primary' : ''}`} aria-pressed={amountNum === v} onClick={() => setAmount(String(v))}>
+            <button key={v} type="button" className={`btn btn--sm${amountNum === v ? ' btn--primary' : ''}`} aria-pressed={amountNum === v} onClick={() => pickAmount(String(v))}>
               {vnd(v)}
             </button>
           ))}
@@ -458,8 +470,9 @@ export default function ChargePage() {
           min={MIN_AMOUNT}
           step={1000}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={(e) => pickAmount(e.target.value)}
           error={tooSmall ? 'Tối thiểu 1.000đ' : ''}
+          hint={Number.isInteger(amountNum) ? vnd(amountNum) : ''}
         />
         {!belowMin && (
           <>

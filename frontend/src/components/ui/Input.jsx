@@ -1,5 +1,6 @@
-export default function Input({ label, error, id, ...props }) {
+export default function Input({ label, error, hint, id, ...props }) {
   const helpId = `${id}-help`;
+  const help = error || hint;
   return (
     <div className="field">
       {label && (
@@ -12,11 +13,11 @@ export default function Input({ label, error, id, ...props }) {
         name={id}
         className="field__input"
         aria-invalid={error ? 'true' : undefined}
-        aria-describedby={error ? helpId : undefined}
+        aria-describedby={help ? helpId : undefined}
         {...props}
       />
-      <p id={helpId} className="field__help">
-        {error}
+      <p id={helpId} className={`field__help${error ? '' : ' field__help--hint'}`}>
+        {help}
       </p>
     </div>
   );

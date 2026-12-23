@@ -5,6 +5,8 @@ import { useSocketEvent, useSocketStatus } from './socket';
 // Mọi lời gọi API của luồng sạc bằng ví (docs/LUONG_NGHIEP_VU.md); trang chỉ import từ đây
 export const getPortByCode = (code) => api.get(`/ports/by-code/${encodeURIComponent(code)}`);
 export const getConfig = () => api.get('/config');
+// Không lấy được /config thì dùng số mặc định, trang vẫn chạy
+export const getConfigOrDefault = () => getConfig().then((c) => ({ ...FALLBACK_CONFIG, ...c })).catch(() => FALLBACK_CONFIG);
 export const startSession = (portCode, amountLimit) => api.post('/sessions', { portCode, amountLimit });
 export const stopSession = (id) => api.post(`/sessions/${id}/stop`);
 export const getSession = (id) => api.get(`/sessions/${id}`);
