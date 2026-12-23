@@ -290,3 +290,15 @@
 
 /* Mã cổng (ST01-1) không ngắt dòng ở dấu gạch khi cột hẹp */
 .hs-nowrap { white-space: nowrap; }
+
+/* Hoá đơn: 3 số chính trước, phần còn lại nằm trong "Xem chi tiết" */
+.hs-facts { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
+.hs-facts dt { color: var(--color-muted); font-size: var(--text-xs); }
+.hs-facts dd { margin: 2px 0 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hs-facts > div:first-child dd { color: var(--color-green-2); }
+.hs-facts__note { color: var(--color-ink-2); font-size: var(--text-sm); }
+.hs-more summary { width: fit-content; padding: 10px 0; color: var(--color-green-2); font-size: var(--text-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.hs-more summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (max-width: 40rem) { .hs-facts { column-gap: 20px; } }
+/* Bó chiều ngang để nhãn và số nằm gần nhau */
+.hs-more .hs-det__rows { max-width: 34rem; font-size: var(--text-sm); }
