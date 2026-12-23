@@ -199,11 +199,32 @@ describe('POST /auth/refresh', () => {
     expect(readSetCookies(res)).toEqual({ sd_access: '', sd_refresh: '' });
   });
 
-  it('user đã bị xoá -> 401', async () => {
-    const { refreshToken } = await registerUser();
+  it('user đã bị xoá -> access token cũng 401, refresh 401 và xoá cookie', async () => {
+    const { accessToken, refreshToken } = await registerUser();
     await resetDb();
+    const me = await request(app).get('/users/me').set('Cookie', `sd_access=${accessToken}`);
+    expect(me.status).toBe(401);
     const res = await refreshWith(refreshToken);
     expect(res.status).toBe(401);
+    expect(readSetCookies(res)).toEqual({ sd_access: '', sd_refresh: '' });
+  });
+
+  it('DB lỗi lúc refresh -> 500, giữ cookie; DB chạy lại thì token cũ vẫn refresh được', async () => {
+    const { refreshToken } = await registerUser();
+    // db/index.js giữ sẵn pool.query gốc nên spy pool.query không ăn, phải chặn ở pool.connect
+    const connect = jest.spyOn(pool, 'connect').mockImplementation((cb) => cb(new Error('DB down')));
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failed = await refreshWith(refreshToken);
+      expect(connect).toHaveBeenCalled();
+      expect(failed.status).toBe(500);
+      expect(failed.headers['set-cookie']).toBeUndefined();
+    } finally {
+      connect.mockRestore();
+      log.mockRestore();
+    }
+    const retried = await refreshWith(refreshToken);
+    expect(retried.status).toBe(200);
   });
 });
 
@@ -217,13 +238,14 @@ describe('Tài khoản bị khoá / đổi quyền có hiệu lực ngay', () =>
     expect(wrong.status).toBe(401);
   });
 
-  it('access token đang còn hạn bị chặn ngay khi tài khoản bị khoá; refresh cũng bị chặn', async () => {
+  it('access token đang còn hạn bị chặn ngay khi tài khoản bị khoá; refresh cũng bị chặn và xoá cookie', async () => {
     const { user, accessToken, refreshToken } = await registerUser();
     await pool.query('UPDATE users SET is_active = false WHERE id = $1', [user.id]);
     const me = await request(app).get('/users/me').set('Authorization', `Bearer ${accessToken}`);
     expect(me.status).toBe(401);
     const refreshed = await refreshWith(refreshToken);
     expect(refreshed.status).toBe(401);
+    expect(readSetCookies(refreshed)).toEqual({ sd_access: '', sd_refresh: '' });
   });
 
   it('role lấy từ DB, không tin role trong token: admin bị hạ quyền -> 403 ngay', async () => {

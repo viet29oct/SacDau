@@ -1,5 +1,6 @@
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
+import PageErrorBoundary from './components/PageErrorBoundary';
 import ProtectedRoute from './components/ProtectedRoute';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
@@ -19,40 +20,44 @@ import WalletPage from './pages/WalletPage';
 import SessionHistoryPage from './pages/SessionHistoryPage';
 
 export default function App() {
+  const { pathname } = useLocation();
+
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/gioi-thieu" element={<InfoPlaceholderPage title="Giới thiệu" />} />
-      <Route path="/tin-tuc" element={<InfoPlaceholderPage title="Tin tức" />} />
-      <Route path="/ho-tro" element={<InfoPlaceholderPage title="Hỗ trợ" />} />
-      <Route path="/payment-result" element={<PaymentResultPage />} />
+    <PageErrorBoundary standalone resetKey={pathname}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/gioi-thieu" element={<InfoPlaceholderPage title="Giới thiệu" />} />
+        <Route path="/tin-tuc" element={<InfoPlaceholderPage title="Tin tức" />} />
+        <Route path="/ho-tro" element={<InfoPlaceholderPage title="Hỗ trợ" />} />
+        <Route path="/payment-result" element={<PaymentResultPage />} />
 
-      <Route element={<Layout />}>
-        <Route element={<ProtectedRoute allowedRoles={['driver']} />}>
-          <Route path="/driver-dashboard" element={<DriverDashboardPage />} />
-          <Route path="/sac" element={<ChargeCodePage />} />
-          <Route path="/sac/:code" element={<ChargePage />} />
-          <Route path="/vi" element={<WalletPage />} />
-          <Route path="/lich-su" element={<SessionHistoryPage />} />
+        <Route element={<Layout />}>
+          <Route element={<ProtectedRoute allowedRoles={['driver']} />}>
+            <Route path="/driver-dashboard" element={<DriverDashboardPage />} />
+            <Route path="/sac" element={<ChargeCodePage />} />
+            <Route path="/sac/:code" element={<ChargePage />} />
+            <Route path="/vi" element={<WalletPage />} />
+            <Route path="/lich-su" element={<SessionHistoryPage />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
+            <Route path="/station-dashboard" element={<StationDashboardPage />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+            <Route path="/admin/stations" element={<AdminStationsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute />}>
+            <Route path="/stations" element={<StationsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
+            <Route path="/reports" element={<ReportsPage />} />
+          </Route>
         </Route>
-        <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
-          <Route path="/station-dashboard" element={<StationDashboardPage />} />
-        </Route>
-        <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
-          <Route path="/admin/users" element={<AdminUsersPage />} />
-          <Route path="/admin/stations" element={<AdminStationsPage />} />
-        </Route>
-        <Route element={<ProtectedRoute />}>
-          <Route path="/stations" element={<StationsPage />} />
-        </Route>
-        <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
-          <Route path="/reports" element={<ReportsPage />} />
-        </Route>
-      </Route>
 
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </PageErrorBoundary>
   );
 }
