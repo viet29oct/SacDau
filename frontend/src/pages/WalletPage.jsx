@@ -183,7 +183,7 @@ export default function WalletPage() {
           <table className="dv-tbl">
             <thead>
               <tr>
-                <th scope="col">Thời gian</th>
+                <th scope="col" className="dv-tbl__opt">Thời gian</th>
                 <th scope="col">Loại</th>
                 <th scope="col" className="dv-tbl__num">Số tiền</th>
                 <th scope="col" className="dv-tbl__num">Số dư sau</th>
@@ -192,8 +192,11 @@ export default function WalletPage() {
             <tbody>
               {transactions.map((t) => (
                 <tr key={t.id}>
-                  <td>{when(t.createdAt)}</td>
-                  <td>{TX_TYPE_LABEL[t.type] ?? '—'}</td>
+                  <td className="dv-tbl__opt">{when(t.createdAt)}</td>
+                  <td>
+                    {TX_TYPE_LABEL[t.type] ?? '—'}
+                    <span className="dv-tbl__sub">{when(t.createdAt)}</span>
+                  </td>
                   <td className="dv-tbl__num">
                     <span className={`dv-tag ${t.amount >= 0 ? 'dv-tag--paid' : 'dv-tag--debt'}`}>{signed(t.amount)}</span>
                   </td>

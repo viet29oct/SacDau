@@ -1,4 +1,4 @@
-/* Lịch sử đặt chỗ & phiên sạc (specs/003-app-restyle). Màu, bo góc và phông dùng từ tokens.css. */
+/* Lịch sử phiên sạc (specs/003-app-restyle). Màu, bo góc và phông dùng từ tokens.css. */
 
 .hs {
   display: grid;
@@ -226,9 +226,8 @@
   }
 }
 
-/* ---------- Sửa theo Phi (11/12): cột nội dung gọn, cột phải chừa trống; tab Đã qua dạng bảng ---------- */
-.hs { grid-template-columns: minmax(0, 50rem) minmax(0, 1fr); column-gap: var(--space-xl, 32px); align-items: start; }
-.hs > * { grid-column: 1; }
+/* ---------- Bảng phiên theo tháng ---------- */
+.hs { grid-template-columns: minmax(0, 1fr); }
 .hs-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .hs-tbl {
@@ -266,9 +265,6 @@
 .hs-tbl__toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .hs-tbl__toggle[aria-expanded="true"] .hs-row__chev { transform: rotate(180deg); color: var(--color-ink); }
 
-@media (max-width: 60rem) {
-  .hs { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 40rem) {
   .hs-tbl .hs-tbl__opt { display: none; }
   .hs-tbl__sub { display: block; }
@@ -276,34 +272,14 @@
   .hs-tbl th:first-child, .hs-tbl td:first-child { padding-left: 12px; }
 }
 
-/* ---------- Chi tiết dòng đang chọn ở cột phải (màn rộng) ---------- */
-.hs { grid-template-columns: minmax(0, 46rem) minmax(20rem, 1fr); }
+/* ---------- Hoá đơn mở ngay dưới dòng ---------- */
 .hs-tr--pick { cursor: pointer; }
-.hs-tr.is-selected td { background: var(--color-mint); }
-.hs-tr.is-selected td:first-child { box-shadow: inset 4px 0 0 var(--color-accent); }
 
 .hs-det__rows { display: grid; margin: 0; }
 .hs-det__rows > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--color-line); }
 .hs-det__rows dt { color: var(--color-muted); }
 .hs-det__rows dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Màn rộng: chi tiết nằm bên phải, không mở hoá đơn trong bảng; mũi tên chỉ sang phải */
-@media (min-width: 60.01rem) {
-  .hs-tr-inv { display: none; }
-  .hs-tbl__toggle .hs-row__chev, .hs-tbl__toggle[aria-expanded="true"] .hs-row__chev { transform: rotate(-90deg); }
-  .hs-tr.is-selected .hs-row__chev { color: var(--color-accent); }
-  .hs-tr.is-open:not(.is-selected) td { background: transparent; }
-}
-/* Hẹp: bỏ cột phải, hoá đơn mở ngay dưới dòng như cũ */
-@media (max-width: 60rem) {
-  .hs-tr.is-selected td { background: transparent; }
-  .hs-tr.is-selected td:first-child { box-shadow: none; }
-  .hs-tr.is-open td { background: var(--color-paper); }
-}
-
-@media (max-width: 60rem) {
-  .hs { grid-template-columns: minmax(0, 1fr); }
-}
 /* Điện thoại: nhãn trạng thái gộp vào ô tiền để cột tên trạm đủ rộng */
 @media (max-width: 40rem) {
   .hs-tbl .hs-tbl__st { display: none; }
