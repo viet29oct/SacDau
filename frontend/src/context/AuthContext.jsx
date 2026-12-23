@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api, apiRequest, isSessionGone, SESSION_TIMEOUT_MS } from '../api/client';
+import { api, apiRequest, forgetOldSession, isSessionGone, onSessionGone, SESSION_TIMEOUT_MS } from '../api/client';
 import { closeSocket, reconnectSocket } from '../api/socket';
 import { STORAGE_KEY as ASSISTANT_STORAGE_KEY } from '../components/assistant/assistantBrain';
 
@@ -39,9 +39,20 @@ export function AuthProvider({ children }) {
     checkSession();
   }, [checkSession]);
 
+  // Phiên hết hạn hoặc tài khoản bị khoá giữa lúc đang dùng: ProtectedRoute thấy hết user thì đưa về /login
+  useEffect(
+    () =>
+      onSessionGone(() => {
+        setUser(null);
+        setAuthError(null);
+      }),
+    [],
+  );
+
   const login = useCallback(async (email, password, captchaToken) => {
     const data = await api.post('/auth/login', { email, password, captchaToken });
     turn.current += 1;
+    forgetOldSession();
     reconnectSocket();
     setLoggedOut(false);
     setAuthError(null);
@@ -53,6 +64,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(async ({ name, email, password, role, captchaToken }) => {
     const data = await api.post('/auth/register', { name, email, password, role, captchaToken });
     turn.current += 1;
+    forgetOldSession();
     reconnectSocket();
     setLoggedOut(false);
     setAuthError(null);

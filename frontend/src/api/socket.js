@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { isSessionGone, onSessionRefresh, refreshSession } from './client';
+import { isSessionGone, onSessionGone, onSessionRefresh, refreshSession } from './client';
 
 // Một kết nối WebSocket dùng chung cho cả app (docs/contracts.md mục 1b).
 // port:update ai cũng nhận; session:update và alert chỉ tới khi handshake mang cookie đăng nhập hợp lệ.
@@ -15,7 +15,9 @@ let retryTimer = null;
 let stableTimer = null;
 let attempts = 0;
 let authTried = false; // đã refresh ngay một lần từ sau lần nối ổn gần nhất
-let stopped = false; // server đã từ chối phiên này, thôi không nối nữa
+let authed = false; // kết nối đang mở có mang phiên đăng nhập
+let guest = false; // phiên hết hẳn: chỉ nối như khách để nhận port:update, không refresh nữa
+let stopped = false; // nối như khách mà vẫn bị từ chối, thôi không nối nữa
 
 // 'connecting' | 'open' | 'closed'. Chỉ có kết nối khi đang có component nghe event,
 // nên trang chỉ dùng useSocketStatus() mà không subscribe gì sẽ luôn thấy 'closed'.
@@ -48,15 +50,16 @@ async function renewSession() {
   } catch (err) {
     // Trong lúc chờ đã có kết nối mới (vừa đăng nhập) hoặc không còn ai nghe: kết quả này hết giá trị
     if (socket || listeners.size === 0) return;
-    if (isSessionGone(err)) stopped = true;
-    else retryLater(renewSession);
+    if (!isSessionGone(err)) retryLater(renewSession); // 401 thì onSessionGone lo
   }
 }
 
 function connect() {
   if (socket || stopped || listeners.size === 0) return;
   const ws = new WebSocket(wsUrl());
+  const asGuest = guest;
   socket = ws;
+  authed = false;
   setStatus('connecting');
 
   ws.onopen = () => {
@@ -71,7 +74,11 @@ function connect() {
     } catch {
       return;
     }
-    if (message.event === 'auth:ok') resetRetry();
+    if (message.event === 'auth:ok') {
+      authed = true;
+      guest = false; // đăng nhập lại ở tab khác thì tab này cũng có cookie mới
+      resetRetry();
+    }
     for (const handler of listeners.get(message.event) ?? []) handler(message.payload);
   };
   ws.onclose = (e) => {
@@ -83,6 +90,14 @@ function connect() {
     if (listeners.size === 0) return;
     if (e.code !== 4401) {
       retryLater(connect);
+      return;
+    }
+    if (asGuest) {
+      stopped = true;
+      return;
+    }
+    if (guest) {
+      connect(); // mở bằng cookie cũ, refresh vừa bị từ chối trong lúc chờ
       return;
     }
     // 4401: cookie access hết hạn. Refresh rồi mà vẫn bị từ chối thì giãn dần, không lặp dồn dập
@@ -107,6 +122,7 @@ function handshake() {
 
 // Gọi sau khi đăng nhập, đăng ký
 export function reconnectSocket() {
+  guest = false;
   stopped = false;
   resetRetry();
   handshake();
@@ -114,8 +130,17 @@ export function reconnectSocket() {
 
 // Giữ attempts, authTried: refresh được mà vẫn 4401 thì lần sau phải chờ
 onSessionRefresh(() => {
+  guest = false;
   stopped = false;
   handshake();
+});
+
+// Refresh 401 đã xoá cookie nên nối lại là khách. Kết nối đang mở mà không mang phiên thì để yên:
+// khách chưa từng đăng nhập cũng đi qua đây mỗi lần mở trang
+onSessionGone(() => {
+  if (guest) return;
+  guest = true;
+  if (authed || !socket) handshake();
 });
 
 window.addEventListener('online', () => {
@@ -143,6 +168,7 @@ export function subscribe(event, handler) {
 export function closeSocket() {
   clearTimeout(retryTimer);
   clearTimeout(stableTimer);
+  guest = false;
   stopped = false;
   resetRetry();
   listeners.clear();
