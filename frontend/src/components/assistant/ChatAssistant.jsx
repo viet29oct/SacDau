@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { END_REASON_LABEL, IDLE_FEE_REASONS, getWallet, idleGraceLeftMs, runningCost } from '../../api/charging';
-import { api } from '../../api/client';
+import { api, onSessionGone } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { isReserved } from '../../utils/portState';
 import Button from '../ui/Button';
@@ -252,6 +252,10 @@ function loadState(userId) {
 // Câu đang chờ trả lời. Giữ ngoài component vì chuyển trang là component bị gỡ, còn request vẫn chạy:
 // trang mới chờ tiếp kết quả đó thay vì hỏi AI lần nữa.
 let pending = null;
+// Hết phiên thì câu đang chờ chỉ còn là lỗi "Chưa đăng nhập". Bỏ đi để đăng nhập lại xong thì hỏi lại từ đầu.
+onSessionGone(() => {
+  pending = null;
+});
 
 function startReply(userId, text, previous) {
   const result = classify(text);
