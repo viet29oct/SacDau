@@ -21,9 +21,9 @@ const topupLimits = (balance) => ({
 });
 
 const lockUser = async (client, userId) => {
-  const { rows } = await client.query('SELECT id, wallet_balance FROM users WHERE id = $1 FOR UPDATE', [userId]);
+  const { rows } = await client.query('SELECT id, wallet_balance, is_active FROM users WHERE id = $1 FOR UPDATE', [userId]);
   if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy người dùng');
-  return { id: rows[0].id, balance: Number(rows[0].wallet_balance) };
+  return { id: rows[0].id, balance: Number(rows[0].wallet_balance), isActive: rows[0].is_active };
 };
 
 // Ghi 1 dòng sổ ví và cập nhật số dư trong transaction của người gọi. Khoá dòng user trước để

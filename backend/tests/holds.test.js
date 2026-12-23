@@ -5,11 +5,12 @@ const { withTransaction } = require('../src/db/transaction');
 const publisher = require('../src/services/mqttPublisher');
 const deviceCommands = require('../src/services/deviceCommands');
 const engine = require('../src/services/sessionEngine');
+const { createHold } = require('../src/services/holdActions');
 const { expireHolds } = require('../src/services/bookingJobs');
 const { runSessionJobs } = require('../src/services/sessionJobs');
 const notify = require('../src/services/notify');
 const { applyTransaction } = require('../src/services/wallet');
-const { createStationWithPort, insertBooking, registerUser, resetDb, useFlatPrices } = require('./helpers');
+const { createAdmin, createStationWithPort, insertBooking, registerUser, resetDb, useFlatPrices } = require('./helpers');
 
 let publishSpy;
 let holdSpy;
@@ -303,5 +304,51 @@ describe('PATCH /ports/:id/service khi cổng có lượt giữ', () => {
     expect((await readHold(hold.id)).status).toBe('confirmed');
     expect(publishSpy).not.toHaveBeenCalled();
     expect(holdSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Admin khoá tài khoản đang giữ trụ', () => {
+  const setActive = (admin, userId, isActive) =>
+    request(app).patch(`/users/${userId}/status`).set(auth(admin.accessToken)).send({ isActive });
+
+  it('khoá tài khoản -> huỷ lượt giữ, tắt đèn, báo web; người khác giữ được ngay', async () => {
+    const { portId } = await createStationWithPort();
+    const admin = await createAdmin();
+    const holder = await driverWith(50000);
+    const other = await driverWith(50000, 'b@example.com');
+    const hold = await insertBooking({ userId: holder.user.id, portId });
+
+    expect((await setActive(admin, holder.user.id, false)).status).toBe(200);
+    // cancelled_by là admin nên không trừ vào 90 phút của người giữ
+    expect(await readHold(hold.id)).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'Tài khoản bị khoá',
+      cancelled_by: admin.user.id,
+    });
+    expect(sentActions()).toEqual(['release']);
+    expect(holdSpy).toHaveBeenCalledWith({ stationCode: 'ST01', portId, reservedUntil: null });
+
+    const again = await request(app).post('/bookings').set(auth(other.accessToken)).send({ portId });
+    expect(again.status).toBe(201);
+  });
+
+  it('mở khoá tài khoản không đụng lượt giữ', async () => {
+    const { portId } = await createStationWithPort();
+    const admin = await createAdmin();
+    const holder = await driverWith(50000);
+    const hold = await insertBooking({ userId: holder.user.id, portId });
+
+    expect((await setActive(admin, holder.user.id, true)).status).toBe(200);
+    expect((await readHold(hold.id)).status).toBe('confirmed');
+    expect(publishSpy).not.toHaveBeenCalled();
+  });
+
+  it('yêu cầu giữ trụ tới đúng lúc tài khoản vừa bị khoá -> không tạo lượt giữ', async () => {
+    const { portId } = await createStationWithPort();
+    const holder = await driverWith(50000);
+    await pool.query('UPDATE users SET is_active = false WHERE id = $1', [holder.user.id]);
+
+    await expect(createHold({ id: holder.user.id }, { portId })).rejects.toMatchObject({ status: 401 });
+    expect((await pool.query('SELECT 1 FROM bookings')).rows).toHaveLength(0);
   });
 });

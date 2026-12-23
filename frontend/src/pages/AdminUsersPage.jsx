@@ -49,7 +49,7 @@ export default function AdminUsersPage() {
 
   async function toggleActive(u) {
     const lock = u.isActive;
-    if (lock && !window.confirm(`Khoá tài khoản ${u.name}? Người này bị đăng xuất ngay và không đăng nhập lại được.`)) {
+    if (lock && !window.confirm(`Khoá tài khoản ${u.name}? Người này bị đăng xuất ngay, không đăng nhập lại được và mất lượt giữ trụ nếu đang có.`)) {
       return;
     }
     setError('');

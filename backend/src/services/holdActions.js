@@ -53,7 +53,9 @@ const createHold = (user, { portId }, now = new Date()) =>
     if (hold && hold.user_id !== user.id) throw holdConflict();
 
     // Khoá user trước khi kiểm các luật theo người: 2 yêu cầu cùng lúc của 1 người không cùng lọt
-    const { balance } = await wallet.lockUser(client, user.id);
+    const { balance, isActive } = await wallet.lockUser(client, user.id);
+    // Admin có thể vừa khoá tài khoản sau khi authMiddleware cho qua
+    if (!isActive) throw new AppError(401, 'UNAUTHORIZED', 'Tài khoản đã bị khoá');
 
     const { rows: mySessions } = await client.query(
       'SELECT id FROM charging_sessions WHERE user_id = $1 AND ended_at IS NULL LIMIT 1',

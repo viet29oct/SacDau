@@ -4,6 +4,7 @@ const { query } = require('../db');
 const { assertOwnerOrAdmin, authMiddleware, rbacMiddleware } = require('../middleware/auth');
 const { emailTakenError, findUserById, isUniqueViolation, toUser } = require('../services/users');
 const { logAudit } = require('../services/audit');
+const { announceHoldClosed, cancelHoldById } = require('../services/bookings');
 const { disconnectUser } = require('../services/websocket');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseId } = require('../utils/ids');
@@ -45,7 +46,8 @@ router.post(
 );
 
 // PATCH /users/:id/status (admin) — khoá/mở tài khoản. Không khoá chính mình (tránh tự khoá admin
-// cuối cùng), không khoá quản lý đang phụ trách trạm (trạm sẽ không còn ai quản lý).
+// cuối cùng), không khoá quản lý đang phụ trách trạm (trạm sẽ không còn ai quản lý). Khoá thì huỷ
+// lượt đang giữ trụ, để người khác dùng được cổng.
 router.patch(
   '/users/:id/status',
   authMiddleware,
@@ -71,7 +73,14 @@ router.patch(
 
     const { rows } = await query('UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *', [isActive, id]);
     // HTTP đã tự chặn ở authMiddleware, còn WebSocket đang mở thì phải đóng ở đây
-    if (!isActive) disconnectUser(id);
+    if (!isActive) {
+      disconnectUser(id);
+      const { rows: holds } = await query("SELECT id FROM bookings WHERE user_id = $1 AND status = 'confirmed'", [id]);
+      for (const hold of holds) {
+        const closed = await cancelHoldById(hold.id, { reason: 'Tài khoản bị khoá', closedBy: req.user.id });
+        if (closed) announceHoldClosed(closed);
+      }
+    }
     await logAudit(req.user.id, 'user.status', { targetId: id, isActive });
     ok(res, toUser(rows[0]));
   }),

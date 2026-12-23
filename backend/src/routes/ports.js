@@ -42,8 +42,8 @@ router.get(
   }),
 );
 
-// PATCH /ports/:id { maxPowerKw } (chỉ admin) — công suất quyết định bậc giá; cổng đang có phiên thì
-// chưa cho đổi để giá và giới hạn kWh của phiên đó khớp với cổng.
+// PATCH /ports/:id { maxPowerKw } (chỉ admin) — công suất quyết định bậc giá; cổng đang có phiên
+// hoặc có người giữ thì chưa cho đổi, để giá và giới hạn kWh khớp với lúc họ bấm.
 router.patch(
   '/ports/:id',
   authMiddleware,
@@ -59,6 +59,9 @@ router.patch(
         [id],
       );
       if (open[0]) throw new AppError(409, 'PORT_UNAVAILABLE', 'Cổng đang có phiên, chưa đổi được công suất');
+      if (await findActiveHold(client, id)) {
+        throw new AppError(409, 'PORT_UNAVAILABLE', 'Cổng đang có người giữ, chưa đổi được công suất');
+      }
       await client.query('UPDATE ports SET max_power_kw = $1 WHERE id = $2', [maxPowerKw, id]);
       await assertNoLoss(client);
     });

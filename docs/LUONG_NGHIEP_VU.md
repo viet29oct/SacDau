@@ -93,8 +93,9 @@ Luồng chính là tới nơi quét QR, không cần đặt. Ai muốn chắc ch
 - Huỷ hoặc hết giờ → server gửi `release`. Đối tác của trạm và admin cũng huỷ được.
 - Đang có phiên sạc chưa đóng thì không giữ thêm trụ (`409 SESSION_ACTION_NOT_ALLOWED`): một xe không cần 2 trụ.
 - Đang giữ trụ A mà sạc ở trụ B → vẫn sạc được; trụ B có điện thì lượt giữ A tự huỷ.
-- Cổng chuyển sang bảo trì → lượt giữ tự huỷ.
-- Cách tính 90 phút: hết giờ tính 30 phút, tự huỷ tính từ lúc giữ tới lúc huỷ. Không tính lượt đã sạc, trụ lỗi hoặc mất kết nối lúc hết giờ, cổng chuyển bảo trì, đối tác/admin huỷ, và lượt tự huỷ do sạc ở trụ khác.
+- Cổng chuyển sang bảo trì, hoặc admin khoá tài khoản người giữ → lượt giữ tự huỷ.
+- Cổng đang có người giữ hoặc đang có phiên thì admin chưa đổi được công suất, để cổng không nhảy sang bậc giá khác khi tài xế đang chạy tới.
+- Cách tính 90 phút: hết giờ tính 30 phút, tự huỷ tính từ lúc giữ tới lúc huỷ. Không tính lượt đã sạc, trụ lỗi hoặc mất kết nối lúc hết giờ, cổng chuyển bảo trì, tài khoản bị khoá, đối tác/admin huỷ, và lượt tự huỷ do sạc ở trụ khác.
 - Hết giờ giữ đúng lúc đang chờ trụ cấp điện (trụ này hoặc trụ khác) → chờ phiên có kết quả rồi mới đóng lượt giữ.
 - Lượt quá giờ hết hiệu lực ngay theo giờ server. Job mỗi 30 giây chỉ ghi trạng thái, tắt đèn và báo cho web.
 
@@ -182,7 +183,7 @@ Phí chiếm chỗ là khoản duy nhất có thể làm ví âm, tối đa kho�
 5. `charging` thiếu `sessionId` là firmware cũ: không mở phiên, ghi log rõ.
 6. Phiên `starting` nhận `idle`/`plugged` → bỏ qua, đó là bản tin gửi trước khi mạch thực hiện lệnh. Phiên `charging` nhận bản tin không có `sessionId` → mạch đã khởi động lại, chốt theo số điện cuối.
 7. Điện năng chỉ tăng (lấy giá trị lớn hơn). Tăng vô lý, vượt công suất cổng × thời gian → bỏ giá trị đó, gắn `needsReview`. Thời gian tính từ lần gần nhất **nhận** được số điện, cộng 10 giây cho bản tin tới trễ, nên số đúng gửi sau đó vẫn được nhận.
-8. **Mất tín hiệu, phiên chưa chốt:** im lặng > 60 giây → cổng offline, mở `incident`. Có mạng lại thì nhận số kWh mới theo `sessionId` và tính tiền bình thường. Quá 30 phút → server tự chốt theo số đo cuối, gắn `needsReview`.
+8. **Mất tín hiệu, phiên chưa chốt:** im lặng > 60 giây → cổng offline, mở `incident`. Có mạng lại thì nhận số kWh mới theo `sessionId` và tính tiền bình thường. Quá 30 phút → server tự chốt theo số đo cuối, gắn `needsReview`. Trụ đã nhận lệnh dừng rồi mới mất mạng cũng chờ như vậy, vì chưa biết chắc relay đã ngắt; admin đóng tay sớm hơn được.
 9. **Phiên đã chốt là bất biến:** mạch báo kWh lớn hơn thì chỉ ghi phần chênh là hao hụt của công ty, gửi `stop` nếu còn cấp điện. Không trừ thêm ví, không mở lại phiên, không tính phí chiếm chỗ.
 10. Watchdog bỏ qua 90 giây đầu sau khi backend khởi động/kết nối lại broker, và bỏ qua cổng chưa từng gửi bản tin.
 11. **Đóng tay** (`POST /sessions/:id/force-close`): chỉ admin, khi cổng offline hoặc phiên `needsReview`; số kWh nằm trong khoảng từ số đo cuối tới số đo cuối + công suất cổng × thời gian mất tín hiệu, và không vượt giới hạn của phiên; có audit log.

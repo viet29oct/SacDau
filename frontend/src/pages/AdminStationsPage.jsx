@@ -217,8 +217,7 @@ export default function AdminStationsPage() {
       replace({ ...st, ports: st.ports.map((p) => (p.id === port.id ? { ...p, ...updated } : p)) });
       setPowerEdit(null);
     } catch (err) {
-      const msg = err.code === 'PORT_UNAVAILABLE' ? 'Cổng đang có phiên, chưa đổi được công suất' : err.message;
-      setPowerEdit((e) => ({ ...e, error: msg, busy: false }));
+      setPowerEdit((e) => ({ ...e, error: err.message, busy: false }));
     }
   }
 

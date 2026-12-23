@@ -352,7 +352,7 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 | GET | `/users` *(admin)* | — | `User[]` |
 | POST | `/users` *(admin)* | `{ name, email, password, role }` — `role` ∈ `driver`/`owner` | `User` |
 | PATCH | `/users/:id` *(chính chủ hoặc admin)* | `{ name?, email? }` | `User` |
-| PATCH | `/users/:id/status` *(admin)* | `{ isActive }` | `User` |
+| PATCH | `/users/:id/status` *(admin)* | `{ isActive }` — khoá thì huỷ luôn lượt giữ trụ của người đó | `User` |
 
 `captchaToken`: token Cloudflare Turnstile lấy từ widget trên trang, dùng được một lần (gửi lỗi thì lấy token mới). Backend chỉ đòi khi có `TURNSTILE_SECRET_KEY`; để trống thì field này bị bỏ qua. Riêng `NODE_ENV=production` mà để trống thì server không khởi động.
 
@@ -379,7 +379,7 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | GET | `/stations/managed` *(owner/admin)* | — đối tác: trạm được gắn; admin: tất cả (kể cả ngừng hoạt động) | `Station[]` |
 | GET | `/stations/:id` | public — trạm đã ngừng hoạt động trả `404 STATION_NOT_FOUND` (admin xem qua `/stations/managed`) | `Station` |
 | POST | `/stations` *(admin)* | `{ name, code, lat, lng, ports: [{ maxPowerKw }], partnerSharePercent? }` — cổng đánh số từ 1 theo thứ tự; `partnerSharePercent` là số nguyên 0–50, mặc định 18. Bán dưới giá sàn → `VALIDATION_ERROR` | `Station` |
-| PATCH | `/ports/:id` *(admin)* | `{ maxPowerKw }` — không đổi được khi cổng đang có phiên (`PORT_UNAVAILABLE`), hoặc khi bậc giá mới dưới giá sàn (`VALIDATION_ERROR`) | `Port` |
+| PATCH | `/ports/:id` *(admin)* | `{ maxPowerKw }` — không đổi được khi cổng đang có phiên hoặc có người giữ (`PORT_UNAVAILABLE`), hoặc khi bậc giá mới dưới giá sàn (`VALIDATION_ERROR`) | `Port` |
 | GET | `/ports/by-code/:code` | public — cho trang QR; mã sai hoặc trạm ngừng hoạt động → `404 NOT_FOUND` | `{ port: Port, station: { id, name, location } }` |
 | GET | `/price-tiers` | public | `PriceTier[]` |
 | PUT | `/price-tiers` *(admin)* | `PriceTier[]` — thay cả bảng, có audit log. Có cổng nào bán dưới giá sàn → `VALIDATION_ERROR`, không lưu gì | `PriceTier[]` |

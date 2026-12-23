@@ -4,7 +4,7 @@ const pool = require('../src/db');
 const { withTransaction } = require('../src/db/transaction');
 const publisher = require('../src/services/mqttPublisher');
 const { applyTransaction } = require('../src/services/wallet');
-const { createAdmin, createOwner, createStationWithPort, insertSession, registerUser, resetDb, useFlatPrices } = require('./helpers');
+const { createAdmin, createOwner, createStationWithPort, insertBooking, insertSession, registerUser, resetDb, useFlatPrices } = require('./helpers');
 
 let publishSpy;
 beforeEach(async () => {
@@ -295,6 +295,29 @@ describe('Đọc phiên, cổng, bảng giá', () => {
     const busy = await patch(admin.accessToken, { maxPowerKw: 22 });
     expect(busy.status).toBe(409);
     expect(busy.body.error.code).toBe('PORT_UNAVAILABLE');
+  });
+
+  it('PATCH /ports/:id: đang có người giữ -> 409; lượt đã quá giờ -> đổi được', async () => {
+    const { portId } = await createStationWithPort();
+    const admin = await createAdmin();
+    const driver = await driverWith(0);
+    const patch = () => request(app).patch(`/ports/${portId}`).set(auth(admin.accessToken)).send({ maxPowerKw: 60 });
+
+    const hold = await insertBooking({ userId: driver.user.id, portId });
+    const held = await patch();
+    expect(held.status).toBe(409);
+    expect(held.body.error).toMatchObject({
+      code: 'PORT_UNAVAILABLE',
+      message: 'Cổng đang có người giữ, chưa đổi được công suất',
+    });
+
+    await pool.query(
+      "UPDATE bookings SET start_time = now() - interval '31 minutes', end_time = now() - interval '1 minute' WHERE id = $1",
+      [hold.id],
+    );
+    const after = await patch();
+    expect(after.status).toBe(200);
+    expect(after.body.data.maxPowerKw).toBe(60);
   });
 
   it('PUT /price-tiers: admin thay bảng, có audit; thiếu bậc 0 -> 400; driver -> 403', async () => {
