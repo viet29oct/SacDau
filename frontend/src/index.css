@@ -421,6 +421,7 @@ h1 { line-height: 1.12; }
   background: rgb(255 255 255 / 0.9); backdrop-filter: blur(14px); box-shadow: var(--shadow-soft);
   max-width: calc(var(--container) - 2 * var(--gutter));
 }
+.site-nav__bar { padding-right: 22px; } /* bên phải là link chữ, không phải nút tròn như .app-nav */
 .app-nav__link { min-height: 40px; padding: 0 14px; border-bottom: 0; border-radius: var(--radius-pill); font-weight: 600; transition: background-color 0.2s ease, color 0.2s ease; }
 .app-nav__link:hover { background: var(--color-mint); }
 .app-nav__link[aria-current="page"] { background: var(--color-ink); color: #fff; }
