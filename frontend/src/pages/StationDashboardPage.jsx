@@ -281,11 +281,9 @@ function StationDashboardPageContent() {
       });
       setSessions((list) => list.map((s) => (s.id === closed.id ? closed : s)));
       setClosing(null);
-      setActionDone(`Đã đóng phiên #${closed.id}: ${closed.energyKwh} kWh, ${formatVnd(closed.cost ?? 0)}.`);
+      setActionDone(`Đã đóng phiên #${closed.id}: ${formatKwh(closed.energyKwh)}, ${formatVnd(closed.cost ?? 0)}.`);
     } catch (err) {
-      const { minEnergyKwh, maxEnergyKwh } = err.details ?? {};
-      const error = minEnergyKwh != null && maxEnergyKwh != null ? `${err.message} (${minEnergyKwh}–${maxEnergyKwh} kWh)` : err.message;
-      setClosing((c) => c && { ...c, error });
+      setClosing((c) => c && { ...c, error: err.message });
     } finally {
       setSubmitting(false);
     }
@@ -421,7 +419,7 @@ function StationDashboardPageContent() {
     <form key={closing.session.id} onSubmit={submitForceClose} className="ops-inline-form">
       <h3 className="ops-card__title">Đóng tay phiên #{closing.session.id}</h3>
       <p className="form-note">
-        Nhập số điện đọc trên công tơ của cổng. Hệ thống chỉ nhận từ {closing.session.energyKwh} kWh (số đo
+        Nhập số điện đọc trên công tơ của cổng. Hệ thống chỉ nhận từ {formatKwh(closing.session.energyKwh)} (số đo
         cuối) tới số đo cuối cộng {portOf(closing.session.portId)?.maxPowerKw ?? '—'} kW × thời gian mất tín hiệu. Thao tác được ghi audit.
       </p>
       <Input

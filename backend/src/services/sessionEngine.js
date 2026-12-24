@@ -282,7 +282,7 @@ const checkIdleFeeStart = (port, session, prevSeenAt, now, events) => {
       portId: port.id,
       sessionId: session.id,
       driverId: session.user_id,
-      message: `Bắt đầu tính phí chiếm chỗ ${rules.IDLE_FEE_PER_MIN}đ/phút ở cổng ${port.port_number}`,
+      message: `Bắt đầu tính phí chiếm chỗ ${rules.IDLE_FEE_PER_MIN.toLocaleString('vi-VN')}đ/phút ở cổng ${port.port_number}`,
     });
   }
 };

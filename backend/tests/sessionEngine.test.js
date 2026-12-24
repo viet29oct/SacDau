@@ -359,6 +359,17 @@ describe('Phí chiếm chỗ và lệnh server tự gửi', () => {
     expect(fees.map((t) => t.amount)).toEqual([-10000]);
   });
 
+  it('hết 15 phút ân hạn -> báo idle_fee_started 1 lần, ghi 1.000đ/phút', async () => {
+    const { session } = await setupSession({ state: 'finished', finishedAt: at(0), endReason: 'user_stop', energyCost: 0 });
+    const alertSpy = jest.spyOn(notify, 'alert');
+    await send({ status: 'plugged', sessionId: session.id, powerKw: 0 }, 14.95);
+    await send({ status: 'plugged', sessionId: session.id, powerKw: 0 }, 15.05);
+    await send({ status: 'plugged', sessionId: session.id, powerKw: 0 }, 15.1);
+    const started = alertSpy.mock.calls.map(([a]) => a).filter((a) => a.type === 'idle_fee_started');
+    expect(started).toHaveLength(1);
+    expect(started[0].message).toBe('Bắt đầu tính phí chiếm chỗ 1.000đ/phút ở cổng 1');
+  });
+
   it('phí chiếm chỗ có trần 100.000đ và được làm ví âm', async () => {
     const { session, driver } = await setupSession({
       state: 'finished',
@@ -526,6 +537,8 @@ describe('POST /sessions/:id/force-close — admin đóng phiên khi mạch mấ
 
     const tooHigh = await forceClose(admin.accessToken, session.id, { energyKwh: 999, note: 'Đọc công tơ' });
     expect(tooHigh.status).toBe(409);
+    const { maxEnergyKwh } = tooHigh.body.error.details;
+    expect(tooHigh.body.error.message).toBe(`Số kWh phải từ 2 đến ${String(maxEnergyKwh).replace('.', ',')}`);
   });
 
   it('force-close hợp lệ -> manual_close, trừ ví, audit; đối tác -> 403', async () => {
