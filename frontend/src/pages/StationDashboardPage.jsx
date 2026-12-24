@@ -429,7 +429,8 @@ function StationDashboardPageContent() {
         autoFocus
         label="Điện năng cuối (kWh)"
         type="number"
-        step="0.01"
+        // Trình duyệt đếm bước từ min. Để 0.01 với min 0.049 thì 0.2 cũng bị từ chối
+        step="any"
         min={closing.session.energyKwh}
         required
         value={closing.energyKwh}
