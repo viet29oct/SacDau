@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import Mascot from '../components/mascot/Mascot';
 import Input from '../components/ui/Input';
 import { TX_TYPE_LABEL, getCheckoutUrl, getWallet, topupWallet } from '../api/charging';
 import { useSocketEvent } from '../api/socket';
@@ -111,6 +112,7 @@ export default function WalletPage() {
     return (
       <div className="dv">
         <section className="dv-hero dv-hero--light" role="alert">
+          <Mascot pose="oops" size={128} flush />
           <p className="dv-eyebrow">Không tải được dữ liệu</p>
           <p className="dv-hero__lead">{loadError}</p>
           <button type="button" className="btn btn--primary" onClick={load}>Thử lại</button>

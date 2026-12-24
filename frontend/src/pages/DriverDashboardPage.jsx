@@ -18,6 +18,7 @@ import {
 import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
+import Mascot from '../components/mascot/Mascot';
 import '../styles/driver.css';
 
 // Trang chủ tài xế (luồng sạc bằng ví): một thẻ lớn nói "việc cần làm lúc này".
@@ -114,11 +115,11 @@ export default function DriverDashboardPage() {
   const historyRef = useRef(null);
 
   const load = useCallback(async () => {
-    const [s, w, b, cfg] = await Promise.all([getMySessions(), getWallet(), getMyBookings().catch(() => []), getConfigOrDefault()]);
+    const [s, w, b, cfg] = await Promise.all([getMySessions(), getWallet(), getMyBookings().catch(() => null), getConfigOrDefault()]);
     setConfig(cfg);
     setSessions(s);
     setWallet(w);
-    setBookings(b);
+    if (b) setBookings(b);
     setLoadError('');
   }, []);
 
@@ -174,6 +175,7 @@ export default function DriverDashboardPage() {
     return (
       <div className="dv">
         <section className="dv-hero dv-hero--light" role="alert">
+          <Mascot pose="oops" size={128} flush />
           <p className="dv-eyebrow">Không tải được dữ liệu</p>
           <p className="dv-hero__lead">{loadError}</p>
           <button type="button" className="btn btn--primary" onClick={() => load().catch((e) => setLoadError(e.message))}>
@@ -276,6 +278,7 @@ export default function DriverDashboardPage() {
       title = <>Quét mã QR trên trụ để <em>bắt đầu sạc</em></>;
       hero = (
         <section className="dv-hero dv-hero--idle" aria-label="Bắt đầu sạc">
+          <Mascot size={128} flush />
           <p className="dv-hero__lead">Mỗi trụ có mã in sẵn, ví dụ ST01-1.</p>
           <p className="dv-hero__note">Quét QR bằng camera điện thoại hoặc nhập mã để mở trang sạc. Ví cần tối thiểu {vnd(config.minBalance)}.</p>
           <div className="dv-hero__actions">
