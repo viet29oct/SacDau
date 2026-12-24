@@ -195,6 +195,16 @@
   border-bottom: 1px solid var(--color-line);
 }
 
+.ops-card--pad > .ops-card__head {
+  padding: 0 0 14px;
+}
+
+/* Thẻ đang gập chỉ còn dòng tiêu đề */
+.ops-card--pad > .ops-card__head:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .ops-card__title {
   margin: 0;
   padding-block: 0.02em 0.04em;
@@ -1349,6 +1359,8 @@
 .ops-kpi--forest .ops-kpi__unit { color: var(--color-ink-2); }
 .ops-kpi--forest .ops-kpi__value { color: var(--color-green-2); }
 
+#tiers-body { padding-top: 14px; }
+.ops-retry { margin-top: 12px; }
 .ops-tiers td { vertical-align: top; }
 .ops-tiers__vnd { min-height: 1lh; margin: 2px 0 0; color: var(--color-ink-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .ops-tiers__note { margin-block: 12px; }
@@ -1462,7 +1474,8 @@
 @keyframes ops-halo-out { 0% { opacity: 0.95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.22, 1.5); } }
 
 /* Khu in mã QR cổng (AdminStationsPage): khi in chỉ còn khu này */
-.ops-print__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-md); }
+#station-form:focus:not(:focus-visible), .ops-print:focus:not(:focus-visible) { outline: none; }
+.ops-print__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-md); margin-top: var(--space-md); }
 .ops-print__cell { display: grid; justify-items: center; gap: var(--space-xs); padding: var(--space-md); border: 1px solid var(--color-line); text-align: center; break-inside: avoid; }
 .ops-print__qr { display: grid; place-items: center; width: 160px; height: 160px; border: 2px dashed var(--color-ink); font-weight: 700; }
 .ops-print__qr:has(img) { border: 0; }
