@@ -32,6 +32,16 @@
   gap: var(--space-md, 16px) var(--space-xl, 40px);
 }
 
+.ops-head__row > .field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ops-head__row > .field select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
 .ops-title {
   margin: 0;
   max-width: none;
@@ -336,6 +346,10 @@
   font-size: var(--text-sm, 0.875rem);
   font-weight: 600;
   line-height: 1.45;
+}
+
+.ops-banner--inset {
+  margin: 14px 24px;
 }
 
 .ops-banner--ok {
@@ -752,6 +766,19 @@
 .ops-form-card {
   position: sticky;
   top: 88px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md, 16px);
+}
+
+.ops-form-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md, 16px);
+}
+
+.ops-form-card .field__help:empty {
+  display: none;
 }
 
 .ops-field-pair {
@@ -1187,7 +1214,20 @@
 
 /* ---------- Responsive: <= 40rem (mobile 375px) ---------- */
 @media (max-width: 40rem) {
-  .ops-kpis--4,
+  .ops-kpis {
+    gap: 10px;
+  }
+
+  .ops-kpi {
+    padding: 14px;
+    border-radius: 22px;
+  }
+
+  /* Vừa "1.234.567.890đ" trên một dòng khi hai ô đứng cạnh nhau */
+  .ops-kpi__value {
+    font-size: clamp(1rem, 5.6vw, 1.5rem);
+  }
+
   .ops-ports-grid,
   .ops-field-pair {
     grid-template-columns: minmax(0, 1fr);
@@ -1199,6 +1239,10 @@
 
   .ops-card__head {
     padding: 16px 16px 12px;
+  }
+
+  .ops-banner--inset {
+    margin-inline: 16px;
   }
 
   .ops-card__body {
@@ -1313,18 +1357,18 @@
 /* Câu mô tả đầu trang không ngắt sớm */
 .ops-lead { max-width: 90ch; text-wrap: balance; }
 
-/* Điện thoại: bảng cuộn ngang nhưng cột nút bấm luôn nằm trong tầm tay */
+/* Điện thoại: cột phụ ẩn đi, thông tin của nó nằm ở dòng phụ trong ô đầu (như /lich-su) */
+.ops-table__sub { display: none; }
 @media (max-width: 40rem) {
-  .ops-table:where(:not(.ops-table--fold)) td:last-child:has(button) {
-    position: sticky; right: 0; z-index: 1; padding-inline: 10px;
-    background: var(--color-paper-3); box-shadow: -10px 0 12px -10px rgb(13 31 22 / 0.28);
-  }
-  /* Bảng giá nhiều ô nhập: ô hẹp vừa 5 chữ số, cột xoá không dính để khỏi che ô đang nhập */
+  .ops-table .ops-table__opt { display: none; }
+  .ops-table__sub { display: grid; justify-items: start; gap: 4px; margin-top: 6px; color: var(--color-ink-2); font-size: var(--text-xs, 0.8125rem); font-weight: 400; overflow-wrap: anywhere; }
+  .ops-table__sub p { margin: 0; }
+  .ops-table th, .ops-table td { padding-inline: 12px; }
+  /* Bảng giá nhiều ô nhập: ô hẹp vừa 5 chữ số */
   .ops-tiers th { white-space: normal; }
   .ops-tiers th, .ops-tiers td { padding-inline: 4px; }
   .ops-page .ops-tiers .field__input { width: 4.25rem; padding-inline: 8px; appearance: textfield; }
   .ops-tiers .field__input::-webkit-inner-spin-button { appearance: none; }
-  .ops-tiers td:last-child:has(button) { position: static; box-shadow: none; }
 }
 /* Thẻ 404 / giới thiệu nằm giữa trang, không dồn sang trái */
 .ops-notice { margin-inline: auto; width: 100%; display: grid; justify-items: center; }
@@ -1472,10 +1516,15 @@
 .ops-live__figure { font-size: var(--text-md); font-weight: 700; font-variant-numeric: tabular-nums; }
 .ops-live .ops-actions { justify-content: flex-start; }
 
+/* Phiên cần kiểm tra: đứng trước số liệu vì phải xử lý ngay */
+.ops-review { border-color: color-mix(in srgb, var(--state-down) 36%, var(--color-line)); }
+.ops-review__hint { max-width: 80ch; margin: 0; padding: 14px 24px 0; font-size: var(--text-sm, 0.875rem); line-height: 1.5; color: var(--color-ink-2); }
+
 @media (max-width: 40rem) {
   .ops-table--fold .ops-table__opt { display: none; }
   .ops-table--fold th, .ops-table--fold td { padding-inline: 12px; }
   .ops-fold, .ops-textbtn { min-width: 44px; min-height: 44px; }
   .ops-live { padding: 14px 12px; }
+  .ops-review__hint { padding: 12px 16px 0; }
   .ops-page .ops-search { flex: 1 1 100%; }
 }
