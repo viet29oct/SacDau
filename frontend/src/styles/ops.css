@@ -262,19 +262,23 @@
 }
 
 .ops-chip--free {
-  background: var(--color-mint);
-  color: var(--color-green-2);
+  background: var(--state-free-bg);
+  color: var(--state-free);
 }
 
 .ops-chip--busy {
-  background: var(--color-lime-2);
-  color: var(--color-ink);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent-2) 65%, var(--color-ink));
+  background: var(--state-busy-bg);
+  color: var(--state-busy);
 }
 
 .ops-chip--down {
-  background: var(--color-error-bg, color-mix(in srgb, var(--color-error) 7%, var(--color-paper-3)));
-  color: var(--color-error);
+  background: var(--state-down-bg);
+  color: var(--state-down);
+}
+
+.ops-chip--off {
+  background: var(--state-off-bg);
+  color: var(--state-off);
 }
 
 .ops-chip--warn {
@@ -424,6 +428,11 @@
   background: color-mix(in srgb, var(--color-error) 9%, var(--color-paper-3));
 }
 
+/* Trạm đã ngừng: xám như trên bản đồ, đỏ để dành cho lỗi */
+.ops-row--off td {
+  background: color-mix(in srgb, var(--state-off-bg) 60%, var(--color-paper-3));
+}
+
 .ops-empty {
   padding: 28px 24px;
   text-align: center;
@@ -501,8 +510,8 @@
 }
 
 .ops-port--busy {
-  border-color: color-mix(in srgb, var(--color-accent-2) 65%, var(--color-line));
-  background: linear-gradient(170deg, var(--color-paper-3) 0%, color-mix(in srgb, var(--color-lime-2) 55%, var(--color-paper-3)) 100%);
+  border-color: color-mix(in srgb, var(--state-busy) 32%, var(--color-line));
+  background: linear-gradient(170deg, var(--color-paper-3) 0%, color-mix(in srgb, var(--state-busy-bg) 55%, var(--color-paper-3)) 100%);
 }
 
 .ops-port--down {
