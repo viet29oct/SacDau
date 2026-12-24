@@ -1,7 +1,7 @@
 """Tách ảnh mascot trong public/images/mascot/ thành các lớp để CSS cử động.
 
 Chạy: python cut_layers.py   (cách cài và cách thêm tư thế: README.md cùng thư mục)
-Toạ độ trong file là (x, y) trên ảnh gốc 320x320.
+Toạ độ trong file là (x, y) trên ảnh gốc: 320x320, riêng hero 420x498.
 """
 from pathlib import Path
 from typing import NamedTuple
@@ -47,6 +47,16 @@ CLOSED_EYE_DROP = 4  # mi trên sụp xuống nên vạch nhắm nằm thấp h�
 THINKING_OFF = [(134, 146, 203, 168), (117, 168, 203, 191)]
 THINKING_ON = [(118, 193, 203, 239)]
 GLOW = np.array([96, 255, 216])  # BGR, xanh chanh của vạch pin lúc sáng nhất
+HELLO_BARS = (110, 148, 210, 245)
+
+# Tay hero nằm đè lên thân: viền tay đi theo chiều kim đồng hồ, phần ngoài thân lấy rộng ra
+HERO_ARM = [
+    (-5, 140), (80, 140), (84, 194), (88.5, 198), (91, 199.2), (94, 199.5), (98, 199.4), (100.5, 200.4), (103.2, 203),
+    (105.8, 206), (108, 210), (109.5, 214), (110, 219), (109.8, 226), (109, 231), (107.8, 235), (106.4, 239),
+    (104.8, 243), (102.8, 247), (100.4, 250.6), (97.8, 253.2), (94.5, 253.9), (91, 252.8), (87.5, 251), (85, 249.8),
+    (82.5, 248.9), (80, 250), (-5, 262),
+]
+HERO_HIDDEN = (190, 266)  # hàng thân bị tay che, chừa thêm vài hàng ở mỗi đầu
 
 
 def read(name):
@@ -175,6 +185,76 @@ def cut_glow(image, off, on):
     return glow
 
 
+def cut_shine(image, box):
+    """Vạch pin vốn đã sáng: lớp này trắng hơn và có quầng, để nhịp sáng nhìn ra được."""
+    x0, y0, x1, y1 = box
+    bars = np.zeros(image.shape[:2])
+    bars[y0:y1, x0:x1] = np.clip((image[y0:y1, x0:x1, 2] - 80) / 70, 0, 1)
+    bars = cv2.GaussianBlur(bars, (0, 0), 0.6)
+    halo = np.clip(cv2.GaussianBlur(bars, (0, 0), 9) * 1.5, 0, 1) * 0.8
+    alpha = np.maximum(bars, halo)
+    white = image[..., :3] + (255 - image[..., :3]) * 0.45
+    shine = np.zeros_like(image)
+    shine[..., :3] = GLOW * (1 - bars[..., None]) + white * bars[..., None]
+    shine[..., 3] = 255 * alpha
+    shine[alpha < 0.02] = 0
+    return shine
+
+
+def polygon(points, shape):
+    """Mặt nạ đa giác 0..1, mép khử răng cưa."""
+    mask = np.zeros(shape, np.uint8)
+    cv2.fillPoly(mask, [np.rint(np.array(points) * 16).astype(np.int32)], 255, cv2.LINE_AA, 4)
+    return mask / 255
+
+
+def cut_front_arm(image, outline, hidden):
+    """Tay nằm trước thân: cắt theo viền, rồi vẽ lại phần thân bị che. Trả về (tay, thân)."""
+    mask = polygon(outline, image.shape[:2])
+    arm = image.copy()
+    arm[..., 3] *= mask
+    arm[arm[..., 3] < 2] = 0
+
+    # Thân nghiêng: mép trái là đường thẳng, đo ở các hàng trên và dưới tay
+    y0, y1 = hidden
+    alpha = image[..., 3] / 255
+    rows = np.r_[y0 - 40 : y0 - 6, y1 : y1 + 30]
+    from_x = 70  # bỏ qua bàn tay ở bên trái
+    first = np.array([from_x + np.argmax(alpha[y, from_x:] > 0.98) for y in rows])
+    slope, at0 = np.polyfit(rows, first - alpha[rows, first - 1], 1)
+    edge = lambda y: at0 + slope * y
+
+    # Vân thân chạy dọc theo mép nên nối màu theo phương nghiêng đó, từ trên tay xuống dưới tay
+    u = np.arange(-3, 60)
+
+    def sample(ys):
+        lines = [[np.interp(edge(y) + u, np.arange(image.shape[1]), image[y, :, c]) for c in range(3)] for y in ys]
+        color = np.mean(lines, axis=0).T
+        solid = u >= 1
+        color[~solid] = color[solid][0]  # ngoài mép thân thì lặp lại màu ở mép
+        return color
+
+    top, bottom = sample(range(y0 - 5, y0)), sample(range(y1, y1 + 5))
+    skin = image.copy()
+    for y in range(y0, y1):
+        t = (y - y0 + 0.5) / (y1 - y0)
+        line = top * (1 - t) + bottom * t
+        x = np.arange(image.shape[1])
+        for c in range(3):
+            skin[y, :, c] = np.interp(x - edge(y), u, line[:, c])
+        skin[y, :, 3] = 255 * np.clip(x - edge(y) + 1, 0, 1)
+
+    # Vá rộng hơn tay một chút để lấy luôn viền sáng và bóng của tay in trên thân
+    wide = cv2.dilate((mask > 0).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))).astype(np.float64)
+    wide = cv2.GaussianBlur(wide, (0, 0), 2)
+    wide[mask > 0] = 1
+    wide[:y0] = wide[y1:] = 0
+    inside = edge(np.arange(image.shape[0]))[:, None] - 2 <= np.arange(image.shape[1])[None]
+    body = image * (1 - wide[..., None]) + skin * wide[..., None]
+    body[(mask > 0) & ~inside] = 0
+    return arm, body
+
+
 def print_inset(name, image, hello):
     """Các ảnh vẽ khác cỡ và lệch nhau. In ra `inset` để đầu và chân trùng với hello (dùng trong mascot.css)."""
 
@@ -198,6 +278,7 @@ def main():
     write('hello-body', without_patch(without_arm(hello, HELLO_ARM), HELLO_MOUTH))
     write('hello-mouth', cut_patches(hello, [HELLO_MOUTH]))
     write('hello-blink', cut_blink(hello, sleepy))
+    write('hello-glow', cut_shine(hello, HELLO_BARS))
 
     write('thinking-glow', cut_glow(thinking, THINKING_OFF, THINKING_ON))
 
@@ -208,6 +289,10 @@ def main():
     write('oops-arm-left', cut_arm(oops, OOPS_ARM))
     write('oops-arm-right', cut_arm(flipped, OOPS_ARM)[:, ::-1])
     write('oops-body', without_arm(without_arm(oops, OOPS_ARM)[:, ::-1], OOPS_ARM)[:, ::-1])
+
+    arm, body = cut_front_arm(read('landing/hero'), HERO_ARM, HERO_HIDDEN)
+    write('hero-arm', arm)
+    write('hero-body', body)
 
     for name, image in (('thinking', thinking), ('found', found), ('oops', oops), ('sleepy', sleepy)):
         print_inset(name, image, hello)

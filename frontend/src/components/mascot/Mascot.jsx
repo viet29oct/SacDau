@@ -3,22 +3,26 @@ import helloArm from './rig/hello-arm.webp';
 import helloBody from './rig/hello-body.webp';
 import helloMouth from './rig/hello-mouth.webp';
 import helloBlink from './rig/hello-blink.webp';
+import helloGlow from './rig/hello-glow.webp';
 import thinkingGlow from './rig/thinking-glow.webp';
 import foundBody from './rig/found-body.webp';
 import foundEyes from './rig/found-eyes.webp';
 import oopsArmLeft from './rig/oops-arm-left.webp';
 import oopsArmRight from './rig/oops-arm-right.webp';
 import oopsBody from './rig/oops-body.webp';
+import heroArm from './rig/hero-arm.webp';
+import heroBody from './rig/hero-body.webp';
 import './mascot.css';
 
 // Thứ tự từ sau ra trước. Ảnh trong rig/ do scripts/mascot/cut_layers.py tách,
 // tư thế nào không phải cắt thân thì dùng luôn ảnh gốc
 const RIGS = {
-  hello: { arm: helloArm, body: helloBody, mouth: helloMouth, blink: helloBlink },
+  hello: { arm: helloArm, body: helloBody, mouth: helloMouth, blink: helloBlink, glow: helloGlow },
   thinking: { body: '/images/mascot/thinking.webp', glow: thinkingGlow },
   found: { body: foundBody, eyes: foundEyes },
   oops: { 'arm-left': oopsArmLeft, 'arm-right': oopsArmRight, body: oopsBody },
   sleepy: { body: '/images/mascot/sleepy.webp' },
+  hero: { body: heroBody, arm: heroArm }, // chỉ cho trang chủ, khung 420x498, rộng theo thẻ cha
 };
 
 // oops hay hiện đúng lúc mất mạng nên tải sẵn khi trang rảnh. Phải giữ tham chiếu,
@@ -40,8 +44,10 @@ window.addEventListener(
 );
 
 // Hình trang trí nên luôn aria-hidden, trang dùng nó phải có chữ giải thích riêng.
-// busy: đang chờ kết quả, vạch pin sáng theo nhịp (chỉ thinking có)
-export default function Mascot({ pose = 'hello', size = 160, busy = false, className = '' }) {
+// busy: vạch pin sáng theo nhịp (thinking, hello)
+// still: đứng yên từ đầu, dùng khi báo sự cố
+// flush: ảnh có lề trong suốt, kéo sang trái cho thẳng mép chữ bên dưới
+export default function Mascot({ pose = 'hello', size = 160, busy = false, still = false, flush = false, className = '' }) {
   const rigRef = useRef(null);
   const [readyPose, setReadyPose] = useState(null);
 
@@ -57,10 +63,13 @@ export default function Mascot({ pose = 'hello', size = 160, busy = false, class
     };
   }, [pose]);
 
+  const ready = readyPose === pose;
+  const state = [ready && 'is-ready', ready && !still && 'is-live', busy && 'is-busy', flush && 'is-flush'].filter(Boolean);
+
   return (
     <div
-      className={`mascot mascot--${pose} keep-motion${readyPose === pose ? ' is-ready' : ''}${busy ? ' is-busy' : ''} ${className}`.trim()}
-      style={{ width: size, height: size }}
+      className={['mascot', `mascot--${pose}`, 'keep-motion', ...state, className].join(' ').trim()}
+      style={{ '--size': `${size}px` }}
       aria-hidden="true"
     >
       <div className="mascot__rig" ref={rigRef} key={pose}>

@@ -30,7 +30,7 @@ export default class PageErrorBoundary extends Component {
     const message = (
       <div className="app-stack">
         <Card className="app-head">
-          <Mascot pose="oops" className="-ml-4" />
+          <Mascot pose="oops" flush />
           <h1 className="app-title">{title}</h1>
           <p className="form-error" role="alert">
             Trang này gặp lỗi khi hiển thị dữ liệu. Tải lại trang; nếu vẫn lỗi, báo nhóm kèm thời điểm xảy ra.

@@ -28,7 +28,7 @@ export default function ProtectedRoute({ allowedRoles }) {
     return (
       <div className="app-stack">
         <Card className="app-head">
-          <Mascot pose="oops" className="-ml-4" />
+          <Mascot pose="oops" flush />
           <h1 className="app-title">Không tải được dữ liệu</h1>
           <p className="form-error" role="alert">
             {authError.message}

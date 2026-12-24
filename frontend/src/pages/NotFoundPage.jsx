@@ -10,8 +10,7 @@ export default function NotFoundPage() {
       <main id="main" className="ops-notice">
         <div className="container">
           <div className="ops-notice__card">
-            {/* Ảnh có lề trong suốt, kéo sang trái cho thẳng mép chữ */}
-            <Mascot pose="thinking" className="-ml-9" />
+            <Mascot pose="thinking" flush />
             <p className="ops-notice__badge" aria-hidden="true">
               404
             </p>
