@@ -1063,19 +1063,19 @@
   padding: 0 24px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--color-ink);
-  color: var(--color-paper-3);
+  background: var(--color-accent-2);
+  color: var(--color-ink);
   font-family: var(--font-body);
   font-size: var(--text-md, 1rem);
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 14px 26px -14px rgb(13 31 22 / 0.65);
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.08), 0 12px 22px -14px rgb(120 160 20 / 0.8);
   transition: background-color 0.2s var(--ease-out), transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
 }
 
 .ops-auth__submit:hover {
-  background: var(--color-forest);
+  background: #b5e52c;
   transform: translateY(-1px);
 }
 
