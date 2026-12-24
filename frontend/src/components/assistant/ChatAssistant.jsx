@@ -267,13 +267,13 @@ function startReply(userId, text, previous) {
 export default function ChatAssistant() {
   const { user } = useAuth();
   const [state, setState] = useState(() => loadState(user?.id));
-  const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const toggleRef = useRef(null);
   const panelRef = useRef(null);
-  const { open, messages } = state;
+  // draft: chữ đang gõ dở, nằm chung với lịch sử nên chuyển trang vẫn còn và logout() cũng xoá luôn
+  const { open, messages, draft = '' } = state;
 
   // Đổi tài khoản trên cùng tab thì không dùng lại lịch sử của người trước
   if (state.userId !== user?.id) setState(loadState(user?.id));
@@ -287,8 +287,12 @@ export default function ChatAssistant() {
     }
   }, [state]);
 
+  // Đưa đầu tin mới nhất lên đầu khung: câu dài đọc từ đầu, câu ngắn thì trình duyệt tự dừng ở cuối danh sách
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    const list = listRef.current;
+    if (!list) return;
+    const newest = list.lastElementChild.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTo({ top: list.scrollTop + newest - parseFloat(getComputedStyle(list).paddingTop) });
   }, [messages, open, thinking]);
 
   useEffect(() => {
@@ -314,6 +318,7 @@ export default function ChatAssistant() {
   if (user?.role !== 'driver') return null;
 
   const setOpen = (value) => setState((s) => ({ ...s, open: value }));
+  const setDraft = (value) => setState((s) => ({ ...s, draft: value }));
   const push = (msg) => setState((s) => ({ ...s, messages: [...s.messages, msg].slice(-MAX_MESSAGES) }));
 
   function close() {
@@ -336,7 +341,7 @@ export default function ChatAssistant() {
   function ask(question) {
     const text = question.trim().slice(0, MAX_LENGTH);
     if (!text || thinking) return;
-    setInput('');
+    setDraft('');
     push({ from: 'me', text });
     showReply(startReply(user.id, text, messages));
   }
@@ -429,7 +434,7 @@ export default function ChatAssistant() {
             className="assistant__form"
             onSubmit={(e) => {
               e.preventDefault();
-              ask(input);
+              ask(draft);
             }}
           >
             <label htmlFor="assistant-input" className="visually-hidden">
@@ -443,10 +448,10 @@ export default function ChatAssistant() {
               aria-describedby="assistant-note"
               maxLength={MAX_LENGTH}
               placeholder="Hỏi về cách sạc, giữ trụ, giá…"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
             />
-            <Button type="submit" className="btn--sm" disabled={thinking || !input.trim()} onClick={keepFocus}>
+            <Button type="submit" className="btn--sm" disabled={thinking || !draft.trim()} onClick={keepFocus}>
               Gửi
             </Button>
           </form>
@@ -464,7 +469,7 @@ export default function ChatAssistant() {
         onClick={() => (open ? close() : setOpen(true))}
       >
         {!open && <BatteryBuddy className="assistant__icon" />}
-        {open ? 'Đóng trợ lý' : 'Hỏi trợ lý'}
+        <span className="assistant__label">{open ? 'Đóng trợ lý' : 'Hỏi trợ lý'}</span>
       </Button>
     </div>
   );
