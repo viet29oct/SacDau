@@ -697,9 +697,9 @@ Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. 
 
 Làm bằng skill `ui-design-review:ui-review` ngày 23/12/2026, trên bản build của commit `dd0e3c6` với API giả. Đã nhìn tận mắt 17 màn hình ở 375, 768, 1440px và khoảng 30 trạng thái (đang sạc, chờ rút súng, lỗi, rỗng, form mở, menu, trợ lý), thêm một lượt 640×360 tương đương phóng to 200%. Phần trợ lý AI đang viết dở không nằm trong lượt này.
 
-**Đã sửa, đã vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28 (PR #72); R04, R17 (PR #74); R12, R13, R14, R20, R21, R22 (PR #76).
+**Đã sửa, đã vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28 (PR #72); R04, R17 (PR #74); R12, R13, R14, R20, R21, R22 (PR #76); R15 (PR #77).
 
-**Đã sửa, chưa vào `main`:** R07, R08, R09, R10, R11, R16, R18, R19, trên nhánh `feature/sua-ui-dot-4`; R15, trên nhánh `feature/tro-ly-ai-dot-2` (hai nhánh đều chưa mở PR).
+**Đã sửa, chưa vào `main`:** R07, R08, R09, R10, R11, R16, R18, R19, trên nhánh `feature/sua-ui-dot-4` (chưa mở PR).
 
 **Chưa sửa:** R23 (để sau, chốt 24/12), R29, R30, R31, R32.
 
