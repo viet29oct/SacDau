@@ -25,6 +25,7 @@ const parseSessionId = (raw) => {
 };
 
 const notAllowed = (message, details) => new AppError(409, 'SESSION_ACTION_NOT_ALLOWED', message, details);
+const formatKwh = (value) => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
 // Đọc lại phiên kèm tên trạm, mã cổng (dòng RETURNING của INSERT/UPDATE không có các cột này)
 const loadSession = async (id) => (await query(`${SESSION_SELECT} WHERE cs.id = $1`, [id])).rows[0];
@@ -152,7 +153,7 @@ router.post(
       const possible = minEnergy + Number(port.max_power_kw) * lostHours + rules.ENERGY_TOLERANCE_KWH;
       const maxEnergy = Math.round(Math.min(possible, maxBillableKwh(session, lostSince, poweredUntil)) * 1000) / 1000;
       if (energyKwh < minEnergy || energyKwh > maxEnergy) {
-        throw notAllowed(`Số kWh phải nằm trong khoảng ${minEnergy} - ${maxEnergy}`, {
+        throw notAllowed(`Số kWh phải từ ${formatKwh(minEnergy)} đến ${formatKwh(maxEnergy)}`, {
           minEnergyKwh: minEnergy,
           maxEnergyKwh: maxEnergy,
         });
