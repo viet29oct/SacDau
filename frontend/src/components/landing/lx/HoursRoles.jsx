@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
+import { ROLE_LABEL } from '../../../utils/roleDashboard';
 import AuthGateModal from '../AuthGateModal';
 import useInView from './useInView';
 
@@ -75,6 +76,12 @@ export default function HoursRoles() {
     navigate(path);
   }
 
+  // Thẻ của vai trò khác: ProtectedRoute sẽ trả người dùng về trang chủ, nên nói rõ thay vì để nút bấm không đi đâu
+  const otherRole = (roles) =>
+    user && !roles.includes(user.role) ? (
+      <p className="lx-role__note">Bạn đang đăng nhập bằng tài khoản {ROLE_LABEL[user.role]?.toLowerCase()}.</p>
+    ) : null;
+
   return (
     <section ref={ref} className={`lx-sec lx-hr${inView ? ' is-in' : ''}`} aria-labelledby="hours-title">
       <div className="lx-wrap lx-hr__grid">
@@ -98,17 +105,21 @@ export default function HoursRoles() {
             <img src="/images/3d/car.webp" width="760" height="462" alt="" loading="lazy" decoding="async" />
             <h3>Dành cho tài xế</h3>
             <p>Nạp ví, quét mã QR để sạc và xem lịch sử phiên sạc ở mọi trạm trong mạng lưới.</p>
-            <button type="button" className="lx-btn lx-btn--dark" onClick={() => go('/driver-dashboard')}>
-              {user ? 'Vào trang tài xế' : 'Bắt đầu với tài khoản tài xế'}
-            </button>
+            {otherRole(['driver']) ?? (
+              <button type="button" className="lx-btn lx-btn--dark" onClick={() => go('/driver-dashboard')}>
+                {user ? 'Vào trang tài xế' : 'Bắt đầu với tài khoản tài xế'}
+              </button>
+            )}
           </article>
           <article className="lx-role lx-role--owner lx-reveal" style={{ '--k': 2 }}>
             <img src="/images/3d/manager.webp" width="760" height="502" alt="" loading="lazy" decoding="async" />
             <h3>Dành cho quản lý trạm</h3>
             <p>Tài khoản do quản trị viên cấp. Theo dõi cổng, dừng phiên khi cần và xem báo cáo của trạm được giao.</p>
-            <button type="button" className="lx-btn lx-btn--dark" onClick={() => go('/station-dashboard')}>
-              {user ? 'Vào trang quản lý' : 'Đăng nhập quản lý'}
-            </button>
+            {otherRole(['owner', 'admin']) ?? (
+              <button type="button" className="lx-btn lx-btn--dark" onClick={() => go('/station-dashboard')}>
+                {user ? 'Vào trang quản lý' : 'Đăng nhập quản lý'}
+              </button>
+            )}
           </article>
         </div>
       </div>

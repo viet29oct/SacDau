@@ -531,6 +531,7 @@ h1 { line-height: 1.12; }
 
 /* Hộp thoại và chân trang */
 .dialog__panel { border-radius: var(--radius-panel); }
+@media (max-width: 40rem) { .dialog__actions .btn { flex: 1 1 auto; } }
 .site-foot { border-top: 0; background: var(--color-paper-2); }
 .site-foot__legal { border-top: 1px solid var(--color-line); }
 .site-foot__link:hover { color: var(--color-green-2); }
