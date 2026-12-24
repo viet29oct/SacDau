@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import Mascot from '../components/mascot/Mascot';
 import Input from '../components/ui/Input';
 import {
   BAND_LABEL,
   END_REASON_TEXT,
   FALLBACK_CONFIG,
   IDLE_FEE_REASONS,
+  OPEN_STATES,
   cancelBooking,
   estimateCharge,
   findActiveHold,
@@ -66,14 +68,33 @@ function startErrorText(err) {
   }
 }
 
-function SessionCard({ session, config, onStop, stopping, stopError, onReset }) {
+const GOOD_ENDS = ['energy_limit', 'user_stop', 'vehicle_full', 'unplugged'];
+const FAULT_ENDS = ['over_temp', 'device_fault', 'lost_signal', 'offline_timeout', 'device_restart'];
+
+function mascotProps({ state, endReason }, lost) {
+  switch (state) {
+    case 'starting': return { pose: 'thinking', busy: !lost };
+    case 'charging': return { pose: 'hello', busy: !lost };
+    case 'finished': return { pose: 'hello' };
+    case 'cancelled': return { pose: 'oops', still: true };
+    default:
+      if (GOOD_ENDS.includes(endReason)) return { pose: 'found' };
+      if (FAULT_ENDS.includes(endReason)) return { pose: 'oops', still: true };
+      return { pose: 'hello', still: true };
+  }
+}
+
+function SessionCard({ session, config, lost, onStop, stopping, stopError, onReset }) {
   const now = useNow(session.state === 'finished');
   const reason = END_REASON_TEXT[session.endReason] ?? '—';
+  // charging và finished cùng tư thế hello: phải có key thì sang finished mới vẫy lại
+  const mascot = <Mascot key={session.state} size={128} flush {...mascotProps(session, lost)} />;
 
   switch (session.state) {
     case 'starting':
       return (
         <section className="dv-hero dv-hero--charging" aria-live="polite">
+          {mascot}
           <p className="dv-hero__lead">Đang khởi động trụ…</p>
           <p className="dv-hero__note">Hãy cắm súng nếu chưa cắm</p>
           {stopError && <p className="form-error dv-error" role="alert">{stopError}</p>}
@@ -89,6 +110,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
       const stopRequested = !!session.stopRequestedAt;
       return (
         <section className="dv-hero dv-hero--charging" aria-live="polite">
+          {mascot}
           <div className="dv-figure">
             <span className="dv-figure__num">{kwh3(session.energyKwh)}</span>
             <span className="dv-figure__unit">/ {kwh3(session.maxEnergyKwh)} kWh</span>
@@ -129,6 +151,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
       }
       return (
         <section className="dv-hero dv-hero--ready" aria-live="polite">
+          {mascot}
           <p className="dv-hero__lead">Đã dừng sạc</p>
           <p className="dv-hero__note">{reason}</p>
           <p className="dv-hero__lead">Đã trừ {money(session.energyCost)}</p>
@@ -141,6 +164,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
     case 'cancelled':
       return (
         <section className="dv-hero dv-hero--debt" aria-live="polite">
+          {mascot}
           <p className="dv-hero__lead">Chưa sạc được</p>
           <p className="dv-hero__note">{reason}</p>
           <p className="dv-hero__note">Không trừ tiền.</p>
@@ -153,6 +177,7 @@ function SessionCard({ session, config, onStop, stopping, stopError, onReset }) 
     case 'closed':
       return (
         <section className="dv-hero dv-hero--ready" aria-live="polite">
+          {mascot}
           <p className="dv-hero__lead">Hoàn tất</p>
           <p className="dv-hero__note">{reason}</p>
           {(session.endReason === 'over_temp' || session.endReason === 'device_fault') && (
@@ -229,7 +254,7 @@ export default function ChargePage() {
     load();
   }, [load]);
 
-  const { session: live, setSession, refresh } = useLiveSession(activeId);
+  const { session: live, setSession, refresh, syncedAt, lost } = useLiveSession(activeId);
   const session = live?.id === activeId ? live : null;
 
   // Trang này không nghe port:update, nhưng lượt giữ đổi thì nút Bắt đầu phải mở/khoá theo ngay
@@ -314,6 +339,7 @@ export default function ChargePage() {
     return (
       <div className="dv ch-page">
         <section className="dv-hero dv-hero--light" role="alert">
+          <Mascot pose="thinking" size={128} flush />
           <p className="dv-hero__lead">Không tìm thấy mã cổng {code}.</p>
           <div className="dv-hero__actions">
             <Link to="/sac" className="link">Nhập lại mã</Link>
@@ -327,6 +353,7 @@ export default function ChargePage() {
     return (
       <div className="dv ch-page">
         <section className="dv-hero dv-hero--light" role="alert">
+          <Mascot pose="oops" size={128} flush />
           <p className="dv-eyebrow">Không tải được dữ liệu</p>
           <p className="dv-hero__lead">{loadError.message}</p>
           <button type="button" className="btn btn--primary" onClick={load}>Thử lại</button>
@@ -357,7 +384,10 @@ export default function ChargePage() {
     return (
       <div className="dv ch-page">
         {head}
-        <SessionCard session={session} config={config} onStop={stop} stopping={stopping} stopError={stopError} onReset={reset} />
+        {lost && syncedAt && OPEN_STATES.includes(session.state) && (
+          <p className="dv-hero__heads-up" role="status">Mất kết nối, đang nối lại. Số liệu lúc {hhmm(syncedAt)}.</p>
+        )}
+        <SessionCard session={session} config={config} lost={lost} onStop={stop} stopping={stopping} stopError={stopError} onReset={reset} />
       </div>
     );
   }
