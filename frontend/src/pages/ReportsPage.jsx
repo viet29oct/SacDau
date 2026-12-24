@@ -7,6 +7,7 @@ import Input from '../components/ui/Input';
 import '../styles/ops.css';
 
 const DEFAULT_DAYS = 30;
+const TOP_STATIONS = 10;
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
 // YYYY-MM-DD theo giờ máy; backend hiểu dạng này là trọn ngày giờ Việt Nam (contracts.md mục 4)
@@ -24,6 +25,27 @@ function BarCell({ value, max, label }) {
   );
 }
 
+// Mỗi bảng chỉ hiện các trạm đứng đầu, bấm mới hiện đủ. Thu gọn thì đầu bảng đã trôi lên trên nên cuộn về lại
+function ShowAllStations({ total, open, onToggle }) {
+  if (total <= TOP_STATIONS) return null;
+  return (
+    <div className="ops-card__foot">
+      <Button
+        variant="secondary"
+        className="btn--sm"
+        aria-expanded={open}
+        onClick={(e) => {
+          const card = e.currentTarget.closest('section');
+          if (open && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
+          onToggle();
+        }}
+      >
+        {open ? 'Thu gọn' : `Xem tất cả ${total} trạm`}
+      </Button>
+    </div>
+  );
+}
+
 function ReportsPageContent() {
   const { user } = useAuth();
   const [range, setRange] = useState({ from: isoDay(daysAgo(DEFAULT_DAYS - 1)), to: isoDay(new Date()) });
@@ -32,6 +54,8 @@ function ReportsPageContent() {
   const [usage, setUsage] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [allRevenue, setAllRevenue] = useState(false);
+  const [allUsage, setAllUsage] = useState(false);
 
   const load = useCallback(async ({ from, to }) => {
     const qs = `from=${from}&to=${to}`;
@@ -213,40 +237,48 @@ function ReportsPageContent() {
               <p className="ops-empty">Chưa có doanh thu.</p>
             ) : (
               <div className="ops-table-wrap">
-                <table className="ops-table">
+                <table className="ops-table ops-table--bars">
                   <thead>
                     <tr>
                       <th scope="col">Trạm</th>
                       <th scope="col">Doanh thu</th>
-                      <th scope="col" className="num">
+                      <th scope="col" className="num ops-table__opt">
                         Điện năng (kWh)
                       </th>
-                      <th scope="col" className="num">
+                      <th scope="col" className="num ops-table__opt">
                         Phần đối tác
                       </th>
-                      <th scope="col" className="num">
+                      <th scope="col" className="num ops-table__opt">
                         Phần công ty
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {stationRevenue.map((s) => (
+                    {(allRevenue ? stationRevenue : stationRevenue.slice(0, TOP_STATIONS)).map((s) => (
                       <tr key={s.stationId}>
-                        <td>{s.stationName}</td>
+                        <td>
+                          {s.stationName}
+                          <div className="ops-table__sub">
+                            <p>{Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh</p>
+                            <p>Đối tác {formatVnd(s.partnerShare)}</p>
+                            <p>Công ty {formatVnd(s.companyShare)}</p>
+                          </div>
+                        </td>
                         <td className="bar-td">
                           <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
                         </td>
-                        <td className="num">
+                        <td className="num ops-table__opt">
                           {Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
                         </td>
-                        <td className="num">{formatVnd(s.partnerShare)}</td>
-                        <td className="num">{formatVnd(s.companyShare)}</td>
+                        <td className="num ops-table__opt">{formatVnd(s.partnerShare)}</td>
+                        <td className="num ops-table__opt">{formatVnd(s.companyShare)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
+            <ShowAllStations total={stationRevenue.length} open={allRevenue} onToggle={() => setAllRevenue(!allRevenue)} />
           </section>
 
           <section className="ops-card" aria-label="Tỷ lệ sử dụng theo trạm">
@@ -257,7 +289,7 @@ function ReportsPageContent() {
               <p className="ops-empty">Chưa có lượt sạc.</p>
             ) : (
               <div className="ops-table-wrap">
-                <table className="ops-table">
+                <table className="ops-table ops-table--bars">
                   <thead>
                     <tr>
                       <th scope="col">Trạm</th>
@@ -265,7 +297,7 @@ function ReportsPageContent() {
                     </tr>
                   </thead>
                   <tbody>
-                    {stationUsage.map((s) => (
+                    {(allUsage ? stationUsage : stationUsage.slice(0, TOP_STATIONS)).map((s) => (
                       <tr key={s.stationId}>
                         <td>{s.stationName}</td>
                         <td className="bar-td">
@@ -281,6 +313,7 @@ function ReportsPageContent() {
                 </table>
               </div>
             )}
+            <ShowAllStations total={stationUsage.length} open={allUsage} onToggle={() => setAllUsage(!allUsage)} />
           </section>
         </>
       )}

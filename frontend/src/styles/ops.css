@@ -1520,6 +1520,18 @@
 .ops-page .ops-search { flex: 0 1 300px; min-width: 0; min-height: 44px; }
 .ops-empty .btn { margin-top: 12px; }
 
+/* Bảng có thanh (ReportsPage): số đứng cột riêng để mọi thanh cùng một thang, so được với nhau.
+   Hai class để thắng .bar-td, .bar-cell trong index.css */
+.ops-table--bars td:first-child { min-width: 14rem; }
+.ops-table--bars .bar-td { width: 38%; }
+.ops-table--bars .bar-cell { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; max-width: 30rem; }
+.ops-table--bars .bar-cell__value { font-variant-numeric: tabular-nums; }
+@media (max-width: 60rem) {
+  .ops-table--bars th, .ops-table--bars td { padding-inline: 10px; }
+  .ops-table--bars .bar-cell { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ops-table--bars .bar-cell__value { order: -1; }
+}
+
 /* Phiên đang chạy: mỗi phiên một thẻ, trên điện thoại tự xuống dòng */
 .ops-live { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; margin: 0; padding: 16px 24px; list-style: none; }
 .ops-live__item { display: grid; align-content: start; gap: 8px; padding: 16px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-paper); }
@@ -1534,8 +1546,8 @@
 .ops-review__hint { max-width: 80ch; margin: 0; padding: 14px 24px 0; font-size: var(--text-sm, 0.875rem); line-height: 1.5; color: var(--color-ink-2); }
 
 @media (max-width: 40rem) {
-  .ops-table--fold .ops-table__opt { display: none; }
-  .ops-table--fold th, .ops-table--fold td { padding-inline: 12px; }
+  .ops-table--bars td:first-child { min-width: 0; }
+  .ops-table--bars .bar-td { width: 42%; }
   .ops-fold, .ops-textbtn { min-width: 44px; min-height: 44px; }
   .ops-live { padding: 14px 12px; }
   .ops-review__hint { padding: 12px 16px 0; }
