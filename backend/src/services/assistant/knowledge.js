@@ -4,8 +4,8 @@ const { normalize } = require('./text');
 
 const TOP_K = 4;
 const RRF_K = 60;
-// Embedding treo thì bỏ qua để dùng từ khoá, phần giờ còn lại dành cho AI trả lời
-const EMBED_TIMEOUT_MS = 2500;
+// Embedding thường mất 0,3-0,7 giây. Treo thì bỏ qua để dùng từ khoá, phần giờ còn lại dành cho AI trả lời
+const EMBED_TIMEOUT_MS = 1200;
 
 // Mỗi mục ## là một đoạn; phần trước ## đầu tiên là ghi chú cho người viết, không nạp
 const splitMarkdown = (source, markdown) =>

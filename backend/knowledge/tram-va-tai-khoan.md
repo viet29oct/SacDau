@@ -14,7 +14,7 @@ Hệ thống ngăn được việc lấy điện khi chưa bắt đầu phiên, 
 
 ## Phải có tài khoản mới sạc được
 
-Mọi người đều cần tài khoản để sạc, không có chế độ khách vãng lai. Đăng ký miễn phí trên web. Hiện chưa có chức năng quên mật khẩu qua email.
+Mọi người đều cần tài khoản để sạc, không có chế độ khách vãng lai. Đăng ký miễn phí trên web. Hiện chưa có chức năng quên mật khẩu qua email. Đăng ký tài khoản mới thì không mang theo số dư ví của tài khoản cũ.
 
 ## Tài khoản bị khoá
 

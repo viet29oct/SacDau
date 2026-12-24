@@ -6,7 +6,7 @@ Không bắt buộc phải đặt trước, tới trạm quét QR là sạc đư
 
 ## Tới muộn, hết giờ giữ trụ
 
-Hết 30 phút mà chưa có điện vào xe thì lượt giữ tự hết hạn, người khác dùng được trụ đó. Không mất tiền. Không gia hạn được, nhưng nếu trụ còn trống thì có thể giữ lại hoặc tới quét QR sạc ngay. Kẹt xe chưa tới kịp thì nên huỷ giữ rồi giữ lại khi gần tới nơi.
+Hết 30 phút mà chưa có điện vào xe thì lượt giữ tự hết hạn, dù chỉ đến trễ vài phút, và người khác dùng được trụ đó. Không mất tiền. Không gia hạn được, nhưng nếu trụ còn trống thì có thể giữ lại hoặc tới quét QR sạc ngay. Kẹt xe chưa tới kịp thì nên huỷ giữ rồi giữ lại khi gần tới nơi.
 
 ## Huỷ giữ trụ
 

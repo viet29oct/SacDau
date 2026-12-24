@@ -60,6 +60,18 @@ const looksLikeInjection = (text) => {
   return INJECTION_SIGNS.some((sign) => plain.includes(` ${sign} `));
 };
 
+// "[1]", "[1, 2]", và cả chuỗi "[1], [2]" hay "[1] và [2]": xoá từng số thì còn sót dấu phẩy, chữ "và".
+// Được dặn chỉ ghi số nhưng AI vẫn có lúc ghi "[1, bang_gia]".
+const SOURCE = '(?:\\d+|<?(?:bang_gia|bảng giá|tai_lieu|tài liệu)>?(?:\\s*\\d+)?)';
+const CITATION = `\\[${SOURCE}(?:\\s*,\\s*${SOURCE})*\\]`;
+const CITATIONS = new RegExp(`\\s*${CITATION}(?:(?:\\s*[,;])?(?:\\s*và)?\\s*${CITATION})*`, 'gi');
+
+// "[bang_gia 1]" không phải đoạn tài liệu số 1
+const citedChunks = (reply) => {
+  const sources = (reply.match(CITATIONS) ?? []).join(' ').replace(/(?:bang_gia|bảng giá)>?\s*\d+/gi, '');
+  return [...new Set((sources.match(/\d+/g) ?? []).map(Number))];
+};
+
 const leaksPrompt = (reply) => reply.includes(CANARY);
 
 // Bỏ câu cuối đang dở: cắt ngang có thể đổi nghĩa, hoặc biến số tiền thành số khác
@@ -77,13 +89,15 @@ const cleanReply = (reply) => ({
     reply
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
-      .replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '')
+      .replace(CITATIONS, '')
+      .replace(/<?bang_gia>?/gi, 'bảng giá')
+      .replace(/<?tai_lieu>?/gi, 'tài liệu')
       .replace(/\*\*|__|`/g, '')
       .replace(/^#+\s*/gm, '')
       .replace(/^\s*[*-]\s+/gm, '• ')
       .trim(),
   ),
-  cited: [...new Set([...reply.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap((m) => m[1].split(',').map(Number)))],
+  cited: citedChunks(reply),
 });
 
 module.exports = { CANARY, cleanInput, looksLikeInjection, leaksPrompt, cleanReply };

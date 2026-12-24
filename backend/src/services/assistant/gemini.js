@@ -1,3 +1,4 @@
+const { setTimeout: sleep } = require('timers/promises');
 const { AppError } = require('../../utils/http');
 const { logger } = require('../../logger');
 
@@ -7,6 +8,8 @@ const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const EMBEDDING_MODEL = 'gemini-embedding-2';
 const EMBEDDING_DIMENSIONS = 768;
 const RETRY_STATUS = new Set([500, 502, 503]);
+// Đo 24/12/2026 trên gói miễn phí: lượt thường mất khoảng 1 giây, nhưng 8 trong 18 lượt kẹt 4-11 giây ở phía Google
+const BACKUP_AFTER_MS = 1500;
 
 const isConfigured = () => Boolean(process.env.GEMINI_API_KEY);
 const modelName = () => process.env.GEMINI_MODEL || DEFAULT_MODEL;
@@ -14,7 +17,7 @@ const modelName = () => process.env.GEMINI_MODEL || DEFAULT_MODEL;
 const unavailable = () =>
   new AppError(503, 'ASSISTANT_UNAVAILABLE', 'Trợ lý AI chưa trả lời được lúc này, vui lòng thử lại sau');
 
-const post = async (path, body, deadline) => {
+const post = async (path, body, deadline, cancelled) => {
   if (!isConfigured()) throw unavailable();
   for (let attempt = 1; ; attempt += 1) {
     const remaining = deadline - Date.now();
@@ -29,18 +32,18 @@ const post = async (path, body, deadline) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(remaining),
+        signal: AbortSignal.any([AbortSignal.timeout(remaining), cancelled].filter(Boolean)),
       });
       data = await res.json();
     } catch (err) {
-      logger.warn({ path, err: err.message }, 'Không gọi được Gemini');
+      if (!cancelled?.aborted) logger.warn({ path, err: err.message }, 'Không gọi được Gemini');
       throw unavailable();
     }
     if (res.ok) return data;
 
     // 429 không thử lại: hết hạn mức thì gọi thêm chỉ tốn thời gian, frontend có bộ luật trả lời thay
     if (attempt === 1 && RETRY_STATUS.has(res.status)) {
-      await new Promise((resolve) => setTimeout(resolve, 400 + Math.random() * 400));
+      await sleep(400 + Math.random() * 400);
       continue;
     }
     logger.warn({ path, status: res.status, error: String(data?.error?.message ?? '').slice(0, 300) }, 'Gemini báo lỗi');
@@ -48,10 +51,26 @@ const post = async (path, body, deadline) => {
   }
 };
 
+// Lượt kẹt và lượt nhanh không đi theo nhau, nên quá 1,5 giây thì gửi thêm một lượt y hệt và lấy cái về trước.
+// Lượt đầu lỗi trước mốc đó thì báo lỗi luôn, kẻo hết hạn mức mà vẫn gọi thêm.
+const postWithBackup = async (path, body, deadline) => {
+  const cancel = new AbortController();
+  const send = () => post(path, body, deadline, cancel.signal);
+  const first = send();
+  try {
+    const tooSlow = await Promise.race([first.then(() => false), sleep(BACKUP_AFTER_MS, true, { signal: cancel.signal })]);
+    return await (tooSlow ? Promise.any([first, send()]) : first);
+  } catch (err) {
+    throw err instanceof AggregateError ? err.errors[0] : err;
+  } finally {
+    cancel.abort();
+  }
+};
+
 // store: false để Google không giữ hội thoại; đổi lại mỗi vòng phải gửi đủ các step trước đó.
 // max_output_tokens tính cả phần suy nghĩ, nên để rộng hơn nhiều so với câu trả lời 1-4 câu.
 const createInteraction = ({ system, input, tools, toolChoice, deadline }) =>
-  post(
+  postWithBackup(
     '/interactions',
     {
       model: modelName(),

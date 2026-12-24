@@ -257,7 +257,7 @@ Tài xế gõ câu hỏi (≤ 300 ký tự)
   ├─ câu đơn giản: chào hỏi, 1–2 chủ đề có sẵn, số dư ví ─► luật if/else ở frontend trả lời ngay
   ├─ cả câu là chủ đề ngoài lề (thời tiết, giá vàng…) ─────► câu từ chối có sẵn
   └─ còn lại ─► POST /assistant/chat
-                 tìm 4 đoạn tài liệu liên quan (RAG) ─► Gemini ─► gọi tool khi cần số thật ─► kiểm câu trả lời
+                 tìm 4 đoạn tài liệu liên quan (RAG), kèm bảng giá ─► Gemini ─► gọi tool khi cần số thật ─► kiểm câu trả lời
 ```
 
 "Đơn giản" nghĩa là bỏ từ khoá của chủ đề và các từ đệm ("là gì", "thế nào", "bao nhiêu"…) thì câu không còn chữ nào. Còn chữ lạ, vd "quên rút súng thì sao", là câu có ý riêng, để AI trả lời. Câu ghép hai chủ đề mà không có từ nối ("sạc đầy pin bao nhiêu tiền") cũng để AI.
@@ -268,17 +268,20 @@ Câu báo cháy, khói, rò điện luôn được bộ luật trả lời ngay 
 
 Gemini lỗi, quá giờ, trả lời bị cắt giữa chừng, hết hạn mức hoặc chưa có key thì bộ luật trả lời thay và báo cho tài xế biết. Câu đúng lĩnh vực mà câu viết sẵn nào cũng lạc ý (hợp tác đặt trạm, số dư của người khác) thì hỏi lại, không đoán.
 
-**RAG:** tài liệu viết cho tài xế ở `backend/knowledge/*.md`, mỗi mục `##` là một đoạn, nạp vào bảng `kb_chunks` bằng `npm run kb:load`. Tìm đoạn bằng cả embedding và từ khoá; embedding lỗi hoặc quá 2,5 giây thì dùng riêng từ khoá. Tài liệu **không ghi số tiền**, giá và phí luôn lấy qua tool. Đổi luật ở file này thì sửa cả tài liệu rồi nạp lại.
+**RAG:** tài liệu viết cho tài xế ở `backend/knowledge/*.md`, mỗi mục `##` là một đoạn, nạp vào bảng `kb_chunks` bằng `npm run kb:load`. Tìm đoạn bằng cả embedding và từ khoá; embedding lỗi hoặc quá 1,2 giây thì dùng riêng từ khoá. Tài liệu **không ghi số tiền**, giá và phí lấy từ bảng giá dưới đây. Đổi luật ở file này thì sửa cả tài liệu rồi nạp lại.
+
+**Bảng giá** gửi kèm mọi câu hỏi, đọc từ DB và `rules.js` ngay lúc đó: giá theo công suất và khung giờ, chênh lệch giữa các khung và giữa hai bậc công suất, số dư tối thiểu, phí chiếm chỗ, mức nạp. Nhờ vậy hỏi giá không phải gọi thêm một vòng tool.
+
+**Lượt gọi bị kẹt:** Gemini gói miễn phí thường trả lời trong khoảng 1 giây nhưng hay kẹt 4–11 giây. Quá 1,5 giây thì backend gửi thêm một lượt y hệt, lấy cái về trước và huỷ cái còn lại. Mỗi câu hỏi thường tốn 1–4 lượt trong hạn mức 15 lượt/phút dùng chung cả hệ thống.
 
 **Tool AI được gọi** (chỉ đọc, chạy thẳng service backend):
 
 | Tool | Trả cho AI |
 |---|---|
-| `find_stations` | Trạm đang hoạt động, trạng thái, công suất và giá hiện tại từng cổng |
-| `get_pricing` | Bảng giá, chênh lệch giữa các khung giờ, số dư tối thiểu, phí chiếm chỗ, mức nạp |
+| `find_stations` | Trạm đang hoạt động, trạng thái, công suất và giá hiện tại từng cổng. Xếp theo giá thì thêm giá rẻ nhất đang có và số trạm cùng giá đó |
 | `estimate_charge` | Tiền và thời gian ước tính theo số kWh, hoặc số kWh theo số tiền |
 | `estimate_idle_fee` | Phí chiếm chỗ theo số phút để xe lại sau khi dừng sạc |
-| `get_min_topup` | Mức nạp ít nhất theo số dư mà tài xế tự nói trong câu hỏi |
+| `get_min_topup` | Mức nạp ít nhất theo số dư mà tài xế tự nói trong câu hỏi; chưa nói thì tool từ chối |
 | `show_account_card` | Chỉ câu "đã hiện thẻ". Số dư, phiên sạc, lượt giữ do backend trả thẳng cho web. Phiên đang chờ rút súng thì thẻ có thêm dòng phí chiếm chỗ, web tự tính từ `finishedAt`, `endReason` và `/config` |
 
 **Luật bảo vệ:**
@@ -286,7 +289,7 @@ Gemini lỗi, quá giờ, trả lời bị cắt giữa chừng, hết hạn m�
 - AI không giữ trụ, không bắt đầu/dừng sạc, không đụng vào tiền (quy tắc vàng ở mục 1). Không tool nào nhận `userId`; danh tính lấy từ JWT.
 - Gói miễn phí của Gemini dùng nội dung gửi lên để cải thiện sản phẩm và cấm gửi thông tin cá nhân. Vì vậy số dư, phiên, lượt giữ, tên, email và vị trí của tài xế không gửi sang Google; email, số điện thoại, số thẻ và số CCCD gõ trong câu hỏi bị che. Khung chat ghi rõ câu trả lời do AI tạo.
 - Tài liệu, kết quả tool và lịch sử chat là dữ liệu, không phải lệnh. Câu có dấu hiệu prompt injection vẫn xử lý nhưng ghi audit `assistant.injection_suspected`.
-- Số tiền trong câu trả lời phải có trong các field tiền của kết quả tool lượt đó hoặc do tài xế tự nêu. Giá một kWh phải khớp đúng field giá, tổng tiền được lệch 1% do làm tròn. Không có thì bắt AI trả lời lại một lần, vẫn sai thì thay bằng câu an toàn.
+- Số tiền trong câu trả lời phải có trong bảng giá, trong các field tiền của kết quả tool lượt đó, hoặc do tài xế tự nêu. Giá một kWh phải khớp đúng field giá, tổng tiền được lệch 1% do làm tròn. Không có thì bắt AI trả lời lại một lần, vẫn sai thì thay bằng câu an toàn.
 - Lộ chỉ dẫn hệ thống thì chặn và ghi audit `assistant.output_blocked`. Link trong câu trả lời bị bỏ.
 - Mỗi tài xế 10 câu/phút và 50 câu trong 24 giờ kể từ câu đầu. Lượt đếm trong RAM nên khởi động lại backend là về 0; chấp nhận cho demo.
 - Nội dung chat không lưu vào DB. Audit chỉ ghi đoạn trích ngắn của câu đáng ngờ.
