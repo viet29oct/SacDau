@@ -5,6 +5,9 @@
   .ch-page > .dv-hero, .ch-page > .dv-skel { width: 100%; max-width: 640px; }
 }
 
+/* Dòng báo mất kết nối nằm trên thẻ phiên: khoảng cách đã có gap của .dv lo */
+.ch-page > .dv-hero__heads-up { margin: 0; justify-self: start; max-width: 640px; }
+
 /* Thanh tiến độ liền theo %, dv-meter là các vạch rời nên không dùng được cho số kWh */
 .ch-bar { height: 12px; border-radius: 999px; background: var(--color-line); overflow: hidden; }
 .ch-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width 0.4s ease; }

@@ -5,6 +5,7 @@ import { getWallet } from '../api/charging';
 import { useSocketEvent } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import SiteBar from '../components/SiteBar';
+import Mascot from '../components/mascot/Mascot';
 import { recallPayment } from '../utils/lastPayment';
 import '../styles/payment.css';
 
@@ -23,20 +24,30 @@ const COPY = {
   none: { tone: 'info', title: 'Chưa có kết quả thanh toán.', lead: 'Trang này hiện kết quả sau khi bạn nạp ví qua VNPay.' },
 };
 
-function StatusMark({ tone }) {
+const FIGURE = {
+  wait: { pose: 'thinking', busy: true },
+  ok: { pose: 'found' },
+  info: { pose: 'hello' },
+  bad: { pose: 'oops', still: true },
+};
+
+function StatusFigure({ tone }) {
   return (
-    <span className={`pr-mark pr-mark--${tone} keep-motion`} aria-hidden="true">
-      {tone === 'ok' && (
-        <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M14 25l7 7 14-15" /></svg>
-      )}
-      {tone === 'bad' && (
-        <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M16 16l16 16M32 16L16 32" /></svg>
-      )}
-      {tone === 'info' && (
-        <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M24 22v11M24 15.5v.5" /></svg>
-      )}
-      {tone === 'wait' && <i className="pr-mark__spin keep-motion" />}
-    </span>
+    <div className="pr-figure">
+      <Mascot size={128} {...FIGURE[tone]} />
+      <span className={`pr-mark pr-mark--${tone} keep-motion`} aria-hidden="true">
+        {tone === 'ok' && (
+          <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M14 25l7 7 14-15" /></svg>
+        )}
+        {tone === 'bad' && (
+          <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M16 16l16 16M32 16L16 32" /></svg>
+        )}
+        {tone === 'info' && (
+          <svg viewBox="0 0 48 48"><path className="pr-mark__stroke keep-motion" d="M24 22v11M24 15.5v.5" /></svg>
+        )}
+        {tone === 'wait' && <i className="pr-mark__spin keep-motion" />}
+      </span>
+    </div>
   );
 }
 
@@ -161,7 +172,7 @@ function TopupResult({ status, txnRef }) {
       <SiteBar />
       <main id="main" className="pr">
         <section className={`pr-card pr-card--${copy.tone} keep-motion`} aria-live="polite" aria-busy={copy.tone === 'wait' || undefined}>
-          <StatusMark tone={copy.tone} />
+          <StatusFigure tone={copy.tone} />
           <h1 className="pr-title">{copy.title}</h1>
           {view === 'ok' && <p className="pr-lead">Số dư hiện tại: {balance == null ? '—' : vnd(balance)}</p>}
           {view === 'error' && <p className="pr-lead">{sessionError ? sessionError.message : check.message}</p>}
@@ -189,7 +200,7 @@ function PlainResult({ status, reason }) {
       <SiteBar />
       <main id="main" className="pr">
         <section className={`pr-card pr-card--${copy.tone} keep-motion`} aria-live="polite">
-          <StatusMark tone={copy.tone} />
+          <StatusFigure tone={copy.tone} />
           <h1 className="pr-title">{copy.title}</h1>
           <p className="pr-lead">{copy.lead}</p>
           {!authLoading && (

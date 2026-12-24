@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
 import ChatAssistant from '../components/assistant/ChatAssistant';
+import Mascot from '../components/mascot/Mascot';
 import StationMap from '../components/stations/StationMap';
 import { freeCount, getStationTone, isReserved, portState } from '../utils/portState';
 import '../styles/stations.css';
@@ -518,6 +519,7 @@ export default function StationsPage() {
         ) : error && stations.length === 0 ? (
           <div className="st-panel__body">
             <div className="st-empty" role="alert">
+              <Mascot pose="oops" size={112} flush />
               <h1 className="st-panel__title">Tìm trạm sạc</h1>
               <p className="st-empty__msg">{error}</p>
               <button type="button" className="btn btn--primary keep-motion" onClick={loadStations}>
@@ -714,11 +716,18 @@ export default function StationsPage() {
 
             {stations.length === 0 ? (
               <div className="st-empty">
-                <p className="st-empty__msg">Chưa có trạm sạc nào đang hoạt động.</p>
+                <div className="flex items-center gap-4">
+                  <Mascot pose="thinking" size={88} flush />
+                  <p className="st-empty__msg">Chưa có trạm sạc nào đang hoạt động.</p>
+                </div>
               </div>
             ) : visible.length === 0 ? (
               <div className="st-empty">
-                <p className="st-empty__msg">Không có trạm khớp bộ lọc</p>
+                {/* Xếp ngang: trên điện thoại xếp dọc thì nút Bỏ lọc tụt xuống dưới thanh Bản đồ / Danh sách */}
+                <div className="flex items-center gap-4">
+                  <Mascot pose="thinking" size={88} flush />
+                  <p className="st-empty__msg">Không có trạm khớp bộ lọc</p>
+                </div>
                 {hasActiveFilter && (
                   <button type="button" className="btn keep-motion" onClick={resetFilters}>
                     Bỏ lọc

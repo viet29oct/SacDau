@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import Mascot from '../components/mascot/Mascot';
 import SiteBar from '../components/SiteBar';
 import '../styles/ops.css';
 
@@ -9,6 +10,7 @@ export default function NotFoundPage() {
       <main id="main" className="ops-notice">
         <div className="container">
           <div className="ops-notice__card">
+            <Mascot pose="thinking" flush />
             <p className="ops-notice__badge" aria-hidden="true">
               404
             </p>

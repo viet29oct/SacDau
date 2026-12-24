@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiRequest } from './client';
 import { useSocketEvent, useSocketStatus } from './socket';
 
@@ -91,33 +91,72 @@ export const idleGraceLeftMs = (session, now, graceMinutes = 15) =>
   new Date(session.finishedAt).getTime() + graceMinutes * 60000 - now;
 
 const POLL_MS = 5000;
+const LOST_AFTER_MS = 5000; // đứt ngắn hơn thì thường tự nối lại, không cần báo
 
 // Theo dõi một phiên: WebSocket là chính, hỏi lại khi kết nối lại, khi quay lại tab,
 // và poll khi phiên đang chờ trụ trả lời (lúc khởi động hoặc lúc đang dừng)
 export function useLiveSession(sessionId) {
-  const [session, setSession] = useState(null);
+  const [session, setRaw] = useState(null);
+  const [syncedAt, setSyncedAt] = useState(null); // ms, lúc nhận dữ liệu gần nhất
+  const [lost, setLost] = useState(false);
+  const online = useSocketStatus() === 'open';
 
-  const refresh = useCallback(() => {
-    if (!sessionId) return Promise.resolve();
-    return getSession(sessionId).then(setSession).catch(() => {});
+  const setSession = useCallback((next) => {
+    setRaw(next);
+    setSyncedAt(Date.now());
+  }, []);
+
+  // Phiên đang theo dõi, null khi đã gỡ: kết quả API về muộn thì so với đây để bỏ
+  const watching = useRef(null);
+  useEffect(() => {
+    watching.current = sessionId;
+    return () => {
+      watching.current = null;
+    };
   }, [sessionId]);
 
+  // Trả về true khi đã nhận được dữ liệu mới
+  const refresh = useCallback(async () => {
+    if (!sessionId) return false;
+    const s = await getSession(sessionId).catch(() => null);
+    if (s?.id !== sessionId || watching.current !== sessionId) return false;
+    setSession((prev) => laterSession(prev, s));
+    return true;
+  }, [sessionId, setSession]);
+
+  // Tải lần đầu, và tải lại mỗi khi nối lại được; chỉ hết "mất kết nối" khi đã có số liệu mới
   useEffect(() => {
     if (!sessionId) {
-      setSession(null);
-      return;
+      setRaw(null);
+      setSyncedAt(null);
+      setLost(false);
+      return undefined;
     }
-    refresh();
-  }, [sessionId, refresh]);
+    let timer;
+    let stopped = false;
+    const run = async () => {
+      const ok = await refresh();
+      if (stopped || !online) return;
+      if (ok) setLost(false);
+      else timer = setTimeout(run, POLL_MS);
+    };
+    run();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [sessionId, online, refresh]);
+
+  // Theo online chứ không theo status: closed <-> connecting lúc nối lại không được đếm lại từ đầu
+  useEffect(() => {
+    if (!sessionId || online) return undefined;
+    const t = setTimeout(() => setLost(true), LOST_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [sessionId, online]);
 
   useSocketEvent('session:update', (s) => {
     if (s.id === sessionId) setSession(s);
   });
-
-  const socketStatus = useSocketStatus();
-  useEffect(() => {
-    if (socketStatus === 'open') refresh();
-  }, [socketStatus, refresh]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -134,5 +173,5 @@ export function useLiveSession(sessionId) {
     return () => clearInterval(t);
   }, [waiting, refresh]);
 
-  return { session, setSession, refresh };
+  return { session, setSession, refresh, syncedAt, lost };
 }

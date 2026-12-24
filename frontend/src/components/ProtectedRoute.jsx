@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import Mascot from './mascot/Mascot';
 import Card from './ui/Card';
 
 export default function ProtectedRoute({ allowedRoles }) {
@@ -27,6 +28,7 @@ export default function ProtectedRoute({ allowedRoles }) {
     return (
       <div className="app-stack">
         <Card className="app-head">
+          <Mascot pose="oops" flush />
           <h1 className="app-title">Không tải được dữ liệu</h1>
           <p className="form-error" role="alert">
             {authError.message}

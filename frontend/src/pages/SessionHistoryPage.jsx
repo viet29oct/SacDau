@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BAND_LABEL, END_REASON_LABEL, END_REASON_TEXT, OPEN_STATES, getMySessions } from '../api/charging';
 import { useSocketEvent, useSocketResync } from '../api/socket';
+import Mascot from '../components/mascot/Mascot';
 import '../styles/history.css';
 
 // Lịch sử phiên sạc bằng ví (luồng mới)
@@ -95,7 +96,8 @@ export default function SessionHistoryPage() {
     return (
       <div className="hs">
         <section className="hs-error" role="alert">
-          <p>{loadError}</p>
+          <Mascot pose="oops" size={96} flush />
+          <p className="min-w-48 flex-1">{loadError}</p>
           <button type="button" className="btn btn--primary hs-cta" onClick={load}>Thử lại</button>
         </section>
       </div>
@@ -121,6 +123,7 @@ export default function SessionHistoryPage() {
 
       {sessions.length === 0 ? (
         <div className="hs-empty">
+          <Mascot size={128} flush />
           <p>Chưa có phiên sạc nào</p>
           <Link className="btn btn--primary hs-cta" to="/sac">Nhập mã cổng</Link>
         </div>
