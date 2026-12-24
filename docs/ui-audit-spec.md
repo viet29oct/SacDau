@@ -637,11 +637,11 @@ Với từng trang, mock lần lượt: `400`, `401` (cả refresh cũng 401), `
 
 Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. Dòng nào đã hết thì ghi "không còn".
 
-**Đã sửa, đã vào `main`:** Q02, Q03, Q04 (PR #73); Q05, Q06, Q07, Q08 (PR #74); Q09, Q10, Q14, Q17, Q18, Q19, Q22, Q26, Q30 (PR #76).
+**Đã sửa, đã vào `main`:** Q02, Q03, Q04 (PR #73); Q05, Q06, Q07, Q08 (PR #74); Q09, Q10, Q14, Q17, Q18, Q19, Q22, Q26, Q30 (PR #76); Q01, Q11, Q12, Q13, Q15, Q16, Q21, Q23, Q24, Q27, Q28, Q31, Q32, Q33, Q39, Q40 (PR #78).
 
-**Đã sửa, chưa vào `main`:** Q01, Q11, Q12, Q13, Q15, Q16, Q21, Q23, Q24, Q27, Q28, Q31, Q32, Q33, Q39, Q40, trên nhánh `feature/sua-ui-dot-4` (chưa mở PR).
+**Đã sửa, chưa vào `main`:** Q41, trên nhánh `feature/sua-loi-dong-tay`.
 
-**Chưa sửa:** Q34, Q35, Q36, Q37, Q38, Q41, Q42, Q43, thấy thêm lúc làm đợt 4.
+**Chưa sửa:** Q34, Q35, Q36, Q37, Q38, Q42, Q43, thấy thêm lúc làm đợt 4.
 
 **Không còn:** Q20, kiểm lại 23/12.
 
@@ -697,9 +697,7 @@ Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. 
 
 Làm bằng skill `ui-design-review:ui-review` ngày 23/12/2026, trên bản build của commit `dd0e3c6` với API giả. Đã nhìn tận mắt 17 màn hình ở 375, 768, 1440px và khoảng 30 trạng thái (đang sạc, chờ rút súng, lỗi, rỗng, form mở, menu, trợ lý), thêm một lượt 640×360 tương đương phóng to 200%. Phần trợ lý AI đang viết dở không nằm trong lượt này.
 
-**Đã sửa, đã vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28 (PR #72); R04, R17 (PR #74); R12, R13, R14, R20, R21, R22 (PR #76); R15 (PR #77).
-
-**Đã sửa, chưa vào `main`:** R07, R08, R09, R10, R11, R16, R18, R19, trên nhánh `feature/sua-ui-dot-4` (chưa mở PR).
+**Đã sửa, đã vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28 (PR #72); R04, R17 (PR #74); R12, R13, R14, R20, R21, R22 (PR #76); R15 (PR #77); R07, R08, R09, R10, R11, R16, R18, R19 (PR #78).
 
 **Chưa sửa:** R23 (để sau, chốt 24/12), R29, R30, R31, R32.
 
