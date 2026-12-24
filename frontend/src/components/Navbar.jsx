@@ -1,14 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { dashboardPathForRole } from '../utils/roleDashboard';
-
-const roleLabel = { driver: 'Tài xế', owner: 'Quản lý trạm', admin: 'Quản trị viên' };
+import { dashboardPathForRole, ROLE_LABEL } from '../utils/roleDashboard';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const toggleRef = useRef(null);
 
   function handleLogout() {
     logout();
@@ -17,8 +16,14 @@ export default function Navbar() {
 
   const closeMenu = () => setMenuOpen(false);
 
+  function handleKeyDown(e) {
+    if (e.key !== 'Escape' || !menuOpen) return;
+    closeMenu();
+    toggleRef.current?.focus();
+  }
+
   return (
-    <header className="app-nav">
+    <header className="app-nav" onKeyDown={handleKeyDown}>
       <a className="skip" href="#main">
         Bỏ qua thanh điều hướng
       </a>
@@ -28,6 +33,7 @@ export default function Navbar() {
         </Link>
 
         <button
+          ref={toggleRef}
           type="button"
           className="btn btn--sm app-nav__toggle"
           aria-expanded={menuOpen}
@@ -86,7 +92,7 @@ export default function Navbar() {
           </nav>
           {user && (
             <div className="app-nav__user">
-              <span className="pill">{roleLabel[user.role] ?? user.role}</span>
+              <span className="pill">{ROLE_LABEL[user.role] ?? user.role}</span>
               <span>{user.name}</span>
               <button type="button" onClick={handleLogout} className="btn btn--sm">
                 Đăng xuất

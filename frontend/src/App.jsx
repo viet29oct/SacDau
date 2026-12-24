@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
 import PageErrorBoundary from './components/PageErrorBoundary';
@@ -18,9 +19,19 @@ import ChargeCodePage from './pages/ChargeCodePage';
 import ChargePage from './pages/ChargePage';
 import WalletPage from './pages/WalletPage';
 import SessionHistoryPage from './pages/SessionHistoryPage';
+import { useAuth } from './context/AuthContext';
+import { pageTitle } from './utils/pageTitle';
+
+const HOME_TITLE = document.title;
 
 export default function App() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
+  const title = pageTitle(pathname, user?.role) ?? HOME_TITLE;
+
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
 
   return (
     <PageErrorBoundary standalone resetKey={pathname}>
