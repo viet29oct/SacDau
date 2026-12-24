@@ -6,11 +6,11 @@ Không bắt buộc phải đặt trước, tới trạm quét QR là sạc đư
 
 ## Tới muộn, hết giờ giữ trụ
 
-Hết 30 phút mà chưa có điện vào xe thì lượt giữ tự hết hạn, người khác dùng được trụ đó. Không mất tiền. Không gia hạn được, nhưng nếu trụ còn trống thì có thể giữ lại hoặc tới quét QR sạc ngay. Kẹt xe chưa tới kịp thì nên huỷ giữ rồi giữ lại khi gần tới nơi.
+Hết 30 phút mà chưa có điện vào xe thì lượt giữ tự hết hạn, dù chỉ đến trễ vài phút, và người khác dùng được trụ đó. Không mất tiền. Không gia hạn được, nhưng nếu trụ còn trống thì có thể giữ lại hoặc tới quét QR sạc ngay. Kẹt xe chưa tới kịp thì nên huỷ giữ rồi giữ lại khi gần tới nơi.
 
 ## Huỷ giữ trụ
 
-Bấm "Huỷ giữ" ở trang chủ hoặc trang sạc. Huỷ không mất tiền, nhưng thời gian đã giữ vẫn cộng vào giới hạn 90 phút giữ mà không sạc.
+Bấm "Huỷ giữ trụ" ở mục "Trang của tôi", hoặc "Huỷ giữ" ở trang sạc của trụ đó. Huỷ không mất tiền, nhưng thời gian đã giữ vẫn cộng vào giới hạn 90 phút giữ mà không sạc.
 
 ## Giới hạn giữ trụ mà không sạc
 
@@ -18,7 +18,15 @@ Giữ mà không sạc tổng cộng 90 phút trong 24 giờ thì tạm thời k
 
 ## Trụ đang có người khác giữ
 
-Cổng ghi "Đang giữ chỗ" thì người khác chưa sạc được cho tới khi lượt giữ hết hạn hoặc bị huỷ. Mỗi lượt giữ tối đa 30 phút, nhưng người giữ mà tới sạc thì trụ còn bận tới khi họ sạc xong và rút súng. Cần sạc ngay thì nên chọn cổng khác.
+Cổng ghi "Đang giữ chỗ", đèn xanh dương trên trụ sáng, thì người khác chưa sạc được cho tới khi lượt giữ hết hạn hoặc bị huỷ. Mỗi lượt giữ tối đa 30 phút, nhưng người giữ mà tới sạc thì trụ còn bận tới khi họ sạc xong và rút súng. Cần sạc ngay thì nên chọn cổng khác.
+
+## Lượt giữ bị huỷ dù chưa hết giờ
+
+Cổng chuyển sang bảo trì thì lượt giữ tự huỷ. Trạm cũng có thể huỷ lượt giữ. Các trường hợp này không mất tiền và không tính vào giới hạn 90 phút. Hãy chọn cổng khác đang trống để giữ lại.
+
+## Tới trụ đã giữ mà sạc không lên điện
+
+Bấm "Bắt đầu sạc" mà trụ không phản hồi, trụ từ chối, hoặc chưa kịp cắm súng thì phiên sạc huỷ, không trừ tiền, còn lượt giữ vẫn còn nguyên và giờ hết hạn không đổi. Hãy cắm súng rồi bấm lại trước khi hết giờ giữ. Có điện vào xe thì lượt giữ mới hoàn tất.
 
 ## Đang giữ trụ này mà sạc ở trụ khác
 

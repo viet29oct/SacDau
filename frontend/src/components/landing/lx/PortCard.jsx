@@ -2,8 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { portState } from '../../../utils/portState';
 import { DEMO_STATIONS } from './data';
 
-const LABEL = { free: 'Trống', busy: 'Đang sạc', down: 'Bảo trì' };
-const CODE = { f: 'free', c: 'busy', d: 'down' };
+// Mã cổng của trạm mẫu, cùng hình dạng với kết quả portState()
+const CODE = {
+  f: { text: 'Đang trống', tone: 'free' },
+  c: { text: 'Đang sạc', tone: 'busy', charging: true },
+  d: { text: 'Bảo trì', tone: 'down' },
+};
 
 // % pin và kW là số minh hoạ (API chưa trả), cố định theo id để không nhảy khi render lại.
 function demoMetrics(seed, maxKw) {
@@ -15,19 +19,23 @@ function toCard(live) {
   if (live?.status === 'ready' && live.stations.length) {
     return live.stations.map((s) => ({
       id: s.id,
-      name: s.name.replace(/^Trạm /, ''),
+      name: s.name,
       kw: 22,
       ports: (s.ports || [])
         .slice()
         .sort((a, b) => a.portNumber - b.portNumber)
-        .map((p) => ({ id: p.id, n: p.portNumber, state: portState(p).tone })),
+        .map((p) => {
+          const state = portState(p);
+          return { id: p.id, n: p.portNumber, ...state, charging: state.tone === 'busy' && p.status === 'charging' };
+        }),
     }));
   }
   return DEMO_STATIONS.slice(0, 3).map((s) => ({
     id: s.id,
-    name: s.name.replace(/^Trạm /, ''),
+    name: s.name,
     kw: s.kw,
-    ports: [...s.p].map((c, i) => ({ id: `${s.id}-${i}`, n: i + 1, state: CODE[c] })),
+    demo: true,
+    ports: [...s.p].map((c, i) => ({ id: `${s.id}-${i}`, n: i + 1, ...CODE[c] })),
   }));
 }
 
@@ -60,14 +68,14 @@ export default function PortCard({ live }) {
   }, []);
   const st = stations.find((s) => s.id === sid) || stations[0];
   if (!st) return null;
-  const firstBusy = Math.max(0, st.ports.findIndex((p) => p.state === 'busy'));
-  const auto = st.ports[(firstBusy + Math.floor(tick / 4)) % st.ports.length];
+  const firstCharging = Math.max(0, st.ports.findIndex((p) => p.charging));
+  const auto = st.ports[(firstCharging + Math.floor(tick / 4)) % st.ports.length];
   const port = (touched && st.ports.find((p) => p.id === pid)) || auto;
   const base = demoMetrics(port.id, st.kw);
   const m = { ...base, pct: Math.min(99, base.pct + (tick % 4) * 2) };
-  const busy = port.state === 'busy';
-  const lit = busy ? Math.max(1, Math.round(m.pct / 20)) : port.state === 'free' ? 5 : 0;
-  const free = st.ports.filter((p) => p.state === 'free').length;
+  const { charging } = port;
+  const lit = charging ? Math.max(1, Math.round(m.pct / 20)) : port.tone === 'free' ? 5 : 0;
+  const free = st.ports.filter((p) => p.tone === 'free').length;
 
   return (
     <div className="pc" role="group" aria-label="Cổng sạc lúc này">
@@ -77,8 +85,8 @@ export default function PortCard({ live }) {
       </div>
       <div className="pc__tabs" role="tablist" aria-label="Chọn trạm">
         {stations.slice(0, 3).map((s) => (
-          <button key={s.id} type="button" role="tab" aria-selected={s.id === st.id} onClick={() => { setSid(s.id); setPid(null); setTouched(false); }}>
-            {s.name}
+          <button key={s.id} type="button" role="tab" aria-selected={s.id === st.id} title={s.name} onClick={() => { setSid(s.id); setPid(null); setTouched(false); }}>
+            <span>{s.name}</span>
           </button>
         ))}
       </div>
@@ -87,16 +95,16 @@ export default function PortCard({ live }) {
           <button
             key={p.id}
             type="button"
-            className={`pc__port pc__port--${p.state}`}
+            className={`pc__port pc__port--${p.tone}`}
             aria-pressed={p.id === port.id}
-            aria-label={`Cổng ${p.n}: ${LABEL[p.state]}`}
+            aria-label={`Cổng ${p.n}: ${p.text}`}
             onClick={() => { setPid(p.id); setTouched(true); }}
           >
             {p.n}
           </button>
         ))}
       </div>
-      <div className={`pc__detail pc__detail--${port.state}`} aria-live="polite">
+      <div className={`pc__detail pc__detail--${charging ? 'charging' : port.tone}`} aria-live="polite">
         <div className="pc-bat" aria-hidden="true">
           <span className="pc-bat__body">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -106,12 +114,13 @@ export default function PortCard({ live }) {
           <span className="pc-bat__cap" />
         </div>
         <div className="pc__nums">
-          <b>{busy ? `${m.pct}%` : port.state === 'free' ? 'Sẵn sàng' : 'Bảo trì'}</b>
-          <span>Cổng {port.n} · {LABEL[port.state].toLowerCase()}</span>
+          <b>{charging ? `${m.pct}%` : port.text}</b>
+          <span>Cổng {port.n}{charging && ' · đang sạc'}</span>
+          {(st.demo || charging) && <span>Số liệu minh hoạ</span>}
         </div>
         <div className="pc__kw">
-          <Gauge ratio={busy ? m.kw / st.kw : 0} />
-          <span>{busy ? m.kw : 0} kW</span>
+          <Gauge ratio={charging ? m.kw / st.kw : 0} />
+          <span>{charging ? m.kw : 0} kW</span>
         </div>
       </div>
     </div>

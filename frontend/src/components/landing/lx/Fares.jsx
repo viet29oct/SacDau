@@ -143,7 +143,7 @@ export default function Fares() {
                   return <li key={kw}>{range}: {low.toLocaleString('vi-VN')}–{fmtVnd(high)}/kWh</li>;
                 })}
                 <li>Thấp điểm 0:00–6:00, cao điểm 17:30–22:30 thứ 2–7</li>
-                <li>Bảng giá giữ nguyên trong cả phiên sạc</li>
+                <li>Bảng giá chốt lúc bắt đầu sạc. Sạc sang khung giờ khác thì phần điện sau đó tính theo giá khung ấy</li>
               </ul>
             </div>
             <div className="lx-mini lx-mini--deposit">

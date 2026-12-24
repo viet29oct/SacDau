@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../api/client';
 import {
@@ -23,6 +23,8 @@ const pricesText = (prices) =>
   prices ? `${PRICE_BANDS.map((b) => `${BAND_LABEL[b]} ${Number(prices[b]).toLocaleString('vi-VN')}`.replaceAll(' ', '\u00a0')).join(' · ')} đ/kWh` : '—';
 const mapPrices = (prices, fn) => Object.fromEntries(PRICE_BANDS.map((b) => [b, fn(prices[b])]));
 const MAX_PORTS = 10;
+// Màn hẹp: bảng giá và form xếp trên danh sách nên gập sẵn, để mở trang là thấy danh sách. Khớp với 64rem trong ops.css
+const isNarrow = () => window.matchMedia('(max-width: 64rem)').matches;
 // "2 cổng · 22–60 kW"
 const portsText = (ports) => {
   if (ports.length === 0) return 'Chưa có cổng';
@@ -76,9 +78,13 @@ export default function AdminStationsPage() {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState(null);
-  const [error, setError] = useState('');
-  const [done, setDone] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [note, setNote] = useState(null); // { stationId, tone: 'ok' | 'err', text }, hiện trong chi tiết của trạm đó
+  const [formOpen, setFormOpen] = useState(() => !isNarrow());
+  const [tiersOpen, setTiersOpen] = useState(() => !isNarrow());
+  const [jumpTo, setJumpTo] = useState(null); // { id, block }
   const [tiers, setTiers] = useState(null);
+  const [tierLoadError, setTierLoadError] = useState('');
   const [bandHours, setBandHours] = useState('');
   const [tierError, setTierError] = useState('');
   const [tierDone, setTierDone] = useState('');
@@ -90,40 +96,71 @@ export default function AdminStationsPage() {
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(null);
 
-  useEffect(() => {
+  const loadStations = useCallback(() => {
+    setLoadError('');
     Promise.all([api.get('/stations/managed'), api.get('/users')])
       .then(([list, users]) => {
         setStations(list);
         setOwners(users.filter((u) => u.role === 'owner'));
       })
-      .catch((err) => {
-        setStations([]);
-        setError(err.message);
-      });
+      .catch((err) => setLoadError(err.message));
+  }, []);
+
+  // Tải lỗi thì để tiers = null, không mở bảng trống ra cho sửa: "Lưu bảng giá" ghi đè cả bảng đang có
+  const loadTiers = useCallback(() => {
+    setTierLoadError('');
     getPriceTiers()
       .then((list) => setTiers(list.map((t) => ({ minPowerKw: String(t.minPowerKw), prices: mapPrices(t.prices, String) }))))
       .catch((err) => {
-        setTiers([]);
-        setTierError(err.message);
+        setTierLoadError(err.message);
+        setTiersOpen(true);
       });
-    getConfig().then((cfg) => setBandHours(bandHoursText(cfg.priceBands))).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    loadStations();
+    loadTiers();
+    getConfig().then((cfg) => setBandHours(bandHoursText(cfg.priceBands))).catch(() => {});
+  }, [loadStations, loadTiers]);
+
+  // Danh sách dài hàng chục trạm: nút bấm trong đó mở form, khu in ở đầu trang thì phải đưa người dùng tới nơi
+  useEffect(() => {
+    if (!jumpTo) return;
+    const el = document.getElementById(jumpTo.id);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: jumpTo.block ?? 'start' });
+  }, [jumpTo]);
 
   const numericTiers = (tiers ?? []).map((t) => ({ minPowerKw: Number(t.minPowerKw), prices: mapPrices(t.prices, Number) }));
   const priceText = (kw) => pricesText(pricesForPower(numericTiers, Number(kw)));
 
   const ownerName = (id) => owners.find((o) => o.id === id)?.name ?? (id ? `#${id}` : null);
   const replace = (updated) => setStations((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+  const needle = plain(search.trim());
+  const matches = (s) =>
+    plain([s.name, ownerName(s.ownerId) ?? '', ...s.ports.map((p) => p.code ?? '')].join(' ')).includes(needle);
+
+  // Danh sách đang lọc mà trạm vừa lưu không còn khớp thì bỏ lọc, không thì câu báo nằm ở dòng bị ẩn
+  function showStation(st, buttonId, text) {
+    if (!matches(st)) setSearch('');
+    setPowerEdit(null);
+    setOpenId(st.id);
+    setNote({ stationId: st.id, tone: 'ok', text });
+    setJumpTo({ id: buttonId, block: 'center' });
+  }
 
   function toggleStation(id) {
     setPowerEdit(null);
+    setNote(null);
     setOpenId((current) => (current === id ? null : id));
   }
 
   function startEdit(st) {
     setFormError('');
-    setDone('');
+    setNote(null);
     setEditingId(st.id);
+    setFormOpen(true);
+    setJumpTo({ id: 'station-form' });
     setForm({
       name: st.name,
       code: '',
@@ -143,24 +180,25 @@ export default function AdminStationsPage() {
   async function submit(e) {
     e.preventDefault();
     setFormError('');
-    setDone('');
+    setNote(null);
     setSubmitting(true);
     try {
       if (editingId) {
         const updated = await api.patch(`/stations/${editingId}`, toBody(form, { create: false }));
         replace(updated);
-        setDone(`Đã lưu trạm ${updated.name}.`);
+        showStation(updated, `edit-${updated.id}`, `Đã lưu ${updated.name}.`);
       } else {
         const created = await api.post('/stations', toBody(form, { create: true }));
         setStations((list) => [...list, created]);
         // Mở sẵn trạm vừa tạo để phân công quản lý ngay
-        setSearch('');
-        setOpenId(created.id);
-        setDone(
+        showStation(
+          created,
+          `owner-${created.id}`,
           `Đã tạo ${created.name} với ${created.ports.length} cổng. Phân công quản lý trạm, và tạo tài khoản MQTT cho mã trạm (mosquitto/README.md).`,
         );
       }
       resetForm();
+      if (isNarrow()) setFormOpen(false);
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -170,15 +208,14 @@ export default function AdminStationsPage() {
 
   async function assignOwner(st, ownerId) {
     if (!ownerId) return;
-    setError('');
-    setDone('');
+    setNote(null);
     setBusyId(st.id);
     try {
       const updated = await api.patch(`/stations/${st.id}/assign-owner`, { ownerId: Number(ownerId) });
       replace(updated);
-      setDone(`${updated.name} giao cho ${ownerName(updated.ownerId)}.`);
+      setNote({ stationId: st.id, tone: 'ok', text: `${updated.name} giao cho ${ownerName(updated.ownerId)}.` });
     } catch (err) {
-      setError(err.message);
+      setNote({ stationId: st.id, tone: 'err', text: err.message });
     } finally {
       setBusyId(null);
     }
@@ -186,14 +223,13 @@ export default function AdminStationsPage() {
 
   async function deactivate(st) {
     if (!window.confirm(`Ngừng hoạt động ${st.name}? Trạm biến mất khỏi bản đồ và tài xế không bắt đầu sạc được ở đây.`)) return;
-    setError('');
-    setDone('');
+    setNote(null);
     setBusyId(st.id);
     try {
       replace(await api.delete(`/stations/${st.id}`));
-      setDone(`Đã ngừng hoạt động ${st.name}.`);
+      setNote({ stationId: st.id, tone: 'ok', text: `Đã ngừng hoạt động ${st.name}.` });
     } catch (err) {
-      setError(err.message);
+      setNote({ stationId: st.id, tone: 'err', text: err.message });
     } finally {
       setBusyId(null);
     }
@@ -244,18 +280,31 @@ export default function AdminStationsPage() {
   if (stations === null) {
     return (
       <div className="ops-page">
-        <p className="ops-loading" role="status">
-          Đang tải…
-        </p>
+        {loadError ? (
+          <>
+            <h1 className="ops-title">Trạm &amp; cổng</h1>
+            <p className="ops-banner ops-banner--err" role="alert">
+              {loadError}
+            </p>
+            <div className="ops-actions ops-actions--start">
+              <Button onClick={loadStations}>Thử lại</Button>
+            </div>
+          </>
+        ) : (
+          <p className="ops-loading" role="status">
+            Đang tải…
+          </p>
+        )}
       </div>
     );
   }
 
   const printStation = stations.find((s) => s.id === printId) ?? null;
-  const needle = plain(search.trim());
-  const shown = stations.filter((s) =>
-    plain([s.name, ownerName(s.ownerId) ?? '', ...s.ports.map((p) => p.code ?? '')].join(' ')).includes(needle),
-  );
+  const shown = stations.filter(matches);
+  // Dòng của trạm đã gập, hoặc không còn khớp ô tìm kiếm, thì câu báo hiện ở đầu danh sách
+  const noteStation = note && !(openId === note.stationId && shown.some((s) => s.id === openId))
+    ? stations.find((s) => s.id === note.stationId)
+    : null;
   const activeCount = stations.filter((s) => s.isActive).length;
   const inactiveCount = stations.length - activeCount;
 
@@ -270,32 +319,28 @@ export default function AdminStationsPage() {
         </div>
         <div className="ops-summary-strip" aria-label="Tóm tắt trạm">
           <span className="ops-chip ops-chip--free">{activeCount} đang hoạt động</span>
-          <span className={`ops-chip ${inactiveCount > 0 ? 'ops-chip--down' : 'ops-chip--neutral'}`}>
+          <span className={`ops-chip ${inactiveCount > 0 ? 'ops-chip--off' : 'ops-chip--neutral'}`}>
             {inactiveCount} đã ngừng
           </span>
         </div>
       </header>
 
-      {error && (
-        <p className="ops-banner ops-banner--err" role="alert">
-          {error}
-        </p>
-      )}
-      {done && (
-        <p className="ops-banner ops-banner--ok" role="status">
-          {done}
-        </p>
-      )}
-
       {printStation && (
-        <section className="ops-card ops-card--pad ops-print" aria-label={`In mã QR ${printStation.name}`}>
+        <section id="print-qr" tabIndex={-1} className="ops-card ops-card--pad ops-print" aria-label={`In mã QR ${printStation.name}`}>
           <div className="ops-card__head ops-print__hide">
             <h2 className="ops-card__title">In mã QR · {printStation.name}</h2>
             <div className="ops-actions">
               <Button className="btn--sm" onClick={() => window.print()}>
                 In
               </Button>
-              <Button variant="secondary" className="btn--sm" onClick={() => setPrintId(null)}>
+              <Button
+                variant="secondary"
+                className="btn--sm"
+                onClick={() => {
+                  setJumpTo({ id: `qr-${printStation.id}`, block: 'center' });
+                  setPrintId(null);
+                }}
+              >
                 Đóng
               </Button>
             </div>
@@ -314,209 +359,244 @@ export default function AdminStationsPage() {
       )}
 
       <section className="ops-card ops-card--pad" aria-label="Bảng giá theo công suất">
-        <div className="ops-card__head">
+        <div className="ops-card__head ops-row--pick" onClick={() => setTiersOpen(!tiersOpen)}>
           <h2 className="ops-card__title">Bảng giá theo công suất</h2>
+          <FoldButton open={tiersOpen} controls="tiers-body" label="Bảng giá" onClick={() => setTiersOpen(!tiersOpen)} />
         </div>
-        {tiers === null ? (
-          <p className="ops-loading" role="status">
-            Đang tải…
-          </p>
-        ) : (
-          <>
-            {tiers.length > 0 && (
-              <div className="ops-table-wrap">
-                <table className="ops-table ops-table--compact ops-tiers">
-                  <thead>
-                    <tr>
-                      <th scope="col">Từ (kW)</th>
-                      {PRICE_BANDS.map((band) => (
-                        <th key={band} scope="col">{BAND_LABEL[band]} (đ/kWh)</th>
-                      ))}
-                      <th scope="col" className="num">
-                        <span className="visually-hidden">Thao tác</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tiers.map((t, i) => (
-                      <tr key={i}>
-                        <td>
-                          <input
-                            id={`tier-kw-${i}`}
-                            aria-label={`Từ (kW), bậc ${i + 1}`}
-                            className="field__input ops-select-sm"
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={t.minPowerKw}
-                            onChange={(e) => setTier(i, 'minPowerKw', e.target.value)}
-                          />
-                        </td>
-                        {PRICE_BANDS.map((band) => (
-                          <td key={band}>
-                            <input
-                              id={`tier-${band}-${i}`}
-                              aria-label={`${BAND_LABEL[band]} (đ/kWh), bậc ${i + 1}`}
-                              className="field__input ops-select-sm"
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={t.prices[band]}
-                              onChange={(e) => setTier(i, 'prices', { ...t.prices, [band]: e.target.value })}
-                            />
-                            <p className="ops-tiers__vnd">{t.prices[band] !== '' && Number.isInteger(Number(t.prices[band])) && `${Number(t.prices[band]).toLocaleString('vi-VN')}đ`}</p>
-                          </td>
+        {tiersOpen && (
+          <div id="tiers-body">
+            {tierLoadError ? (
+              <>
+                <p className="ops-banner ops-banner--err" role="alert">
+                  {tierLoadError}
+                </p>
+                <div className="ops-actions ops-actions--start ops-retry">
+                  <Button className="btn--sm" onClick={loadTiers}>
+                    Thử lại
+                  </Button>
+                </div>
+              </>
+            ) : tiers === null ? (
+              <p className="ops-loading" role="status">
+                Đang tải…
+              </p>
+            ) : (
+              <>
+                {tiers.length > 0 && (
+                  <div className="ops-table-wrap">
+                    <table className="ops-table ops-table--compact ops-tiers">
+                      <thead>
+                        <tr>
+                          <th scope="col">Từ (kW)</th>
+                          {PRICE_BANDS.map((band) => (
+                            <th key={band} scope="col">{BAND_LABEL[band]} (đ/kWh)</th>
+                          ))}
+                          <th scope="col" className="num">
+                            <span className="visually-hidden">Thao tác</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tiers.map((t, i) => (
+                          <tr key={i}>
+                            <td>
+                              <input
+                                id={`tier-kw-${i}`}
+                                aria-label={`Từ (kW), bậc ${i + 1}`}
+                                className="field__input ops-select-sm"
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={t.minPowerKw}
+                                onChange={(e) => setTier(i, 'minPowerKw', e.target.value)}
+                              />
+                            </td>
+                            {PRICE_BANDS.map((band) => (
+                              <td key={band}>
+                                <input
+                                  id={`tier-${band}-${i}`}
+                                  aria-label={`${BAND_LABEL[band]} (đ/kWh), bậc ${i + 1}`}
+                                  className="field__input ops-select-sm"
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={t.prices[band]}
+                                  onChange={(e) => setTier(i, 'prices', { ...t.prices, [band]: e.target.value })}
+                                />
+                                <p className="ops-tiers__vnd">{t.prices[band] !== '' && Number.isInteger(Number(t.prices[band])) && `${Number(t.prices[band]).toLocaleString('vi-VN')}đ`}</p>
+                              </td>
+                            ))}
+                            <td className="num">
+                              <Button variant="secondary" className="btn--sm" onClick={() => setTiers((l) => l.filter((_, j) => j !== i))}>
+                                Xoá bậc
+                              </Button>
+                            </td>
+                          </tr>
                         ))}
-                        <td className="num">
-                          <Button variant="secondary" className="btn--sm" onClick={() => setTiers((l) => l.filter((_, j) => j !== i))}>
-                            Xoá bậc
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {tiers.length === 0 && <p className="form-note">Phải có bậc bắt đầu từ 0 kW</p>}
+                <p className="form-note ops-tiers__note">{bandHours && `${bandHours}. `}Giá không đủ trả tiền điện sau khi chia đối tác thì không lưu được.</p>
+                {tierError && (
+                  <p className="ops-banner ops-banner--err" role="alert">
+                    {tierError}
+                  </p>
+                )}
+                {tierDone && (
+                  <p className="ops-banner ops-banner--ok" role="status">
+                    {tierDone}
+                  </p>
+                )}
+                <div className="ops-actions ops-actions--start">
+                  <Button
+                    variant="secondary"
+                    className="btn--sm"
+                    onClick={() => setTiers((l) => [...l, { minPowerKw: '', prices: mapPrices({}, () => '') }])}
+                  >
+                    Thêm bậc
+                  </Button>
+                  <Button className="btn--sm" disabled={tiers.length === 0 || savingTiers} aria-busy={savingTiers || undefined} onClick={saveTiers}>
+                    Lưu bảng giá
+                  </Button>
+                </div>
+              </>
             )}
-            {tiers.length === 0 && <p className="form-note">Phải có bậc bắt đầu từ 0 kW</p>}
-            <p className="form-note ops-tiers__note">{bandHours && `${bandHours}. `}Giá không đủ trả tiền điện sau khi chia đối tác thì không lưu được.</p>
-            {tierError && (
-              <p className="ops-banner ops-banner--err" role="alert">
-                {tierError}
-              </p>
-            )}
-            {tierDone && (
-              <p className="ops-banner ops-banner--ok" role="status">
-                {tierDone}
-              </p>
-            )}
-            <div className="ops-actions ops-actions--start">
-              <Button
-                variant="secondary"
-                className="btn--sm"
-                onClick={() => setTiers((l) => [...l, { minPowerKw: '', prices: mapPrices({}, () => '') }])}
-              >
-                Thêm bậc
-              </Button>
-              <Button className="btn--sm" disabled={tiers.length === 0 || savingTiers} aria-busy={savingTiers || undefined} onClick={saveTiers}>
-                Lưu bảng giá
-              </Button>
-            </div>
-          </>
+          </div>
         )}
       </section>
 
       <div className="ops-admin-grid">
-        <form onSubmit={submit} className="ops-card ops-card--pad ops-form-card">
-          <h2 className="ops-card__title">{editingId ? 'Sửa trạm' : 'Tạo trạm mới'}</h2>
-          <Input
-            id="station-name"
-            label="Tên trạm"
-            required
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-          />
-          {!editingId && (
-            <Input
-              id="station-code"
-              label="Mã trạm (trùng username MQTT của mạch)"
-              required
-              placeholder="Vd: ST02"
-              autoComplete="off"
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value })}
-            />
-          )}
-          <div className="ops-field-pair">
-            <Input
-              id="station-lat"
-              label="Vĩ độ"
-              type="number"
-              step="any"
-              min="-90"
-              max="90"
-              required
-              placeholder="Vd: 21.0368"
-              value={form.lat}
-              onChange={(e) => setForm({ ...form, lat: e.target.value })}
-            />
-            <Input
-              id="station-lng"
-              label="Kinh độ"
-              type="number"
-              step="any"
-              min="-180"
-              max="180"
-              required
-              placeholder="Vd: 105.7829"
-              value={form.lng}
-              onChange={(e) => setForm({ ...form, lng: e.target.value })}
+        <form id="station-form" tabIndex={-1} aria-labelledby="station-form-h" onSubmit={submit} className="ops-card ops-card--pad ops-form-card">
+          <div className="ops-card__head ops-row--pick" onClick={() => setFormOpen(!formOpen)}>
+            <h2 id="station-form-h" className="ops-card__title">{editingId ? 'Sửa trạm' : 'Tạo trạm mới'}</h2>
+            <FoldButton
+              open={formOpen}
+              controls="station-form-body"
+              label={editingId ? 'Form sửa trạm' : 'Form tạo trạm'}
+              onClick={() => setFormOpen(!formOpen)}
             />
           </div>
-          <Input
-            id="station-share"
-            label="Chia cho đối tác (% tiền điện)"
-            type="number"
-            inputMode="numeric"
-            step="1"
-            min="0"
-            max="50"
-            required
-            value={form.partnerShare}
-            onChange={(e) => setForm({ ...form, partnerShare: e.target.value })}
-          />
-          <p className="form-note">Áp dụng cho phiên bắt đầu sau khi lưu. Phí chiếm chỗ không chia.</p>
-          {!editingId && (
-            <div className="field">
-              <p className="field__label">Cổng</p>
-              {form.ports.map((kw, i) => (
-                <div key={i} className="ops-actions ops-actions--start">
-                  <Input
-                    id={`station-port-${i}`}
-                    label={`Cổng ${i + 1} (kW)`}
-                    type="number"
-                    min="1"
-                    step="any"
-                    required
-                    value={kw}
-                    onChange={(e) => setPort(i, e.target.value)}
-                  />
-                  <span className="form-note">{priceText(kw)}</span>
+          {formOpen && (
+            <div id="station-form-body" className="ops-form-card__body">
+              <Input
+                id="station-name"
+                label="Tên trạm"
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+              {!editingId && (
+                <Input
+                  id="station-code"
+                  label="Mã trạm (trùng username MQTT của mạch)"
+                  required
+                  placeholder="Vd: ST02"
+                  autoComplete="off"
+                  value={form.code}
+                  onChange={(e) => setForm({ ...form, code: e.target.value })}
+                />
+              )}
+              <div className="ops-field-pair">
+                <Input
+                  id="station-lat"
+                  label="Vĩ độ"
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
+                  required
+                  placeholder="Vd: 21.0368"
+                  value={form.lat}
+                  onChange={(e) => setForm({ ...form, lat: e.target.value })}
+                />
+                <Input
+                  id="station-lng"
+                  label="Kinh độ"
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
+                  required
+                  placeholder="Vd: 105.7829"
+                  value={form.lng}
+                  onChange={(e) => setForm({ ...form, lng: e.target.value })}
+                />
+              </div>
+              <Input
+                id="station-share"
+                label="Chia cho đối tác (% tiền điện)"
+                type="number"
+                inputMode="numeric"
+                step="1"
+                min="0"
+                max="50"
+                required
+                value={form.partnerShare}
+                onChange={(e) => setForm({ ...form, partnerShare: e.target.value })}
+              />
+              <p className="form-note">Áp dụng cho phiên bắt đầu sau khi lưu. Phí chiếm chỗ không chia.</p>
+              {!editingId && (
+                <div className="field">
+                  <p className="field__label">Cổng</p>
+                  {form.ports.map((kw, i) => (
+                    <div key={i} className="ops-actions ops-actions--start">
+                      <Input
+                        id={`station-port-${i}`}
+                        label={`Cổng ${i + 1} (kW)`}
+                        type="number"
+                        min="1"
+                        step="any"
+                        required
+                        value={kw}
+                        onChange={(e) => setPort(i, e.target.value)}
+                      />
+                      <span className="form-note">{priceText(kw)}</span>
+                      <Button
+                        variant="secondary"
+                        className="btn--sm"
+                        disabled={form.ports.length <= 1}
+                        onClick={() => setForm((f) => ({ ...f, ports: f.ports.filter((_, j) => j !== i) }))}
+                      >
+                        Xoá
+                      </Button>
+                    </div>
+                  ))}
                   <Button
                     variant="secondary"
                     className="btn--sm"
-                    disabled={form.ports.length <= 1}
-                    onClick={() => setForm((f) => ({ ...f, ports: f.ports.filter((_, j) => j !== i) }))}
+                    disabled={form.ports.length >= MAX_PORTS}
+                    onClick={() => setForm((f) => ({ ...f, ports: [...f.ports, DEFAULT_PORT_KW] }))}
                   >
-                    Xoá
+                    Thêm cổng
                   </Button>
                 </div>
-              ))}
-              <Button
-                variant="secondary"
-                className="btn--sm"
-                disabled={form.ports.length >= MAX_PORTS}
-                onClick={() => setForm((f) => ({ ...f, ports: [...f.ports, DEFAULT_PORT_KW] }))}
-              >
-                Thêm cổng
-              </Button>
+              )}
+              {formError && (
+                <p className="ops-banner ops-banner--err" role="alert">
+                  {formError}
+                </p>
+              )}
+              <div className="ops-actions">
+                <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
+                  {submitting ? 'Đang lưu…' : editingId ? 'Lưu thay đổi' : 'Tạo trạm'}
+                </Button>
+                {editingId && (
+                  <Button
+                    variant="secondary"
+                    className="btn--block"
+                    onClick={() => {
+                      resetForm();
+                      setJumpTo({ id: 'station-form' });
+                    }}
+                  >
+                    Thôi, tạo trạm mới
+                  </Button>
+                )}
+              </div>
             </div>
           )}
-          {formError && (
-            <p className="ops-banner ops-banner--err" role="alert">
-              {formError}
-            </p>
-          )}
-          <div className="ops-actions">
-            <Button type="submit" className="btn--block" disabled={submitting} aria-busy={submitting || undefined}>
-              {submitting ? 'Đang lưu…' : editingId ? 'Lưu thay đổi' : 'Tạo trạm'}
-            </Button>
-            {editingId && (
-              <Button variant="secondary" className="btn--block" onClick={resetForm}>
-                Thôi, tạo trạm mới
-              </Button>
-            )}
-          </div>
         </form>
 
         <section className="ops-card" aria-label="Danh sách trạm">
@@ -534,6 +614,11 @@ export default function AdminStationsPage() {
               />
             )}
           </div>
+          {noteStation && (
+            <p className={`ops-banner ops-banner--${note.tone} ops-banner--inset`} role={note.tone === 'err' ? 'alert' : 'status'}>
+              {note.tone === 'err' ? `${noteStation.name}: ${note.text}` : note.text}
+            </p>
+          )}
           {stations.length === 0 ? (
             <p className="ops-empty">Chưa có trạm nào.</p>
           ) : shown.length === 0 ? (
@@ -561,7 +646,7 @@ export default function AdminStationsPage() {
                     const isOpen = openId === st.id;
                     return (
                       <Fragment key={st.id}>
-                        <tr className={`ops-row--pick${st.isActive ? '' : ' ops-row--down'}`} onClick={() => toggleStation(st.id)}>
+                        <tr className={`ops-row--pick${st.isActive ? '' : ' ops-row--off'}`} onClick={() => toggleStation(st.id)}>
                           <td>
                             <strong>{st.name}</strong>
                             {!st.isActive && <p className="form-note">Đã ngừng hoạt động</p>}
@@ -664,12 +749,25 @@ export default function AdminStationsPage() {
                                   </dd>
                                 </div>
                               </dl>
+                              {note?.stationId === st.id && (
+                                <p className={`ops-banner ops-banner--${note.tone}`} role={note.tone === 'err' ? 'alert' : 'status'}>
+                                  {note.text}
+                                </p>
+                              )}
                               {st.isActive && (
                                 <div className="ops-actions ops-actions--start">
-                                  <Button variant="secondary" className="btn--sm" onClick={() => startEdit(st)}>
+                                  <Button id={`edit-${st.id}`} variant="secondary" className="btn--sm" onClick={() => startEdit(st)}>
                                     Sửa trạm
                                   </Button>
-                                  <Button variant="secondary" className="btn--sm" onClick={() => setPrintId(st.id)}>
+                                  <Button
+                                    id={`qr-${st.id}`}
+                                    variant="secondary"
+                                    className="btn--sm"
+                                    onClick={() => {
+                                      setPrintId(st.id);
+                                      setJumpTo({ id: 'print-qr' });
+                                    }}
+                                  >
                                     In mã QR
                                   </Button>
                                   <Button

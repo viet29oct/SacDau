@@ -43,6 +43,7 @@
   --color-lime-2: #EBFBC0;
   --color-forest: #0C2A1C;
   --color-line: #E3E9E1;
+  --color-field: #788880; /* viền ô nhập, đủ 3:1 trên nền trắng và nền trang */
   --radius-panel: 34px;
   --radius-control: 16px;
   --shadow-soft: 0 1px 0 #fff inset, 0 24px 44px -30px rgb(12 42 28 / 0.35);
@@ -79,6 +80,16 @@
   --rule-hair: 1px;
   --rule-bar: 2px;
   --display-weight: 800;
+  /* Màu trạng thái cổng, trạm, phiên. Tên khớp với tone trong utils/portState.js:
+     free = trống, xong; busy = đang dùng; down = lỗi, mất kết nối; off = trạm không dùng được, phiên huỷ */
+  --state-free: #0E7A3E;
+  --state-free-bg: #DDF3E4;
+  --state-busy: #92400E;
+  --state-busy-bg: #FEF3C7;
+  --state-down: #B0383C;
+  --state-down-bg: #FDECEC;
+  --state-off: #4F5C54;
+  --state-off-bg: #EEF1EF;
 }
 @media (max-width: 60rem) { :root { --gutter: 24px; --section-gap-s: 80px; --section-gap: 96px; --section-gap-l: 120px; } }
 @media (max-width: 40rem) { :root { --gutter: 16px; --section-gap-s: 56px; --section-gap: 72px; --section-gap-l: 96px; --gap-columns: 16px; } }

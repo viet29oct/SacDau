@@ -93,8 +93,8 @@
   align-items: center;
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  background: var(--color-paper);
-  color: var(--color-ink);
+  background: var(--state-busy-bg);
+  color: var(--state-busy);
   font-size: var(--text-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -161,18 +161,18 @@
 }
 
 .hs-tag--done {
-  background: var(--color-mint);
-  color: var(--color-green-2);
+  background: var(--state-free-bg);
+  color: var(--state-free);
 }
 
 .hs-tag--debt {
-  background: #fdecec;
-  color: var(--color-error);
+  background: var(--state-down-bg);
+  color: var(--state-down);
 }
 
 .hs-tag--cancelled {
-  background: var(--color-paper-2);
-  color: var(--color-muted);
+  background: var(--state-off-bg);
+  color: var(--state-off);
 }
 
 .hs-reason {

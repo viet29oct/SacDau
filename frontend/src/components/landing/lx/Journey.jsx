@@ -39,6 +39,7 @@ export default function Journey() {
             <div className="lx-card__row">
               <CountUp className="lx-bento__big" to={19} run={inView} />
               <span className="lx-card__unit">cổng đang trống<br />quanh bạn</span>
+              <span className="lx-panel__note">Số liệu minh hoạ</span>
             </div>
             <svg className="lx-wave" viewBox="0 0 300 62" preserveAspectRatio="none" aria-hidden="true">
               <path d={wavePath} pathLength="1" />

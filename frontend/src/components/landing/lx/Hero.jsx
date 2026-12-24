@@ -104,11 +104,6 @@ export default function Hero({ live }) {
             </div>
           </div>
         ))}
-        <div className="lx-o lx-o--card" style={place(CARD, 8)}>
-          <div className="lx-o__float">
-            <PortCard live={live} />
-          </div>
-        </div>
 
         <div className="lx-hero__copy">
           <h1 id="hero-title" className="lx-hero__title">
@@ -128,6 +123,13 @@ export default function Hero({ live }) {
                 <Link to="/register" className="lx-btn lx-btn--ghost">Đăng ký để sạc</Link>
               </>
             )}
+          </div>
+        </div>
+
+        {/* Đứng sau tiêu đề trong DOM: dưới 60rem thẻ xếp ngay dưới hai nút (landing.css) */}
+        <div className="lx-o lx-o--card" style={place(CARD, 8)}>
+          <div className="lx-o__float">
+            <PortCard live={live} />
           </div>
         </div>
       </div>
