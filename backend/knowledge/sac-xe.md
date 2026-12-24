@@ -36,4 +36,4 @@ Công suất gần bằng 0 liên tục 5 phút thì hệ thống coi là pin đ
 
 ## Đóng trang hoặc tắt màn hình khi đang sạc
 
-Tắt màn hình hay đóng trang thì trụ vẫn sạc bình thường và tự ngắt khi đủ mức đã chọn. Mở lại trang sạc sẽ thấy trạng thái mới nhất. Cảnh báo pin đầy và phí chiếm chỗ chỉ hiện khi đang mở trang, hệ thống không gửi email hay thông báo đẩy.
+Điện thoại hết pin, mất mạng, tắt màn hình hay đóng trang thì xe vẫn sạc tiếp bình thường, trụ tự ngắt khi đủ mức đã chọn. Muốn dừng mà không mở được trang thì rút súng ra khỏi xe. Mở lại trang sạc sẽ thấy trạng thái mới nhất. Cảnh báo pin đầy và phí chiếm chỗ chỉ hiện khi đang mở trang, hệ thống không gửi email hay thông báo đẩy.

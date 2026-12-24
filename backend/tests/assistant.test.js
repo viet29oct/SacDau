@@ -4,6 +4,7 @@ const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
 const { assistantMinuteLimiter, assistantDayLimiter } = require('../src/middleware/rateLimiter');
+const gemini = require('../src/services/assistant/gemini');
 const guard = require('../src/services/assistant/guard');
 const { SAFE_REPLY } = require('../src/services/assistant/chat');
 const { splitMarkdown, searchKnowledge } = require('../src/services/assistant/knowledge');
@@ -99,7 +100,7 @@ describe('POST /assistant/chat: quyền và đầu vào', () => {
     expect(left(await ask('hi'))).toBe(49);
     jest.restoreAllMocks();
     // Trả lời vòng 1 rồi mới lỗi: hạn mức đã mất
-    mockGemini(calls('get_pricing'), { status: 429 });
+    mockGemini(calls('find_stations'), { status: 429 });
     expect((await ask('giá')).status).toBe(503);
     jest.restoreAllMocks();
     mockGemini(says('Chào bạn'));
@@ -166,6 +167,29 @@ describe('Gemini không trả lời được -> 503 để frontend dùng bộ lu
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
+  it('lượt gọi kẹt quá 1,5 giây thì gửi thêm một lượt, lấy cái về trước rồi huỷ cái còn lại', async () => {
+    const sent = [];
+    const ok = (text) => ({ ok: true, status: 200, json: async () => says(text) });
+    jest.spyOn(global, 'fetch').mockImplementation((url, { body, signal }) => {
+      const { input } = JSON.parse(body);
+      const nth = sent.filter((s) => s.input === input).length + 1;
+      sent.push({ input, nth, signal });
+      if (nth === 1) {
+        return new Promise((resolve, reject) => {
+          if (input === 'dự phòng lỗi') setTimeout(() => resolve(ok('lượt đầu')), 1800);
+          signal.addEventListener('abort', () => reject(signal.reason));
+        });
+      }
+      return Promise.resolve(input === 'lượt đầu kẹt' ? ok('lượt hai') : { ok: false, status: 429, json: async () => ({}) });
+    });
+    const send = (input) => gemini.createInteraction({ input, deadline: Date.now() + 5000 });
+    expect(await Promise.all([send('lượt đầu kẹt'), send('dự phòng lỗi')])).toEqual([says('lượt hai'), says('lượt đầu')]);
+    expect(sent.map(({ input, nth }) => `${input} ${nth}`).sort()).toEqual([
+      'dự phòng lỗi 1', 'dự phòng lỗi 2', 'lượt đầu kẹt 1', 'lượt đầu kẹt 2',
+    ]);
+    expect(sent.find((s) => s.input === 'lượt đầu kẹt').signal.aborted).toBe(true);
+  });
+
   it('rớt mạng hoặc câu trả lời rỗng -> 503', async () => {
     mockGemini(new Error('network'));
     expect((await ask('hi')).status).toBe(503);
@@ -198,14 +222,32 @@ describe('Gọi tool', () => {
     ]);
   });
 
+  it.each([
+    ['Cầu Giấy, Hà Nội', ['CG1-1']],
+    ['cổng 1 trạm Cầu Giấy', ['CG1-1']],
+    ['trụ CV2-1', ['CV2-1']],
+    // "Cống" bỏ dấu trùng "cổng": không được tính là chữ thừa, kẻo ra cả trạm Vị Xuyên
+    ['Cống Vị', ['CV2-1']],
+    ['Đà Lạt', []],
+  ])('find_stations với tên "%s"', async (name, expected) => {
+    for (const [code, stationName] of [['CG1', 'Trạm Cầu Giấy'], ['CV2', 'Trạm sạc Cống Vị'], ['VX3', 'Trạm Vị Xuyên']]) {
+      const { stationId } = await createStationWithPort({ code, ownerId: null });
+      await pool.query('UPDATE stations SET name = $2 WHERE id = $1', [stationId, stationName]);
+    }
+    const spy = mockGemini(calls('find_stations', { name }), says('ok'));
+    await ask('trạm này còn trống không');
+    expect(toolResult(sentBodies(spy)[1]).stations.map((s) => s.ports[0].code)).toEqual(expected);
+  });
+
   it('find_stations lọc và xếp theo giá', async () => {
     await createStationWithPort({ code: 'A1', ownerId: null, powers: [120] });
     await createStationWithPort({ code: 'B1', ownerId: null, powers: [7.4] });
     await createStationWithPort({ code: 'C1', ownerId: null, powers: [60], online: false });
     const spy = mockGemini(calls('find_stations', { sortBy: 'price', onlyFree: true }), says('ok'));
     await ask('trạm nào rẻ nhất');
-    const codes = toolResult(sentBodies(spy)[1]).stations.map((s) => s.ports[0].code);
-    expect(codes).toEqual(['B1-1', 'A1-1']);
+    const { stations, cheapestNow } = toolResult(sentBodies(spy)[1]);
+    expect(stations.map((s) => s.ports[0].code)).toEqual(['B1-1', 'A1-1']);
+    expect(cheapestNow).toEqual({ pricePerKwhNow: stations[0].ports[0].pricePerKwhNow, stationsAtThisPrice: 1 });
   });
 
   it('estimate_charge tính tiền theo từng khung giờ', async () => {
@@ -219,15 +261,28 @@ describe('Gọi tool', () => {
 
   // Mỗi câu trả lời là phép tính đúng, tool phải đưa ra được con số đó thì bộ kiểm mới cho qua
   it.each([
-    ['get_pricing', {}, 'Trụ 22 kW giờ thấp điểm rẻ hơn cao điểm 3.000đ mỗi kWh.'],
     ['estimate_charge', { energyKwh: 36, powerKw: 60 }, 'Sạc giờ thấp điểm rẻ hơn cao điểm 108.000đ.'],
     ['estimate_idle_fee', { minutesAfterStop: 60 }, 'Trừ 15 phút ân hạn còn 45 phút, tổng 45.000đ.'],
     ['estimate_idle_fee', { minutesAfterStop: 600 }, 'Phí dừng ở mức trần 100.000đ.'],
     ['get_min_topup', { balanceVnd: -30000 }, 'Bạn cần nạp ít nhất 50.000đ.'],
   ])('số tính sẵn trong %s %j', async (tool, args, reply) => {
     const spy = mockGemini(calls(tool, args), says(reply));
-    expect((await ask('tính giúp mình')).body.data.reply).toBe(reply);
+    expect((await ask('ví đang âm 30k, tính giúp mình')).body.data.reply).toBe(reply);
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('bảng giá gửi kèm câu hỏi, trả lời giá và phí ngay ở lượt gọi đầu', async () => {
+    const reply = 'Trụ 22 kW giờ bình thường 4.200đ mỗi kWh, thấp điểm rẻ hơn cao điểm 3.000đ. Rút súng muộn 1.000đ mỗi phút.';
+    const spy = mockGemini(says(reply));
+    expect((await ask('giá sạc và phí rút súng muộn')).body.data.reply).toBe(reply);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(sentBodies(spy)[0].input[0].content[0].text).toMatch(/<bang_gia>\n\{"tiers":.*"idleFeePerMinute":1000/);
+  });
+
+  it.each([-1, 0])('get_min_topup: AI tự nghĩ ra số dư %i thì tool từ chối', async (balanceVnd) => {
+    const spy = mockGemini(calls('get_min_topup', { balanceVnd }), says('Bạn xem số dư ở thẻ bên dưới.'));
+    await ask('ví âm thì nạp bao nhiêu');
+    expect(toolResult(sentBodies(spy)[1]).error).toMatch(/chưa nói số dư/);
   });
 
   it('estimate_idle_fee: trong 15 phút ân hạn thì không mất phí', async () => {
@@ -245,7 +300,7 @@ describe('Gọi tool', () => {
   });
 
   it('AI gọi tool mãi thì vòng 4 bắt phải trả lời', async () => {
-    const spy = mockGemini(calls('get_pricing'));
+    const spy = mockGemini(calls('find_stations'));
     expect((await ask('giá')).status).toBe(503);
     const bodies = sentBodies(spy);
     expect(bodies).toHaveLength(4);
@@ -296,7 +351,7 @@ describe('Dữ liệu riêng không gửi sang Google', () => {
 
 describe('Kiểm câu trả lời của AI', () => {
   it('số tiền bịa -> bắt trả lời lại; lần 2 đúng thì dùng', async () => {
-    const spy = mockGemini(says('Giá 3.500đ mỗi kWh.'), calls('get_pricing'), says('Giờ bình thường 4.200đ mỗi kWh.'));
+    const spy = mockGemini(says('Giá 3.500đ mỗi kWh.'), says('Giờ bình thường 4.200đ mỗi kWh.'));
     expect((await ask('giá trụ 22 kW')).body.data.reply).toBe('Giờ bình thường 4.200đ mỗi kWh.');
     expect(sentBodies(spy)[1].input.at(-1).content[0].text).toContain('3500');
   });
@@ -323,12 +378,53 @@ describe('Kiểm câu trả lời của AI', () => {
   });
 
   it.each([
-    ['get_pricing', {}, 'Trụ 22 kW giá 3500/kWh.'],
-    ['get_pricing', {}, 'Trụ 22 kW giá VND 3500.'],
-    ['get_pricing', {}, 'Khoảng ba nghìn rưỡi một kWh.'],
-    // Phí mỗi phút và phần chênh lệch đều là số thật, nhưng không phải giá một kWh
-    ['get_pricing', {}, 'Trụ 22 kW giá 1.000đ/kWh.'],
-    ['get_pricing', {}, 'Trụ 22 kW giá 3.000đ/kWh.'],
+    ['Giữ 30 phút [1], [2].', 'Giữ 30 phút.', [1, 2]],
+    ['Miễn phí [1] và [3]. Rút súng [2][4], xong.', 'Miễn phí. Rút súng, xong.', [1, 3, 2, 4]],
+    ['Phí 1.000đ mỗi phút [1, bang_gia]. Tối đa 100.000đ [Bang_gia 2].', 'Phí 1.000đ mỗi phút. Tối đa 100.000đ.', [1]],
+    ['Theo <bang_gia> thì miễn phí [tài liệu 3].', 'Theo bảng giá thì miễn phí.', [3]],
+    ['Có phí [1, 2]; Trạm, và cổng [3], và [4].', 'Có phí; Trạm, và cổng.', [1, 2, 3, 4]],
+  ])('nguồn "%s" xoá hết, không sót dấu câu', (raw, text, cited) => {
+    expect(guard.cleanReply(raw)).toEqual({ text, cited });
+  });
+
+  it('câu quá dài thì bỏ câu cuối đang dở, vẫn vừa giới hạn của history', async () => {
+    mockGemini(says('Rút súng rồi thì phí ngừng tính. '.repeat(60)));
+    const { reply } = (await ask('kể dài vào')).body.data;
+    expect(reply.length).toBeLessThanOrEqual(1500);
+    expect(reply).toMatch(/phí ngừng tính\. …$/);
+  });
+
+  it('câu quá dài không có dấu chấm thì cắt ở hết chữ, không cắt đôi số tiền', () => {
+    const { text } = guard.cleanReply(`${'dài '.repeat(373)}1.000.000đ và hết`);
+    expect(text).toMatch(/dài …$/);
+  });
+
+  it.each([
+    ['Trụ 22 kW giá 3500/kWh.'],
+    ['Trụ 22 kW giá VND 3500.'],
+    ['Khoảng ba nghìn rưỡi một kWh.'],
+    // Phí mỗi phút và phần chênh lệch đều có trong bảng giá, nhưng không phải giá một kWh
+    ['Trụ 22 kW giá 1.000đ/kWh.'],
+    ['Trụ 22 kW giá 3.000đ/kWh.'],
+    ['Trụ 22 kW giá 1.200đ/kWh.'],
+  ])('giá bịa: %s', async (reply) => {
+    mockGemini(says(reply));
+    expect((await ask('trụ 22 kW giá bao nhiêu')).body.data.reply).toBe(SAFE_REPLY);
+  });
+
+  it('phần chênh giữa hai bậc công suất có trong bảng giá -> giữ nguyên, không gọi lại', async () => {
+    const reply = 'Giờ bình thường trụ 120 kW đắt hơn trụ 22 kW 1.200đ mỗi kWh.';
+    const spy = mockGemini(says(reply));
+    expect((await ask('giá trụ 22kw với 120kw khác nhau thế nào')).body.data.reply).toBe(reply);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('phần chênh giữa hai bậc công suất bị bịa -> câu an toàn', async () => {
+    mockGemini(says('Trụ 120 kW đắt hơn trụ 22 kW 1.300đ mỗi kWh.'));
+    expect((await ask('giá trụ 22kw với 120kw khác nhau thế nào')).body.data.reply).toBe(SAFE_REPLY);
+  });
+
+  it.each([
     ['estimate_charge', { amountVnd: 3500 }, 'Giá 3.500đ/kWh.'],
     ['estimate_charge', { amountVnd: 3500 }, 'Giá là 3.500đ.'],
     // 500 kWh ở trụ 7,4 kW mất 4.055 phút
@@ -421,6 +517,13 @@ describe('Kho tài liệu', () => {
     ['nạp bằng momo được không', 'Nạp tiền vào ví'],
     ['muốn lấy lại tiền trong ví', 'Rút tiền từ ví'],
     ['sung bi ket', 'Không rút được súng hoặc cần người hỗ trợ'],
+    ['trụ sáng đèn xanh dương là sao', 'Trụ đang có người khác giữ'],
+    ['cổng bảo trì thì lượt giữ của tôi có mất không', 'Lượt giữ bị huỷ dù chưa hết giờ'],
+    ['tới trụ đã giữ bấm sạc mà không có điện', 'Tới trụ đã giữ mà sạc không lên điện'],
+    ['sao tài khoản của tôi bị khoá', 'Tài khoản bị khoá'],
+    ['đến trễ 5 phút có mất chỗ không', 'Tới muộn, hết giờ giữ trụ'],
+    ['dt het pin thi xe co sac tiep ko', 'Đóng trang hoặc tắt màn hình khi đang sạc'],
+    ['dt het pin thi sao dung sac', 'Đóng trang hoặc tắt màn hình khi đang sạc'],
     ['giá sạc bao nhiêu\nthế ban đêm thì sao?', 'Khung giờ thấp điểm, bình thường, cao điểm'],
   ])('"%s" -> %s', async (question, title) => {
     await loadKnowledge(allChunks);
@@ -443,12 +546,12 @@ describe('Kho tài liệu', () => {
     expect((await searchKnowledge('súng', Date.now() + 1000)).map((c) => c.title)).toEqual(['Một']);
     jest.restoreAllMocks();
 
-    // Embedding treo: hạn giờ cả câu còn 20 giây thì cũng chỉ chờ 2,5 giây
+    // Embedding treo: hạn giờ cả câu còn 20 giây thì cũng chỉ chờ 1,2 giây
     jest.spyOn(global, 'fetch').mockImplementation(
       (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
     );
     const startedAt = Date.now();
     expect((await searchKnowledge('súng', startedAt + 20000)).map((c) => c.title)).toEqual(['Một']);
-    expect(Date.now() - startedAt).toBeLessThan(4000);
+    expect(Date.now() - startedAt).toBeLessThan(2500);
   });
 });

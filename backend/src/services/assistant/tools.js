@@ -35,6 +35,17 @@ const bandGaps = ({ thapDiem, binhThuong, caoDiem }) => ({
   binhThuongHonThapDiem: binhThuong - thapDiem,
 });
 
+const tierGaps = (tiers) => {
+  const sorted = [...tiers].sort((a, b) => a.fromPowerKw - b.fromPowerKw);
+  return sorted.flatMap((low, i) =>
+    sorted.slice(i + 1).map((high) => ({
+      fromPowerKw: low.fromPowerKw,
+      toPowerKw: high.fromPowerKw,
+      priceGap: Object.fromEntries(Object.entries(high.pricePerKwh).map(([band, price]) => [band, price - low.pricePerKwh[band]])),
+    })),
+  );
+};
+
 const portState = (port) => {
   if (port.serviceStatus === 'maintenance') return 'bảo trì';
   if (!port.online) return 'mất kết nối';
@@ -45,18 +56,30 @@ const portState = (port) => {
   return port.status === 'plugged' ? 'đã cắm súng' : 'trống';
 };
 
-const matchesName = (station, name) => {
-  const wanted = normalize(name)
-    .split(' ')
-    .filter((word) => word && word !== 'tram' && word !== 'sac');
-  const words = new Set(normalize(`${station.name} ${station.ports.map((p) => p.code).join(' ')}`).split(' '));
-  return wanted.every((word) => words.has(word));
+const wordsOf = (text, ignored = []) => normalize(text).split(' ').filter((word) => word && !ignored.includes(word));
+const hasAll = (words, wanted) => wanted.every((word) => words.includes(word));
+
+// Thử từ chặt tới lỏng, dừng ở mức đầu tiên có kết quả. Bỏ "trụ", "cổng" ngay từ đầu thì "Cống Vị" chỉ còn "vị".
+const findByName = (stations, name) => {
+  const matchWith = (ignored) => {
+    const wanted = wordsOf(name, ignored);
+    return stations.filter((s) => hasAll(wordsOf([s.name, ...s.ports.map((p) => p.code)].join(' ')), wanted));
+  };
+  const matched = matchWith(['tram', 'sac']);
+  if (matched.length > 0) return matched;
+  const byCode = matchWith(['tram', 'sac', 'tru', 'cong']);
+  if (byCode.length > 0) return byCode;
+  // Tên khách gọi có chữ thừa ("Cầu Giấy, Hà Nội"): lấy trạm có đủ tên nằm trong đó
+  return stations.filter((s) => {
+    const own = wordsOf(s.name, ['tram', 'sac']);
+    return own.length > 0 && hasAll(wordsOf(name), own);
+  });
 };
 
 const findStations = async ({ name, onlyFree, minPowerKw, sortBy }) => {
   const { rows } = await query(`SELECT ${STATION_COLUMNS} FROM stations WHERE is_active ORDER BY id`);
-  const stations = (await withPorts(rows))
-    .filter((station) => !name || matchesName(station, name))
+  const all = await withPorts(rows);
+  const stations = (name ? findByName(all, name) : all)
     .map((station) => ({
       name: station.name,
       ports: station.ports
@@ -68,28 +91,42 @@ const findStations = async ({ name, onlyFree, minPowerKw, sortBy }) => {
 
   const cheapest = (station) => Math.min(...station.ports.map((p) => p.pricePerKwhNow ?? Infinity));
   stations.sort((a, b) => (sortBy === 'price' ? cheapest(a) - cheapest(b) : b.freePorts - a.freePorts));
-  return { asOf: vnTime(new Date()), totalStations: stations.length, stations: stations.slice(0, STATIONS_SHOWN) };
+  const lowest = sortBy === 'price' && stations.length > 0 ? cheapest(stations[0]) : Infinity;
+  return {
+    asOf: vnTime(new Date()),
+    totalStations: stations.length,
+    // Nhiều trạm thường cùng một giá; không nói rõ thì AI lấy bậc rẻ nhất trong bảng giá dù chưa trạm nào có
+    ...(Number.isFinite(lowest) && {
+      cheapestNow: { pricePerKwhNow: lowest, stationsAtThisPrice: stations.filter((s) => cheapest(s) === lowest).length },
+    }),
+    stations: stations.slice(0, STATIONS_SHOWN),
+  };
 };
 
-const getPricing = async () => ({
-  tiers: (await pricing.listTiers(pool)).map((tier) => {
+// Không phải tool: chat.js gửi kèm mọi câu hỏi để AI khỏi mất một vòng gọi chỉ để lấy giá
+const getPricing = async () => {
+  const tiers = (await pricing.listTiers(pool)).map((tier) => {
     const prices = byBand(tier.prices);
     return { fromPowerKw: tier.minPowerKw, pricePerKwh: prices, priceGap: bandGaps(prices) };
-  }),
-  bands: listBands().map(({ band, from, to, days }) => ({ band: BAND_NAMES[band], from, to, daysOfWeek: days })),
-  bandsNote: 'daysOfWeek: 0 là Chủ nhật. Giờ không nằm trong bands là khung bình thường',
-  now: nowBand(),
-  minBalance: rules.MIN_BALANCE_VND,
-  defaultChargeAmount: rules.DEFAULT_AMOUNT_LIMIT_VND,
-  minChargeAmount: rules.MIN_AMOUNT_LIMIT_VND,
-  minTopup: rules.TOPUP_MIN_VND,
-  maxTopupPerTime: rules.TOPUP_MAX_PER_TX_VND,
-  maxWalletBalance: rules.WALLET_MAX_BALANCE_VND,
-  idleGraceMinutes: rules.IDLE_GRACE_MINUTES,
-  idleFeePerMinute: rules.IDLE_FEE_PER_MIN,
-  idleFeeCapPerSession: rules.IDLE_FEE_CAP,
-  holdMinutes: rules.HOLD_MINUTES,
-});
+  });
+  return {
+    tiers,
+    tierGaps: tierGaps(tiers),
+    bands: listBands().map(({ band, from, to, days }) => ({ band: BAND_NAMES[band], from, to, daysOfWeek: days })),
+    bandsNote: 'daysOfWeek: 0 là Chủ nhật. Giờ không nằm trong bands là khung bình thường',
+    now: nowBand(),
+    minBalance: rules.MIN_BALANCE_VND,
+    defaultChargeAmount: rules.DEFAULT_AMOUNT_LIMIT_VND,
+    minChargeAmount: rules.MIN_AMOUNT_LIMIT_VND,
+    minTopup: rules.TOPUP_MIN_VND,
+    maxTopupPerTime: rules.TOPUP_MAX_PER_TX_VND,
+    maxWalletBalance: rules.WALLET_MAX_BALANCE_VND,
+    idleGraceMinutes: rules.IDLE_GRACE_MINUTES,
+    idleFeePerMinute: rules.IDLE_FEE_PER_MIN,
+    idleFeeCapPerSession: rules.IDLE_FEE_CAP,
+    holdMinutes: rules.HOLD_MINUTES,
+  };
+};
 
 const estimateIdleFee = async ({ minutesAfterStop }) => {
   const { idleMinutes, idleFee } = idleFeeAfter(minutesAfterStop);
@@ -103,7 +140,11 @@ const estimateIdleFee = async ({ minutesAfterStop }) => {
   };
 };
 
-const getMinTopup = async ({ balanceVnd }) => ({ minTopup: topupLimits(balanceVnd).minTopup });
+// Tài xế chỉ nói "ví âm" thì AI hay tự điền 0 hoặc -1 rồi báo sai mức nạp, nên số dư phải có trong chữ tài xế gõ
+const getMinTopup = async ({ balanceVnd }, { stated }) =>
+  stated.includes(Math.abs(balanceVnd))
+    ? { minTopup: topupLimits(balanceVnd).minTopup }
+    : { error: 'Tài xế chưa nói số dư là bao nhiêu. Gọi show_account_card để họ xem ví, và nói lần nạp phải đủ để số dư lên mức tối thiểu.' };
 
 const estimateCharge = async ({ energyKwh, amountVnd, powerKw }) => {
   const tiers = await pricing.listTiers(pool);
@@ -179,20 +220,12 @@ const TOOLS = [
     run: findStations,
   },
   {
-    name: 'get_pricing',
-    description:
-      'Lấy mọi số tiền và mức quy định hiện tại: bảng giá theo công suất và khung giờ, chênh lệch giá giữa các khung, khung giờ đang áp dụng, số dư tối thiểu, mức nạp, phí chiếm chỗ. Bắt buộc gọi trước khi nói ra số tiền.',
-    parameters: { type: 'object', properties: {} },
-    schema: z.object({}),
-    run: getPricing,
-  },
-  {
     name: 'estimate_idle_fee',
-    description: 'Tính phí chiếm chỗ khi để xe lại sau khi sạc xong. Dùng khi tài xế hỏi để quên bao lâu thì mất bao nhiêu tiền.',
+    description: 'Tính phí chiếm chỗ khi để xe lại sau khi sạc xong. Chỉ dùng khi tài xế nói số phút hoặc số giờ; hỏi mức phí chung thì lấy từ <bang_gia>.',
     parameters: {
       type: 'object',
       properties: {
-        minutesAfterStop: { type: 'integer', description: 'Số phút từ lúc dừng sạc tới lúc rút súng, tính cả thời gian ân hạn' },
+        minutesAfterStop: { type: 'integer', description: 'Số phút từ lúc dừng sạc tới lúc rút súng, tính cả thời gian ân hạn. Phải là số tài xế nói, không tự nghĩ ra' },
       },
       required: ['minutesAfterStop'],
     },
@@ -205,7 +238,7 @@ const TOOLS = [
       'Tính số tiền phải nạp ít nhất khi ví đang âm hoặc gần hết. Chỉ dùng khi tài xế tự nói số dư trong câu hỏi; không nói thì gọi show_account_card.',
     parameters: {
       type: 'object',
-      properties: { balanceVnd: { type: 'integer', description: 'Số dư tài xế nói, đơn vị đồng. Ví âm thì là số âm, ví dụ -30000' } },
+      properties: { balanceVnd: { type: 'integer', description: 'Số dư tài xế nói trong câu hỏi, đơn vị đồng. Ví âm thì là số âm. Không tự nghĩ ra' } },
       required: ['balanceVnd'],
     },
     schema: z.object({ balanceVnd: z.number().int().min(-1000000).max(rules.WALLET_MAX_BALANCE_VND) }),
@@ -259,4 +292,4 @@ const runTool = async (name, args, ctx) => {
   return tool.run(parsed.data, ctx);
 };
 
-module.exports = { DECLARATIONS, runTool };
+module.exports = { DECLARATIONS, getPricing, runTool };
