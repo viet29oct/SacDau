@@ -481,10 +481,10 @@ h1 { line-height: 1.12; }
 /* Form */
 .field__label { font-weight: 600; color: var(--color-ink-2); }
 .field__input {
-  border: 0; border-radius: var(--radius-control); background: var(--color-paper-3); box-shadow: inset 0 0 0 1px #d4ddd2;
+  border: 0; border-radius: var(--radius-control); background: var(--color-paper-3); box-shadow: inset 0 0 0 1px var(--color-field);
   outline: 0; transition: box-shadow 0.2s ease, background-color 0.2s ease;
 }
-.field__input:hover { background: #fbfdfa; box-shadow: inset 0 0 0 1px #b9c7b7; }
+.field__input:hover { background: #fbfdfa; box-shadow: inset 0 0 0 1px var(--color-muted); }
 .field__input:focus-visible { box-shadow: inset 0 0 0 2px var(--color-accent), 0 0 0 4px rgb(18 161 80 / 0.15); }
 .field__input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--color-error); }
 .field__input::placeholder { color: var(--color-muted); opacity: 1; }
@@ -531,6 +531,7 @@ h1 { line-height: 1.12; }
 
 /* Hộp thoại và chân trang */
 .dialog__panel { border-radius: var(--radius-panel); }
+@media (max-width: 40rem) { .dialog__actions .btn { flex: 1 1 auto; } }
 .site-foot { border-top: 0; background: var(--color-paper-2); }
 .site-foot__legal { border-top: 1px solid var(--color-line); }
 .site-foot__link:hover { color: var(--color-green-2); }

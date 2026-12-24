@@ -1,3 +1,5 @@
+export const ROLE_LABEL = { driver: 'Tài xế', owner: 'Quản lý trạm', admin: 'Quản trị viên' };
+
 const DASHBOARD_BY_ROLE = {
   driver: '/driver-dashboard',
   owner: '/station-dashboard',

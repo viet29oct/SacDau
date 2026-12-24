@@ -153,15 +153,15 @@
 }
 
 .st-pin--free {
-  background: var(--color-green-2);
+  background: var(--state-free);
 }
 
 .st-pin--busy {
-  background: #9a4a00;
+  background: var(--state-busy);
 }
 
-.st-pin--down {
-  background: var(--color-muted);
+.st-pin--off {
+  background: var(--state-off);
 }
 
 .st-pin--active {
@@ -189,15 +189,15 @@
 }
 
 .st-pin--free .st-pin__pulse {
-  border-color: var(--color-green-2);
+  border-color: var(--state-free);
 }
 
 .st-pin--busy .st-pin__pulse {
-  border-color: #9a4a00;
+  border-color: var(--state-busy);
 }
 
-.st-pin--down .st-pin__pulse {
-  border-color: var(--color-muted);
+.st-pin--off .st-pin__pulse {
+  border-color: var(--state-off);
 }
 
 /* Ghim gộp: cỡ hộp phải khớp CLUSTER_SIZE trong StationMap.jsx */
@@ -226,15 +226,15 @@
 }
 
 .st-cluster--free {
-  border-color: var(--color-green-2);
+  border-color: var(--state-free);
 }
 
 .st-cluster--busy {
-  border-color: #9a4a00;
+  border-color: var(--state-busy);
 }
 
-.st-cluster--down {
-  border-color: var(--color-muted);
+.st-cluster--off {
+  border-color: var(--state-off);
 }
 
 @keyframes st-pulse {
@@ -278,7 +278,15 @@
   font-style: normal;
   font-size: 0.75rem;
   font-weight: 700;
-  color: #0b6b36;
+  color: var(--state-free);
+}
+
+.st-mk--busy .st-pin__tag i {
+  color: var(--state-busy);
+}
+
+.st-mk--off .st-pin__tag i {
+  color: var(--state-off);
 }
 
 @keyframes st-fade-up {
@@ -441,15 +449,19 @@
 }
 
 .st-dot--free {
-  background: var(--color-green-2);
+  background: var(--state-free);
 }
 
 .st-dot--busy {
-  background: #9a4a00;
+  background: var(--state-busy);
 }
 
 .st-dot--down {
-  background: var(--color-muted);
+  background: var(--state-down);
+}
+
+.st-dot--off {
+  background: var(--state-off);
 }
 
 /* Vùng trống (chỉ admin): đỏ để tách khỏi cam "Đang bận" */
@@ -700,17 +712,17 @@
 }
 
 .st-row__avail--free {
-  color: #0b6b36;
+  color: var(--state-free);
   font-weight: 700;
 }
 
 .st-row__avail--busy {
-  color: #9a4a00;
+  color: var(--state-busy);
   font-weight: 700;
 }
 
-.st-row__avail--down {
-  color: #49574e;
+.st-row__avail--off {
+  color: var(--state-off);
 }
 
 .st-row__chev {
@@ -822,18 +834,18 @@
 }
 
 .st-pill--free {
-  background: rgb(221 243 228 / 0.95);
-  color: #0b6b36;
+  background: var(--state-free-bg);
+  color: var(--state-free);
 }
 
 .st-pill--busy {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--state-busy-bg);
+  color: var(--state-busy);
 }
 
-.st-pill--down {
-  background: #eef1ef;
-  color: #4f5c54;
+.st-pill--off {
+  background: var(--state-off-bg);
+  color: var(--state-off);
 }
 
 .st-pill--link {
@@ -933,15 +945,15 @@
 }
 
 .st-port__status--free {
-  color: #0b6b36;
+  color: var(--state-free);
 }
 
 .st-port__status--busy {
-  color: #92400e;
+  color: var(--state-busy);
 }
 
 .st-port__status--down {
-  color: #4f5c54;
+  color: var(--state-down);
 }
 
 .st-port__reason {

@@ -40,10 +40,13 @@ export default function AuthGateModal({ open, onClose }) {
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="auth-gate-title">Cần đăng nhập</h2>
-        <p>Bạn cần đăng nhập để vào khu vực này của hệ thống.</p>
+        <p>Bạn cần đăng nhập để vào khu vực này của hệ thống. Chưa có tài khoản tài xế thì đăng ký trước.</p>
         <div className="dialog__actions">
           <button type="button" onClick={onClose} className="btn">
             Đóng
+          </button>
+          <button type="button" onClick={() => navigate('/register')} className="btn">
+            Đăng ký
           </button>
           <button
             type="button"

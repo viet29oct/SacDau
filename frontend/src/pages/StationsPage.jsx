@@ -469,7 +469,7 @@ export default function StationsPage() {
             Đang bận
           </span>
           <span className="st-legend__item">
-            <i className="st-dot st-dot--down" aria-hidden="true" />
+            <i className="st-dot st-dot--off" aria-hidden="true" />
             Ngừng / mất kết nối
           </span>
           {isAdmin && showGaps && gaps && (
@@ -728,7 +728,7 @@ export default function StationsPage() {
             ) : (
               <ul className="st-list" aria-label="Danh sách trạm sạc">
                 {visible.map((st) => {
-                  const isDim = st.free === 0 || st.tone === 'down';
+                  const isDim = st.free === 0 || st.tone === 'off';
                   const isActive = st.id === selectedId;
                   const metaParts = [
                     `${st.free}/${st.total} cổng trống`,

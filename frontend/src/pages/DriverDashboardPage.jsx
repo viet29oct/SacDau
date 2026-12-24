@@ -348,7 +348,7 @@ export default function DriverDashboardPage() {
                       <td className="dv-tbl__opt">{when}</td>
                       <td className="dv-tbl__opt dv-tbl__num">{kwh(s.energyKwh)} kWh</td>
                       <td className="dv-tbl__num">{cancelled ? 'Không trừ tiền' : <b>{vnd(s.cost)}</b>}</td>
-                      <td><span className={`dv-tag ${cancelled ? 'dv-tag--debt' : 'dv-tag--paid'}`}>{END_REASON_LABEL[s.endReason] ?? '—'}</span></td>
+                      <td><span className={`dv-tag ${cancelled ? 'dv-tag--off' : 'dv-tag--paid'}`}>{END_REASON_LABEL[s.endReason] ?? '—'}</span></td>
                     </tr>
                   );
                 })}

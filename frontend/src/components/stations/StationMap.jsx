@@ -113,7 +113,7 @@ function StationMarkers({ points, icons, selectedId, onSelect }) {
       singles: points.filter((s) => !hidden.has(s.id)),
       clusters: clustered.map((g) => {
         const tones = g.ids.map((id) => icons.get(id).tone);
-        const tone = ['free', 'busy'].find((t) => tones.includes(t)) ?? 'down';
+        const tone = ['free', 'busy'].find((t) => tones.includes(t)) ?? 'off';
         const freeStations = tones.filter((t) => t === 'free').length;
         return {
           key: g.ids.join('-'),

@@ -417,7 +417,7 @@ export default function ChargePage() {
           <p id="ch-port-h" className="dv-eyebrow ch-eyebrow--units">
             Công suất tối đa {port.maxPowerKw ?? '—'} kW · {port.pricePerKwh == null ? '—' : vnd(port.pricePerKwh)}/kWh
           </p>
-          <p className={`dv-chip${ps.tone === 'down' ? ' dv-chip--warn' : ''}`}>{ps.text}</p>
+          <p className={`dv-chip dv-chip--${ps.tone}`}>{ps.text}</p>
         </div>
         {port.nextPrice && (
           <p className="dv-hero__note">Từ {hhmm(port.nextPrice.from)} giá {vnd(port.nextPrice.pricePerKwh)}/kWh, điện sạc sau giờ đó tính giá mới</p>
