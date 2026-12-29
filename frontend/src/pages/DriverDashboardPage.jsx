@@ -11,7 +11,9 @@ import {
   getConfigOrDefault,
   getMyBookings,
   getMySessions,
+  getPortByCode,
   getWallet,
+  idleFeeCutoff,
   idleGraceLeftMs,
   runningCost,
 } from '../api/charging';
@@ -41,6 +43,9 @@ function dayLabel(d, now) {
   const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(year, month - 1, day).getDay()];
   return `${wd} ${day}/${month}`;
 }
+
+const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+const hhmm = (t) => vnTime.format(new Date(t));
 
 const mmss = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -94,11 +99,13 @@ function useScrollReveal(ref, trigger) {
 
 
 // Dòng phí chiếm chỗ, cùng cách tính với thẻ "finished" ở trang sạc
-function idleFee(session, now, config) {
+function idleFee(session, now, config, cutoff) {
   if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return { text: 'Không tính phí chiếm chỗ', counting: false };
-  const left = idleGraceLeftMs(session, now.getTime(), config.idleGraceMinutes);
+  const left = idleGraceLeftMs(session, cutoff ?? now.getTime(), config.idleGraceMinutes);
+  if (left > 0 && cutoff) return { text: 'Trụ mất kết nối, chưa tính phí chiếm chỗ', counting: false };
   if (left > 0) return { text: `Sau ${mmss(left)} sẽ tính phí chiếm chỗ ${vnd(config.idleFeePerMin)}/phút`, counting: true };
   const fee = Math.min(Math.floor(-left / 60000) * config.idleFeePerMin, config.idleFeeCap);
+  if (cutoff) return { text: `Trụ mất kết nối, phí chiếm chỗ tạm tính ${vnd(fee)} (tới ${hhmm(cutoff)})`, counting: false };
   return { text: `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(config.idleFeeCap)})`, counting: false };
 }
 
@@ -108,6 +115,7 @@ export default function DriverDashboardPage() {
   const [wallet, setWallet] = useState(null);
   const [config, setConfig] = useState(FALLBACK_CONFIG);
   const [bookings, setBookings] = useState([]);
+  const [port, setPort] = useState(null); // cổng đang chờ rút súng
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState('');
   const [alerts, setAlerts] = useState([]);
@@ -153,6 +161,17 @@ export default function DriverDashboardPage() {
   else if (open?.state === 'finished') kind = 'finished';
   else if (hold) kind = 'held';
   else if (ready && balance < config.minBalance) kind = 'low';
+
+  const waitingCode = kind === 'finished' ? open.portCode : null;
+  const readPort = useCallback(() => {
+    if (waitingCode) getPortByCode(waitingCode).then((r) => setPort(r.port)).catch(() => {});
+  }, [waitingCode]);
+  useEffect(readPort, [readPort]);
+  useSocketResync(readPort);
+  useSocketEvent('port:update', ({ portId, online }) => {
+    // Đọc lại chứ không lấy recordedAt: lúc mất mạng nó trễ hơn bản tin cuối ít nhất 60 giây
+    if (waitingCode && portId === open.portId && port?.online !== online) readPort();
+  });
 
   const now = useNow(kind === 'finished' || kind === 'held' ? 1000 : 30e3);
   useScrollReveal(historyRef, ready ? kind : '');
@@ -234,7 +253,7 @@ export default function DriverDashboardPage() {
       break;
     }
     case 'finished': {
-      const fee = idleFee(open, now, config);
+      const fee = idleFee(open, now, config, port?.id === open.portId ? idleFeeCutoff(port) : null);
       title = <>Đã dừng sạc, hãy <em>rút súng</em></>;
       hero = (
         <section className="dv-hero dv-hero--ready" aria-labelledby="dv-hero-h">
