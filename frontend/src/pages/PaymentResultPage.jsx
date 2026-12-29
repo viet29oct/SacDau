@@ -161,10 +161,10 @@ function TopupResult({ status, txnRef }) {
   if (view === 'login') primary = <Link to="/login" state={{ from: location }} className="btn btn--primary pr-cta">Đăng nhập</Link>;
   else if (view === 'checking' || view === 'waiting') {
     primary = null;
-    secondary = back ? <Link to={back} className="pr-link">Quay lại trang sạc</Link> : <Link to="/vi" className="pr-link">Về ví</Link>;
+    secondary = back ? <Link to={back} className="btn pr-cta">Quay lại trang sạc</Link> : <Link to="/vi" className="btn pr-cta">Về ví</Link>;
   } else if (view === 'slow' || view === 'error') {
     primary = <button type="button" className="btn btn--primary pr-cta" onClick={sessionError ? recheckSession : () => setRetry((n) => n + 1)}>Kiểm tra lại</button>;
-    secondary = <Link to="/vi" className="pr-link">Về ví</Link>;
+    secondary = <Link to="/vi" className="btn pr-cta">Về ví</Link>;
   }
 
   return (
@@ -206,7 +206,7 @@ function PlainResult({ status, reason }) {
           {!authLoading && (
             <div className="pr-actions">
               <Link to={isDriver ? '/vi' : '/'} className="btn btn--primary pr-cta">{isDriver ? 'Về ví' : 'Về trang chủ'}</Link>
-              {isDriver && <Link to="/lich-su" className="pr-link">Xem lịch sử</Link>}
+              {isDriver && <Link to="/lich-su" className="btn pr-cta">Xem lịch sử</Link>}
             </div>
           )}
         </section>

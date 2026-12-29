@@ -190,11 +190,29 @@ describe('GET /reports/revenue', () => {
 });
 
 describe('GET /reports/usage', () => {
-  it('quản lý trạm chỉ thấy trạm mình (tính cả phiên trái phép)', async () => {
+  it('quản lý trạm chỉ thấy trạm mình, không đếm phiên không có tài khoản', async () => {
     const { st1 } = await seed();
     const res = await request(app).get('/reports/usage').set('Authorization', `Bearer ${st1.owner.accessToken}`);
-    expect(res.body.data.byStation).toEqual([{ stationId: st1.stationId, stationName: 'Trạm test', count: 2 }]);
-    expect(res.body.data.byHour.reduce((sum, h) => sum + h.count, 0)).toBe(2);
+    expect(res.body.data.byStation).toEqual([{ stationId: st1.stationId, stationName: 'Trạm test', count: 1 }]);
+    expect(res.body.data.byHour.reduce((sum, h) => sum + h.count, 0)).toBe(1);
+  });
+
+  it('số lượt khớp số phiên của báo cáo doanh thu khi có phiên đang chạy và phiên huỷ', async () => {
+    const { st1, driver } = await seed();
+    for (const state of ['charging', 'cancelled']) {
+      const id = await insertSession({ portId: st1.portId, userId: driver.user.id, energy: 0, energyCost: 0 });
+      await pool.query('UPDATE charging_sessions SET state = $1, ended_at = $2 WHERE id = $3', [
+        state,
+        state === 'charging' ? null : new Date(),
+        id,
+      ]);
+    }
+    const admin = await createAdmin();
+    const get = async (path) =>
+      (await request(app).get(`/reports/${path}`).set('Authorization', `Bearer ${admin.accessToken}`)).body.data;
+    const { byHour } = await get('usage');
+    expect(byHour.reduce((sum, h) => sum + h.count, 0)).toBe(2);
+    expect((await get('revenue')).totalSessions).toBe(2);
   });
 });
 

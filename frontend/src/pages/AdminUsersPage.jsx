@@ -5,6 +5,7 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import PasswordInput from '../components/auth/PasswordInput';
 import { ROLE_LABEL } from '../utils/roleDashboard';
+import { plain } from '../utils/text';
 import '../styles/ops.css';
 
 const EMPTY_FORM = { name: '', email: '', password: '' };
@@ -14,6 +15,7 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [roleFilter, setRoleFilter] = useState('owner');
+  const [search, setSearch] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
   const [formDone, setFormDone] = useState('');
@@ -40,6 +42,7 @@ export default function AdminUsersPage() {
       const created = await api.post('/users', { ...form, email: form.email.trim(), role: 'owner' });
       setUsers((list) => [...list, created]);
       setForm(EMPTY_FORM);
+      setSearch(''); // còn chữ tìm cũ thì tài khoản vừa tạo có thể bị ẩn
       setFormDone(`Đã tạo tài khoản quản lý ${created.name}. Phân công trạm ở trang "Trạm & cổng".`);
     } catch (err) {
       setFormError(err.message);
@@ -89,7 +92,9 @@ export default function AdminUsersPage() {
 
   const ownerCount = users.filter((u) => u.role === 'owner').length;
   const driverCount = users.filter((u) => u.role === 'driver').length;
-  const shown = users.filter((u) => roleFilter === 'all' || u.role === roleFilter);
+  const inRole = users.filter((u) => roleFilter === 'all' || u.role === roleFilter);
+  const needle = plain(search.trim());
+  const shown = inRole.filter((u) => plain(`${u.name} ${u.email}`).includes(needle));
 
   return (
     <div className="ops-page">
@@ -171,14 +176,34 @@ export default function AdminUsersPage() {
                 </button>
               ))}
             </div>
+            <input
+              id="user-search"
+              type="search"
+              aria-label="Tìm tài khoản"
+              placeholder="Tìm tên, email"
+              autoComplete="off"
+              className="field__input ops-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
           {error && (
             <p className="ops-banner ops-banner--err ops-banner--inset" role="alert">
               {error}
             </p>
           )}
-          {shown.length === 0 ? (
+          {inRole.length === 0 ? (
             <p className="ops-empty">Chưa có tài khoản nào.</p>
+          ) : shown.length === 0 ? (
+            <div className="ops-empty">
+              <p>
+                Không có tài khoản nào khớp &quot;{search.trim()}&quot;
+                {roleFilter !== 'all' && ` trong mục ${ROLE_LABEL[roleFilter]}`}.
+              </p>
+              <Button variant="secondary" className="btn--sm" onClick={() => setSearch('')}>
+                Xoá tìm kiếm
+              </Button>
+            </div>
           ) : (
             <div className="ops-table-wrap">
               <table className="ops-table">

@@ -135,7 +135,7 @@ Các mốc CSS: 640px, 760px (landing), 960px (menu), 1024px, 1100px (landing).
 | S13 | `/admin/users` | → `/login` | → `/` | → `/` | ✓ | `AdminUsersPage` |
 | S14 | `/admin/stations` | → `/login` | → `/` | → `/` | ✓ | `AdminStationsPage` |
 | S15 | `/reports` | → `/login` | → `/` | ✓ | ✓ thêm "Tiền nạp ví" | `ReportsPage` |
-| S16 | Trợ lý, nằm trên `/driver-dashboard` và `/stations` | — | ✓ | — | — | `ChatAssistant` |
+| S16 | Trợ lý, nổi ở mọi trang của tài xế (đặt trong `Layout`), chuyển trang vẫn giữ khung chat | — | ✓ | — | — | `ChatAssistant` |
 | S17 | Thanh điều hướng của S06–S15 | — | ✓ | ✓ | ✓ | `Navbar` |
 
 Chưa đăng nhập mà mở trang cần quyền: về `/login`, đăng nhập xong quay lại đúng trang đó. Sai vai trò: về `/`, không có thông báo.
@@ -168,7 +168,7 @@ Chạy cho từng màn hình ở từng viewport. Mục 2.2 chỉ ghi phần ri�
 | Mã | Kiểm gì | Đạt khi |
 |---|---|---|
 | **LAY-1** | Tràn ngang | Hàm bên dưới trả mảng rỗng |
-| **LAY-2** | Chồng chéo | Không chữ hay nút nào bị phần tử khác che, kể cả thanh điều hướng dính trên cùng và nút "Hỏi trợ lý" nổi ở góc dưới |
+| **LAY-2** | Chồng chéo | Không chữ hay nút nào bị phần tử khác che, kể cả thanh điều hướng dính trên cùng và nút "Hỏi trợ lý" nổi (T, D: góc dưới; M: trên thanh đầu trang) |
 | **LAY-3** | Cuộn hết trang | Nút cuối cùng vẫn bấm được, không nằm dưới thanh nổi |
 | **LAY-4** | Tên dài | Thử hai mức: tên trạm 29 ký tự (dài nhất trong DB dev, vd `Trạm sạc Omoda & Jaecoo BN039`) và khoảng 70 ký tự (backend cho nhập tới 200); họ tên 100 ký tự (mức tối đa). Xuống dòng hoặc cắt gọn, không đẩy vỡ khung. Lỗi chỉ có ở mức 70 ký tự thì xếp Minor |
 | **LAY-5** | Nhiều dữ liệu | Chạy S11, S12, S14, S15 với 47 trạm như DB dev, không chỉ 2–3 trạm |
@@ -315,10 +315,10 @@ Thẻ lớn chỉ hiện **một** trạng thái, ưu tiên từ trên xuống. 
 
 | Nhóm | Kiểm |
 |---|---|
-| Layout & Visual | Số lớn (`3,200 / 11,904 kWh`) không vỡ dòng ở M, S. Thanh tiến độ không quá 100% |
+| Layout & Visual | Số lớn (`3,200 / 11,904 kWh`) không vỡ dòng ở M, S. Thanh tiến độ không quá 100%. Trên 960px có cột phải: giá ba khung giờ của trụ (khung đang áp dụng tô sáng) và các bước sạc (bước hiện tại tô sáng); màn nhỏ hơn thì hai thẻ này nằm dưới thẻ chính |
 | Typography & Copy | Câu theo `endReason` khớp `LUONG_NGHIEP_VU.md` mục 5, 6 |
 | Interactive & States | Đủ các thẻ ở bảng dưới. "Bắt đầu sạc" khoá khi: cổng bảo trì, mất kết nối, lỗi, đang có phiên, người khác giữ, số tiền < 1.000đ, số dư < 20.000đ |
-| Forms & Validation | Mở trang: ô điền sẵn mức nhỏ hơn giữa số dư và `defaultAmountLimit`; sạc xong bấm "Xong" thì điền lại theo số dư mới (R12). Dưới ô ghi lại số đã định dạng (R13). Trống hoặc `999`: "Tối thiểu 1.000đ" gắn đúng ô (`aria-invalid`, `aria-describedby`). `1000.5`: "Số tiền phải là số nguyên". Lớn hơn số dư: "Số dư chỉ đủ …, trụ sẽ dừng ở mức này" và vẫn bấm được. Nút nhanh đổi `aria-pressed` |
+| Forms & Validation | Mở trang: ô điền sẵn mức nhỏ hơn giữa số dư và `defaultAmountLimit`; sạc xong bấm "Xong" thì điền lại theo số dư mới (R12). Ô nhập chỉ hiện khi bấm "Khác" hoặc số điền sẵn không trùng nút nhanh; số tự chấm hàng nghìn khi gõ, `162.500` là 162500 (R13). Trống: nút "Bắt đầu sạc" khoá, chưa báo lỗi. `999`: "Tối thiểu 1.000đ" gắn đúng ô (`aria-invalid`, `aria-describedby`). Lớn hơn số dư: "Số dư chỉ đủ …, trụ sẽ dừng ở mức này" và vẫn bấm được. Nút nhanh đổi `aria-pressed` |
 | Data & Network | Mã sai: "Không tìm thấy mã cổng ABC." + "Nhập lại mã". `/config` lỗi: dùng số mặc định, trang vẫn chạy. Mất WebSocket lúc `starting` hoặc chờ dừng: hỏi `GET /sessions/:id` mỗi 5 giây |
 | Navigation | `/sac/st01-1` chữ thường vẫn chạy. F5 lúc đang sạc: hiện lại đúng phiên. Đang có phiên ở trụ khác: "Bạn đang có phiên ở trụ …" + link |
 | Accessibility | Bắt đầu và dừng được bằng bàn phím. Đếm ngược mỗi giây có `aria-live="off"`, trình đọc màn hình không đọc lại từng giây; lúc hết giờ chuyển sang tính phí thì vẫn đọc (Q30) |
@@ -363,7 +363,7 @@ Lỗi khi bấm "Bắt đầu sạc":
 |---|---|
 | Layout & Visual | Nhóm "Đang diễn ra" đứng đầu, sau đó "Tháng M/YYYY" mới nhất trước. Phiên huỷ làm mờ. M: ẩn cột Ngày, Điện |
 | Typography & Copy | Phiên huỷ: "Không trừ tiền" và lý do + "không trừ tiền" |
-| Interactive & States | Bấm dòng hoặc nút `Phiên #<id>` đều mở/đóng, không bị mở rồi đóng ngay. Mở được nhiều dòng cùng lúc. "Xem chi tiết" mở thêm. Rỗng: "Chưa có phiên sạc nào" + "Nhập mã cổng" |
+| Interactive & States | Bấm dòng hoặc nút `Phiên #<id>` đều mở/đóng, không bị mở rồi đóng ngay. Mở được nhiều dòng cùng lúc. "Xem chi tiết" mở thêm. Rỗng: "Chưa có phiên sạc nào" + "Nhập mã cổng". Ô tìm kiếm không cần dấu, lọc ngay khi gõ; "Bộ lọc" (trạng thái, từ ngày, đến ngày) chỉ có tác dụng khi bấm "Áp dụng", nút ghi số điều kiện đang lọc. Phiên đang diễn ra không bị lọc. Không khớp: "Không có phiên nào khớp." + "Xoá tìm kiếm và bộ lọc" |
 | Data & Network | Tổng tiền = Tiền điện + Phí chiếm chỗ. Phiên qua 2 khung giờ: có từng dòng "Giờ …" và cộng lại đúng Tiền điện |
 | Navigation | Link mã cổng ở phiên đang diễn ra mở `/sac/<mã>` |
 | Accessibility | `aria-expanded` đổi theo trạng thái |
@@ -387,9 +387,9 @@ Lỗi khi bấm "Bắt đầu sạc":
 |---|---|
 | Layout & Visual | M: ô chọn trạm với tên dài không rộng hơn màn (Q01); 4 ô số liệu xếp 2×2; bảng sự cố không cuộn ngang, cổng, giờ, chi tiết, trạng thái nằm ở dòng phụ dưới tên sự cố (R08, R09) |
 | Typography & Copy | Lý do viết cho nhân viên: "Khách dừng", không phải "Bạn dừng". Khu "Phiên cần kiểm tra" có câu hướng dẫn; khi phiên đang sạc thì thêm một câu, admin và owner khác nhau |
-| Interactive & States | Có phiên chưa kết thúc mà "Cần kiểm tra" thì khu "Phiên cần kiểm tra" đứng trước ô số liệu, phiên đó không hiện lại ở "Phiên sạc" (R08); kết quả của nút bấm trong khu này hiện ngay dưới khu. Đổi trạm: "Phiên sạc" ghi "Đang tải…" và ba ô số liệu theo phiên ghi "—" tới khi có dữ liệu trạm mới; tải lỗi thì ghi "Chưa tải được phiên sạc của trạm này." (Q39). "Dừng phiên" xong thành "Đang dừng…". Mất WebSocket: nhãn "Cập nhật trực tiếp" đổi thành "Dữ liệu lúc HH:MM", nối lại thì đổi về. Sự cố: "Chưa đóng"/"Đã đóng". Không có trạm: "Bạn chưa được phân công quản lý trạm nào…" |
+| Interactive & States | Có phiên chưa kết thúc mà "Cần kiểm tra" thì khu "Phiên cần kiểm tra" đứng trước ô số liệu, phiên đó không hiện lại ở "Phiên sạc" (R08); kết quả của nút bấm trong khu này hiện ngay dưới khu. Đổi trạm: "Phiên sạc" ghi "Đang tải…" và ba ô số liệu theo phiên ghi "—" tới khi có dữ liệu trạm mới; tải lỗi thì ghi "Chưa tải được phiên sạc của trạm này." (Q39). "Dừng phiên" xong thành "Đang dừng…". Mất WebSocket: nhãn "Cập nhật trực tiếp" đổi thành "Dữ liệu lúc HH:MM", nối lại thì đổi về. Sự cố: "Chưa đóng"/"Đã đóng". Không có trạm: "Bạn chưa được phân công quản lý trạm nào…". Ô chọn trạm: mở ra có ô tìm và 10 trạm đầu, "Xem thêm" ra 10 trạm nữa; Enter chọn trạm đầu tiên khớp, Esc hoặc bấm ra ngoài thì đóng. Phiên đã kết thúc: hiện 10, có "Xem thêm", tìm kiếm và "Bộ lọc" (cổng, trạng thái, ngày) tìm trong mọi phiên của trạm; đổi trạm thì bỏ lọc |
 | Forms & Validation | Đổi trạm khi form "Đóng sự cố" hoặc "Đóng tay" đang mở: form phải đóng. Hai form này mở ra thì focus ở ô đầu, lỗi khi gửi hiện ngay trong form (Q40); "Thôi" chỉ đóng form đang bấm và trả focus về nút đã mở nó. Ghi chú toàn dấu cách: "Hãy nhập ghi chú". "Đóng tay" chỉ admin thấy, khi phiên đang sạc và cổng offline hoặc "Cần kiểm tra"; số kWh ngoài khoảng thì báo kèm khoảng được phép (Q41) |
-| Data & Network | "Doanh thu hôm nay", "Phiên sạc hôm nay" khớp `/reports` cùng ngày, cùng trạm. `port:update`, `session:update` đổi thẻ không cần F5 |
+| Data & Network | "Doanh thu hôm nay", "Phiên sạc hôm nay" khớp `/reports` cùng ngày, cùng trạm. owner thấy thêm "Bạn được nhận hôm nay" (`partnerShare`) và tiền nhận trên mỗi kWh ở từng cổng; admin không thấy. `port:update`, `session:update` đổi thẻ không cần F5 |
 | Navigation | Trạm đang chọn không giữ khi F5 |
 | Accessibility | Hộp xác nhận là `window.confirm` (mục 2.3) |
 
@@ -398,7 +398,7 @@ Lỗi khi bấm "Bắt đầu sạc":
 | Nhóm | Kiểm |
 |---|---|
 | Layout & Visual | M: bảng không cuộn ngang; email, trạng thái, vai trò nằm ở dòng phụ dưới tên (R09) |
-| Interactive & States | Lọc Quản lý trạm / Tài xế / Tất cả, mặc định Quản lý trạm. Dòng admin và dòng của chính mình không có nút Khoá |
+| Interactive & States | Lọc Quản lý trạm / Tài xế / Tất cả, mặc định Quản lý trạm. Ô tìm theo tên, email (không cần dấu) tìm trong mục đang chọn. Dòng admin và dòng của chính mình không có nút Khoá |
 | Forms & Validation | Tạo xong form trống lại, hiện "Đã tạo tài khoản quản lý …". Email trùng: "Email đã được sử dụng", form giữ dữ liệu |
 | Data & Network | Khoá quản lý đang giữ trạm: "Quản lý đang phụ trách trạm, hãy phân công trạm cho người khác trước", hiện trong thẻ danh sách. `/users` lỗi: câu lỗi + "Thử lại", không ghi "Chưa có tài khoản nào." (Q16) |
 | Nhóm khác | Theo mục 2.1 |
@@ -408,7 +408,7 @@ Lỗi khi bấm "Bắt đầu sạc":
 | Nhóm | Kiểm |
 |---|---|
 | Layout & Visual | T, M (≤ 1024px): bảng giá và form tạo trạm gập sẵn, mở trang là thấy "Danh sách trạm" (R11); D, L mở sẵn. M: bảng giá cuộn ngang trong khung. Bản in QR (giả lập `media: print`): chỉ còn lưới mã QR, không có thanh điều hướng và nút |
-| Interactive & States | Mỗi lần mở 1 trạm. Tìm không dấu: gõ `binh` ra "Bình". Không khớp: `Không có trạm nào khớp "…"` + "Xoá tìm kiếm". Câu báo của từng trạm (đã lưu, đã tạo, đã giao, đã ngừng, lỗi) hiện trong chi tiết của trạm đó; lúc có kết quả mà dòng đã gập hoặc không còn khớp ô tìm kiếm thì câu báo hiện ở đầu "Danh sách trạm" |
+| Interactive & States | Hiện 10 trạm đầu, "Xem thêm" ra 10 trạm nữa; ô tìm kiếm vẫn tìm trong mọi trạm; trạm vừa tạo hoặc vừa sửa luôn hiện. Mỗi lần mở 1 trạm. Tìm không dấu: gõ `binh` ra "Bình". Không khớp: `Không có trạm nào khớp "…"` + "Xoá tìm kiếm". Câu báo của từng trạm (đã lưu, đã tạo, đã giao, đã ngừng, lỗi) hiện trong chi tiết của trạm đó; lúc có kết quả mà dòng đã gập hoặc không còn khớp ô tìm kiếm thì câu báo hiện ở đầu "Danh sách trạm" |
 | Forms & Validation | Tạo trạm: bắt buộc tên, mã, toạ độ; 1–10 cổng; chia đối tác 0–50. Mã chữ thường: "Mã trạm chỉ gồm chữ in hoa, số và dấu gạch dưới". Mã trùng: "code trạm đã tồn tại" `[NEEDS_CONFIRMATION]` câu có chữ Anh. Công suất 0: "Công suất phải lớn hơn 0 và không quá 360 kW". Bậc giá để trống: "Hãy nhập đủ công suất và giá của từng bậc" |
 | Data & Network | Giá dưới giá sàn: câu lỗi nêu bậc hoặc trạm, khung giờ, giá tối thiểu; **bảng giá trên server không đổi** (F5 kiểm). Ngừng trạm còn phiên: "Trạm còn phiên đang sạc hoặc lượt giữ trụ…". Bảng giá tải lỗi: chỉ có câu lỗi và "Thử lại", không có "Thêm bậc", "Lưu bảng giá" (Q32) |
 | Navigation | Link trong mã QR là `<origin>/sac/<mã cổng>`, quét ra mở đúng trang |
@@ -419,9 +419,9 @@ Lỗi khi bấm "Bắt đầu sạc":
 | Nhóm | Kiểm |
 |---|---|
 | Layout & Visual | Biểu đồ 24 cột không vỡ ở M. Số tiền tới hàng tỉ không tràn ô. Trong một bảng, thanh dài gấp đôi nghĩa là số gấp đôi (Q33). M: kWh, phần đối tác, phần công ty ở dòng phụ dưới tên trạm |
-| Interactive & States | Mỗi bảng theo trạm hiện 10 trạm đầu, trên 10 thì có "Xem tất cả … trạm" / "Thu gọn" (R07). Rỗng: "Chưa có phiên sạc nào trong khoảng này.", "Chưa có doanh thu.", "Chưa có lượt sạc." |
+| Interactive & States | Mỗi bảng theo trạm hiện 10 trạm đầu, trên 10 thì có "Xem tất cả … trạm" / "Thu gọn" (R07). Rỗng: "Chưa có phiên sạc nào trong khoảng này.", "Chưa có doanh thu.", "Chưa có lượt sạc.". "Xuất file Excel" tải `bao-cao-sacdau_<từ>_<đến>.xlsx` theo khoảng ngày đang xem, đủ mọi trạm kể cả khi bảng đang thu gọn |
 | Forms & Validation | Từ ngày > Đến ngày: "Ngày bắt đầu phải trước ngày kết thúc.", không gửi request |
-| Data & Network | Doanh thu = Phần đối tác + Phần công ty. Tổng các trạm = tổng chung (bấm "Xem tất cả" rồi mới cộng). owner không thấy "Tiền nạp ví". Mặc định 30 ngày gần nhất |
+| Data & Network | Doanh thu = Phần đối tác + Phần công ty. Tổng các trạm = tổng chung (bấm "Xem tất cả" rồi mới cộng). owner không thấy "Tiền nạp ví"; ô đầu và bảng theo trạm là "Bạn được nhận" (`partnerShare`), kèm mức chia hiện tại; mọi phiên có mức chia 0% thì ghi rõ vì sao 0đ. Mặc định 30 ngày gần nhất |
 | Nhóm khác | Theo mục 2.1 |
 
 #### S16 — Trợ lý

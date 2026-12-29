@@ -4,6 +4,7 @@ import Mascot from '../components/mascot/Mascot';
 import Input from '../components/ui/Input';
 import {
   BAND_LABEL,
+  bandTime,
   END_REASON_TEXT,
   FALLBACK_CONFIG,
   IDLE_FEE_REASONS,
@@ -91,6 +92,52 @@ function mayStillBePlugged({ endReason, finishedAt, endedAt }, port, seenUnplugg
   if (endReason === 'device_restart') return true;
   if (endReason === 'unplugged' || seenUnplugged) return false;
   return finishedAt === endedAt || !port.online || port.status !== 'idle';
+}
+
+const STEP_OF = { starting: 1, charging: 2, finished: 3, closed: -1, cancelled: -1 };
+
+// Cột phụ bên phải (điện thoại: nằm dưới thẻ chính): giá theo giờ của trụ và các bước sạc
+function ChargeInfo({ port, prices, config, state }) {
+  const step = state ? STEP_OF[state] : 0;
+  const hoursOf = (band) => config.priceBands.filter((b) => b.band === band).map(bandTime).join(', ') || 'Các giờ còn lại';
+  const steps = [
+    'Chọn số tiền rồi bấm "Bắt đầu sạc".',
+    'Cắm súng vào xe, chậm nhất 2 phút sau khi bấm.',
+    'Trụ tự dừng khi đủ số tiền đã chọn. Muốn dừng sớm thì bấm "Dừng", chỉ trả phần điện đã sạc.',
+    `Rút súng trong ${config.idleGraceMinutes} phút sau khi sạc xong. Quá giờ tính phí chiếm chỗ ${vnd(config.idleFeePerMin)}/phút, tối đa ${vnd(config.idleFeeCap)}.`,
+  ];
+  return (
+    <aside className="ch-info">
+      {prices && config.priceBands.length > 0 && (
+        <section className="dv-card" aria-labelledby="ch-price-h">
+          <h2 id="ch-price-h" className="dv-h2">Giá điện tại trụ này</h2>
+          <ul className="ch-prices">
+            {['offPeak', 'normal', 'peak'].map((band) => {
+              const active = prices[band] === port.pricePerKwh;
+              return (
+                <li key={band} className={active ? 'is-now' : undefined}>
+                  <span>
+                    <strong>{BAND_LABEL[band]}</strong>
+                    {active && <span className="dv-chip dv-chip--free">Đang áp dụng</span>}
+                    <small>{hoursOf(band)}</small>
+                  </span>
+                  <b>{vnd(prices[band])}/kWh</b>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <section className="dv-card" aria-labelledby="ch-steps-h">
+        <h2 id="ch-steps-h" className="dv-h2">Các bước sạc</h2>
+        <ol className="ch-steps">
+          {steps.map((text, i) => (
+            <li key={text} aria-current={i === step ? 'step' : undefined}>{text}</li>
+          ))}
+        </ol>
+      </section>
+    </aside>
+  );
 }
 
 function SessionCard({ session, config, lost, feeCutoff, remindUnplug, onStop, stopping, stopError, onReset }) {
@@ -183,7 +230,7 @@ function SessionCard({ session, config, lost, feeCutoff, remindUnplug, onStop, s
           <p className="dv-hero__note">Không trừ tiền.</p>
           <div className="dv-hero__actions">
             <button type="button" className="btn btn--primary dv-cta" onClick={onReset}>Thử lại</button>
-            <Link to="/sac" className="link">Chọn trụ khác</Link>
+            <Link to="/sac" className="btn dv-cta">Chọn trụ khác</Link>
           </div>
         </section>
       );
@@ -207,7 +254,7 @@ function SessionCard({ session, config, lost, feeCutoff, remindUnplug, onStop, s
           </dl>
           <div className="dv-hero__actions">
             <button type="button" className="btn btn--primary dv-cta" onClick={onReset}>Xong</button>
-            <Link to="/lich-su" className="link">Xem lịch sử</Link>
+            <Link to="/lich-su" className="btn dv-cta">Xem lịch sử</Link>
           </div>
         </section>
       );
@@ -225,6 +272,7 @@ export default function ChargePage() {
   const [loadError, setLoadError] = useState(null);
   const [activeId, setActiveId] = useState(null);
   const [amount, setAmount] = useState(String(FALLBACK_CONFIG.defaultAmountLimit));
+  const [customAmount, setCustomAmount] = useState(false); // đã bấm "Khác" để tự nhập
   const [busy, setBusy] = useState(false);
   const [startError, setStartError] = useState(null); // ApiError
   const [stopping, setStopping] = useState(false);
@@ -251,6 +299,7 @@ export default function ChargePage() {
       setConfig(cfg);
       if (!amountFilled.current) {
         amountFilled.current = true;
+        setCustomAmount(false);
         setAmount(String(Math.max(MIN_AMOUNT, Math.min(Number(wallet.balance) || 0, cfg.defaultAmountLimit))));
       }
       setData({ port: byCode.port, station: byCode.station, wallet, sessions, bookings });
@@ -405,7 +454,7 @@ export default function ChargePage() {
           <Mascot pose="thinking" size={128} flush />
           <p className="dv-hero__lead">Không tìm thấy mã cổng {code}.</p>
           <div className="dv-hero__actions">
-            <Link to="/sac" className="link">Nhập lại mã</Link>
+            <Link to="/sac" className="btn btn--primary dv-cta">Nhập lại mã</Link>
           </div>
         </section>
       </div>
@@ -454,17 +503,20 @@ export default function ChargePage() {
             <p className="dv-hero__heads-up" role="status">Trụ mất kết nối, số liệu tạm dừng</p>
           )
         )}
-        <SessionCard
-          session={session}
-          config={config}
-          lost={lost || !port.online}
-          feeCutoff={idleFeeCutoff(port)}
-          remindUnplug={mayStillBePlugged(session, port, unpluggedId === session.id)}
-          onStop={stop}
-          stopping={stopping}
-          stopError={stopError}
-          onReset={reset}
-        />
+        <div className="ch-cols">
+          <SessionCard
+            session={session}
+            config={config}
+            lost={lost || !port.online}
+            feeCutoff={idleFeeCutoff(port)}
+            remindUnplug={mayStillBePlugged(session, port, unpluggedId === session.id)}
+            onStop={stop}
+            stopping={stopping}
+            stopError={stopError}
+            onReset={reset}
+          />
+          <ChargeInfo port={port} prices={session.prices ?? port.prices} config={config} state={session.state} />
+        </div>
       </div>
     );
   }
@@ -506,6 +558,8 @@ export default function ChargePage() {
   const balance = Number(wallet.balance) || 0;
   const amountNum = Number(amount) || 0;
   const tooSmall = amountNum < MIN_AMOUNT;
+  // Số dư ít thì số điền sẵn không trùng nút nào, cũng tính là tự nhập
+  const isCustom = customAmount || !QUICK_AMOUNTS.includes(amountNum);
   const used = Math.min(amountNum, balance);
   const est = estimateCharge(used, port.pricePerKwh, port.maxPowerKw);
   const portBlocked = ps.tone === 'down' || port.status === 'charging' || port.status === 'finished' || heldByOther;
@@ -519,83 +573,114 @@ export default function ChargePage() {
   return (
     <div className="dv ch-page">
       {head}
-      <section className="dv-hero dv-hero--light" aria-labelledby="ch-port-h">
-        <div className="dv-hero__top">
-          <p id="ch-port-h" className="dv-eyebrow ch-eyebrow--units">
-            Công suất tối đa {port.maxPowerKw ?? '—'} kW · {port.pricePerKwh == null ? '—' : vnd(port.pricePerKwh)}/kWh
-          </p>
-          <p className={`dv-chip dv-chip--${ps.tone}`}>{ps.text}</p>
-        </div>
-        {port.nextPrice && (
-          <p className="dv-hero__note">Từ {hhmm(port.nextPrice.from)} giá {vnd(port.nextPrice.pricePerKwh)}/kWh, điện sạc sau giờ đó tính giá mới</p>
-        )}
-        <p className="dv-hero__note">
-          Số dư: {vnd(balance)} · <Link to={`/vi?from=${back}`} className="link">Nạp tiền</Link>
-        </p>
-        {heldByOther ? (
-          <p className="dv-hero__heads-up" role="status">Trụ đang được người khác giữ đến {hhmm(port.reservedUntil)}, hãy chọn trụ khác</p>
-        ) : mine ? (
-          <p className="dv-hero__note">
-            Bạn đang giữ trụ này đến {hhmm(myHold.endTime)} · <button type="button" className="dv-textbtn" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={cancelHold}>Huỷ giữ</button>
-          </p>
-        ) : (
-          myHold && <p className="dv-hero__note">Bạn đang giữ trụ {myHold.portCode}. Bắt đầu sạc ở đây thì lượt giữ đó tự huỷ.</p>
-        )}
-        {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
-
-        {lowBalance ? (
-          <div className="dv-confirm" role="alert">
-            <p className="dv-hero__lead">Số dư dưới {vnd(lowBalance.minBalance ?? config.minBalance)}</p>
-            <p className="dv-hero__note">Cần nạp ít nhất {money(lowBalance.minTopup)}</p>
-            <div className="dv-confirm__actions">
-              <Link to={`/vi?amount=${lowBalance.minTopup ?? ''}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
-            </div>
-          </div>
-        ) : belowMin ? (
-          <div className="dv-confirm" role="status">
-            <p className="dv-hero__lead">Cần tối thiểu {vnd(minBalance)} để bắt đầu sạc</p>
-            <div className="dv-confirm__actions">
-              <Link to={`/vi?amount=${minTopup}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
-            </div>
-          </div>
-        ) : (
-          startError && !(heldByOther && startError.code === 'PORT_RESERVED') && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
-        )}
-
-        <div className="ch-quick">
-          {QUICK_AMOUNTS.map((v) => (
-            <button key={v} type="button" className={`btn btn--sm${amountNum === v ? ' btn--primary' : ''}`} aria-pressed={amountNum === v} onClick={() => pickAmount(String(v))}>
-              {vnd(v)}
-            </button>
-          ))}
-        </div>
-        <Input
-          id="charge-amount"
-          label="Số tiền sạc (đ)"
-          type="number"
-          inputMode="numeric"
-          min={MIN_AMOUNT}
-          step={1000}
-          value={amount}
-          onChange={(e) => pickAmount(e.target.value)}
-          error={tooSmall ? 'Tối thiểu 1.000đ' : ''}
-          hint={Number.isInteger(amountNum) ? vnd(amountNum) : ''}
-        />
-        {!belowMin && (
-          <>
-            <p className="dv-hero__note">
-              ≈ {kwh3(est.kwh)} kWh, khoảng {Number.isFinite(est.minutes) ? est.minutes : '—'} phút (ước tính: xe có thể nhận ít hơn công suất trụ, gần đầy pin sẽ chậm lại)
+      <div className="ch-cols">
+        <section className="dv-hero dv-hero--light" aria-labelledby="ch-port-h">
+          <div className="dv-hero__top">
+            <p id="ch-port-h" className="dv-eyebrow ch-eyebrow--units">
+              Công suất tối đa {port.maxPowerKw ?? '—'} kW · {port.pricePerKwh == null ? '—' : vnd(port.pricePerKwh)}/kWh
             </p>
-            {amountNum > balance && <p className="dv-hero__heads-up">Số dư chỉ đủ {vnd(used)}, trụ sẽ dừng ở mức này</p>}
-          </>
-        )}
-        <p className="dv-hero__note">Cắm súng vào xe trước, hoặc trong vòng 2 phút sau khi bấm</p>
-        <div className="dv-hero__actions">
-          <button type="button" className="btn btn--primary dv-cta" disabled={portBlocked || tooSmall || belowMin || busy} aria-busy={busy || undefined} onClick={start}>
-            Bắt đầu sạc
-          </button>
-        </div>
-      </section>
+            <p className={`dv-chip dv-chip--${ps.tone}`}>{ps.text}</p>
+          </div>
+          {port.nextPrice && (
+            <p className="dv-hero__note">Từ {hhmm(port.nextPrice.from)} giá {vnd(port.nextPrice.pricePerKwh)}/kWh, điện sạc sau giờ đó tính giá mới</p>
+          )}
+          <div className="dv-hero__note ch-line">
+            <span>Số dư: {vnd(balance)}</span>
+            <Link to={`/vi?from=${back}`} className="btn btn--sm">Nạp tiền</Link>
+          </div>
+          {heldByOther ? (
+            <p className="dv-hero__heads-up" role="status">Trụ đang được người khác giữ đến {hhmm(port.reservedUntil)}, hãy chọn trụ khác</p>
+          ) : mine ? (
+            <div className="dv-hero__note ch-line">
+              <span>Bạn đang giữ trụ này đến {hhmm(myHold.endTime)}</span>
+              <button type="button" className="btn btn--sm" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={cancelHold}>Huỷ giữ</button>
+            </div>
+          ) : (
+            myHold && <p className="dv-hero__note">Bạn đang giữ trụ {myHold.portCode}. Bắt đầu sạc ở đây thì lượt giữ đó tự huỷ.</p>
+          )}
+          {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
+
+          {lowBalance ? (
+            <div className="dv-confirm" role="alert">
+              <p className="dv-hero__lead">Số dư dưới {vnd(lowBalance.minBalance ?? config.minBalance)}</p>
+              <p className="dv-hero__note">Cần nạp ít nhất {money(lowBalance.minTopup)}</p>
+              <div className="dv-confirm__actions">
+                <Link to={`/vi?amount=${lowBalance.minTopup ?? ''}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
+              </div>
+            </div>
+          ) : belowMin ? (
+            <div className="dv-confirm" role="status">
+              <p className="dv-hero__lead">Cần tối thiểu {vnd(minBalance)} để bắt đầu sạc</p>
+              <div className="dv-confirm__actions">
+                <Link to={`/vi?amount=${minTopup}&from=${back}`} className="btn btn--primary">Nạp tiền</Link>
+              </div>
+            </div>
+          ) : (
+            startError && !(heldByOther && startError.code === 'PORT_RESERVED') && <p className="form-error dv-error" role="alert">{startErrorText(startError)}</p>
+          )}
+
+          <div className="ch-quick">
+            {QUICK_AMOUNTS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                className={`btn btn--sm${!isCustom && amountNum === v ? ' btn--primary' : ''}`}
+                aria-pressed={!isCustom && amountNum === v}
+                onClick={() => {
+                  setCustomAmount(false);
+                  pickAmount(String(v));
+                }}
+              >
+                {vnd(v)}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`btn btn--sm${isCustom ? ' btn--primary' : ''}`}
+              aria-pressed={isCustom}
+              onClick={() => {
+                if (isCustom) return;
+                setCustomAmount(true);
+                pickAmount('');
+              }}
+            >
+              Khác
+            </button>
+          </div>
+          {isCustom && (
+            <Input
+              id="charge-amount"
+              label="Số tiền sạc (đ)"
+              inputMode="numeric"
+              autoComplete="off"
+              autoFocus={customAmount}
+              placeholder="Vd: 162.500"
+              value={amount && amountNum.toLocaleString('vi-VN')}
+              // Ô chữ chứ không phải ô số: gõ "162.500" vào ô số thì trình duyệt hiểu là 162,5
+              onChange={(e) => {
+              setCustomAmount(true); // gõ trúng số của nút có sẵn cũng không ẩn ô
+              pickAmount(e.target.value.replace(/\D/g, '').slice(0, 9));
+            }}
+              error={amount && tooSmall ? 'Tối thiểu 1.000đ' : ''}
+            />
+          )}
+          {!belowMin && !tooSmall && (
+            <>
+              <p className="dv-hero__note">
+                ≈ {kwh3(est.kwh)} kWh, khoảng {Number.isFinite(est.minutes) ? est.minutes : '—'} phút (ước tính: xe có thể nhận ít hơn công suất trụ, gần đầy pin sẽ chậm lại)
+              </p>
+              {amountNum > balance && <p className="dv-hero__heads-up">Số dư chỉ đủ {vnd(used)}, trụ sẽ dừng ở mức này</p>}
+            </>
+          )}
+          <p className="dv-hero__note">Cắm súng vào xe trước, hoặc trong vòng 2 phút sau khi bấm</p>
+          <div className="dv-hero__actions">
+            <button type="button" className="btn btn--primary dv-cta" disabled={portBlocked || tooSmall || belowMin || busy} aria-busy={busy || undefined} onClick={start}>
+              Bắt đầu sạc
+            </button>
+          </div>
+        </section>
+        <ChargeInfo port={port} prices={port.prices} config={config} />
+      </div>
     </div>
   );
 }

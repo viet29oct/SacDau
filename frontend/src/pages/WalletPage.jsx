@@ -176,7 +176,7 @@ export default function WalletPage() {
             <div className="dv-hero__actions">
               <button type="button" className="btn btn--primary dv-cta" disabled={!inRange || busy} aria-busy={busy || undefined} onClick={topup}>Nạp</button>
               {pendingPaymentId && (
-                <button type="button" className="dv-textbtn" disabled={busy} onClick={resume}>Tiếp tục thanh toán</button>
+                <button type="button" className="btn dv-cta" disabled={busy} onClick={resume}>Tiếp tục thanh toán</button>
               )}
             </div>
           </>

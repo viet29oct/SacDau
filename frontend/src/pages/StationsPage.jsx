@@ -4,7 +4,6 @@ import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getConfi
 import { api } from '../api/client';
 import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
-import ChatAssistant from '../components/assistant/ChatAssistant';
 import Mascot from '../components/mascot/Mascot';
 import StationMap from '../components/stations/StationMap';
 import { freeCount, getStationTone, isReserved, portState } from '../utils/portState';
@@ -124,7 +123,7 @@ export default function StationsPage() {
     const box = mapBottomRef.current;
     const shell = shellRef.current;
     if (!box || !shell || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => shell.style.setProperty('--st-mb-h', `${box.offsetHeight}px`));
+    const ro = new ResizeObserver(() => (shell.closest('.app') ?? shell).style.setProperty('--st-mb-h', `${box.offsetHeight}px`));
     ro.observe(box);
     return () => ro.disconnect();
   }, []);
@@ -586,7 +585,7 @@ export default function StationsPage() {
               <p className="st-alert st-alert--error" role="alert">
                 {holdError.message}
                 {holdError.code === 'INSUFFICIENT_BALANCE' && (
-                  <Link to={`/vi?amount=${holdError.details?.minTopup ?? ''}`} className="st-alert__link">Nạp tiền</Link>
+                  <Link to={`/vi?amount=${holdError.details?.minTopup ?? ''}`} className="btn btn--sm st-alert__btn">Nạp tiền</Link>
                 )}
               </p>
             )}
@@ -803,7 +802,6 @@ export default function StationsPage() {
         </button>
       </div>
 
-      <ChatAssistant />
     </div>
   );
 }

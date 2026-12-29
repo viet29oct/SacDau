@@ -14,6 +14,8 @@ import {
 import Button from '../components/ui/Button';
 import FoldButton from '../components/ui/FoldButton';
 import Input from '../components/ui/Input';
+import ShowMore from '../components/ui/ShowMore';
+import { plain } from '../utils/text';
 import '../styles/ops.css';
 
 const DEFAULT_PORT_KW = '22';
@@ -23,6 +25,7 @@ const pricesText = (prices) =>
   prices ? `${PRICE_BANDS.map((b) => `${BAND_LABEL[b]} ${Number(prices[b]).toLocaleString('vi-VN')}`.replaceAll(' ', '\u00a0')).join(' · ')} đ/kWh` : '—';
 const mapPrices = (prices, fn) => Object.fromEntries(PRICE_BANDS.map((b) => [b, fn(prices[b])]));
 const MAX_PORTS = 10;
+const STATIONS_SHOWN = 10;
 // Màn hẹp: bảng giá và form xếp trên danh sách nên gập sẵn, để mở trang là thấy danh sách. Khớp với 64rem trong ops.css
 const isNarrow = () => window.matchMedia('(max-width: 64rem)').matches;
 // "2 cổng · 22–60 kW"
@@ -32,8 +35,6 @@ const portsText = (ports) => {
   const [min, max] = [Math.min(...kw), Math.max(...kw)];
   return `${ports.length} cổng · ${min === max ? min : `${min}–${max}`}\u00a0kW`;
 };
-// Bỏ dấu để gõ "binh" cũng ra "Bình"
-const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 
 // Ảnh QR trỏ tới trang sạc của cổng; tạo trong trình duyệt, không gọi dịch vụ ngoài
 function PortQr({ url, code }) {
@@ -95,6 +96,8 @@ export default function AdminStationsPage() {
   const [printId, setPrintId] = useState(null);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(null);
+  const [limit, setLimit] = useState(STATIONS_SHOWN);
+  const [pinnedId, setPinnedId] = useState(null); // trạm vừa lưu, luôn hiện dù nằm ngoài limit
 
   const loadStations = useCallback(() => {
     setLoadError('');
@@ -140,9 +143,16 @@ export default function AdminStationsPage() {
   const matches = (s) =>
     plain([s.name, ownerName(s.ownerId) ?? '', ...s.ports.map((p) => p.code ?? '')].join(' ')).includes(needle);
 
+  function changeSearch(text) {
+    setSearch(text);
+    setLimit(STATIONS_SHOWN);
+    setPinnedId(null);
+  }
+
   // Danh sách đang lọc mà trạm vừa lưu không còn khớp thì bỏ lọc, không thì câu báo nằm ở dòng bị ẩn
   function showStation(st, buttonId, text) {
-    if (!matches(st)) setSearch('');
+    if (!matches(st)) changeSearch('');
+    setPinnedId(st.id);
     setPowerEdit(null);
     setOpenId(st.id);
     setNote({ stationId: st.id, tone: 'ok', text });
@@ -300,7 +310,8 @@ export default function AdminStationsPage() {
   }
 
   const printStation = stations.find((s) => s.id === printId) ?? null;
-  const shown = stations.filter(matches);
+  const found = stations.filter(matches);
+  const shown = found.filter((s, i) => i < limit || s.id === pinnedId);
   // Dòng của trạm đã gập, hoặc không còn khớp ô tìm kiếm, thì câu báo hiện ở đầu danh sách
   const noteStation = note && !(openId === note.stationId && shown.some((s) => s.id === openId))
     ? stations.find((s) => s.id === note.stationId)
@@ -610,7 +621,7 @@ export default function AdminStationsPage() {
                 placeholder="Tìm tên trạm, mã cổng, quản lý"
                 className="field__input ops-search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => changeSearch(e.target.value)}
               />
             )}
           </div>
@@ -624,7 +635,7 @@ export default function AdminStationsPage() {
           ) : shown.length === 0 ? (
             <div className="ops-empty">
               <p>Không có trạm nào khớp &quot;{search.trim()}&quot;.</p>
-              <Button variant="secondary" className="btn--sm" onClick={() => setSearch('')}>
+              <Button variant="secondary" className="btn--sm" onClick={() => changeSearch('')}>
                 Xoá tìm kiếm
               </Button>
             </div>
@@ -700,7 +711,7 @@ export default function AdminStationsPage() {
                                         st.isActive && (
                                           <button
                                             type="button"
-                                            className="ops-textbtn"
+                                            className="btn btn--sm"
                                             aria-label={`Sửa công suất cổng ${port.code}`}
                                             onClick={() => setPowerEdit({ portId: port.id, value: String(port.maxPowerKw ?? ''), error: '' })}
                                           >
@@ -791,6 +802,7 @@ export default function AdminStationsPage() {
               </table>
             </div>
           )}
+          <ShowMore shown={shown.length} total={found.length} unit="trạm" onMore={() => setLimit(limit + STATIONS_SHOWN)} />
           {!owners.some((o) => o.isActive) && (
             <div className="ops-card__foot">
               Chưa có tài khoản quản lý trạm nào đang hoạt động. Tạo ở trang &quot;Tài khoản&quot;.
