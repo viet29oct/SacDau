@@ -10,8 +10,9 @@ const DEFAULT_DAYS = 30;
 const TOP_STATIONS = 10;
 
 const formatVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
-// YYYY-MM-DD theo giờ máy; backend hiểu dạng này là trọn ngày giờ Việt Nam (contracts.md mục 4)
-const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// YYYY-MM-DD theo giờ Việt Nam dù máy đặt múi giờ khác, vì backend hiểu là trọn ngày Việt Nam (contracts.md mục 4)
+const vnDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
+const isoDay = (d) => vnDay.format(d);
 const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
 
 // Một thanh ngang: chiều dài theo giá trị lớn nhất của cùng bảng, số in ở đầu thanh
@@ -152,7 +153,7 @@ function ReportsPageContent() {
             </div>
             <div className="ops-kpi">
               <span className="ops-kpi__label">Số phiên</span>
-              <span className="ops-kpi__value">{revenue.totalSessions}</span>
+              <span className="ops-kpi__value">{Number(revenue.totalSessions).toLocaleString('vi-VN')}</span>
             </div>
             <div className="ops-kpi">
               <span className="ops-kpi__label">Phí chiếm chỗ</span>

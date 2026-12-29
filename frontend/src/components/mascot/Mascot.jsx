@@ -28,17 +28,18 @@ const RIGS = {
 // oops hay hiện đúng lúc mất mạng nên tải sẵn khi trang rảnh. Phải giữ tham chiếu,
 // không thì trình duyệt dọn ảnh và lúc cần lại đi tải
 const kept = [];
+export function preloadPoses(poses) {
+  for (const src of poses.flatMap((pose) => Object.values(RIGS[pose]))) {
+    const img = new Image();
+    img.src = src;
+    kept.push(img);
+  }
+}
 window.addEventListener(
   'load',
   () => {
     const whenIdle = window.requestIdleCallback ?? ((run) => setTimeout(run, 1000)); // Safari không có
-    whenIdle(() => {
-      for (const src of Object.values(RIGS.oops)) {
-        const img = new Image();
-        img.src = src;
-        kept.push(img);
-      }
-    });
+    whenIdle(() => preloadPoses(['oops']));
   },
   { once: true },
 );

@@ -399,7 +399,7 @@ export default function AdminStationsPage() {
                       <tbody>
                         {tiers.map((t, i) => (
                           <tr key={i}>
-                            <td>
+                            <td data-label="Từ (kW)">
                               <input
                                 id={`tier-kw-${i}`}
                                 aria-label={`Từ (kW), bậc ${i + 1}`}
@@ -412,7 +412,7 @@ export default function AdminStationsPage() {
                               />
                             </td>
                             {PRICE_BANDS.map((band) => (
-                              <td key={band}>
+                              <td key={band} data-label={`${BAND_LABEL[band]} (đ/kWh)`}>
                                 <input
                                   id={`tier-${band}-${i}`}
                                   aria-label={`${BAND_LABEL[band]} (đ/kWh), bậc ${i + 1}`}
@@ -541,7 +541,7 @@ export default function AdminStationsPage() {
                 <div className="field">
                   <p className="field__label">Cổng</p>
                   {form.ports.map((kw, i) => (
-                    <div key={i} className="ops-actions ops-actions--start">
+                    <div key={i} className="ops-actions ops-actions--start ops-port-row">
                       <Input
                         id={`station-port-${i}`}
                         label={`Cổng ${i + 1} (kW)`}

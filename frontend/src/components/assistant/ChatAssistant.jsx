@@ -5,6 +5,7 @@ import { END_REASON_LABEL, IDLE_FEE_REASONS, getWallet, idleGraceLeftMs, running
 import { api, onSessionGone } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { isReserved } from '../../utils/portState';
+import Mascot, { preloadPoses } from '../mascot/Mascot';
 import Button from '../ui/Button';
 import BatteryBuddy from './BatteryBuddy';
 import {
@@ -39,7 +40,6 @@ const clock = (time) =>
 
 // Mascot pin đổi tư thế theo tình huống: chào, đang tra cứu, tìm được, lỗi/từ chối, ban đêm
 const MOODS = ['hello', 'thinking', 'found', 'oops', 'sleepy'];
-const mascotSrc = (mood) => `/images/mascot/${mood}.webp`;
 const FOUND_INTENTS = new Set(['freePorts']);
 // Trả lời luôn chờ ít nhất chừng này để người dùng kịp thấy mascot "đang nghĩ" rồi mới đổi tư thế
 const MIN_THINK_MS = 1100;
@@ -269,6 +269,7 @@ export default function ChatAssistant() {
   const [state, setState] = useState(() => loadState(user?.id));
   const [thinking, setThinking] = useState(false);
   const listRef = useRef(null);
+  const posesLoaded = useRef(false);
   const inputRef = useRef(null);
   const toggleRef = useRef(null);
   const panelRef = useRef(null);
@@ -299,7 +300,8 @@ export default function ChatAssistant() {
     if (!open) return;
     inputRef.current?.focus();
     // Tải sẵn các tư thế để lúc đổi không bị chớp
-    for (const m of MOODS) new Image().src = mascotSrc(m);
+    if (!posesLoaded.current) preloadPoses(MOODS);
+    posesLoaded.current = true;
   }, [open]);
 
   // Chuyển trang lúc đang tra cứu: nhận tiếp câu trả lời đang chờ. Tải lại trang thì request cũ mất, phải hỏi lại
@@ -374,7 +376,7 @@ export default function ChatAssistant() {
           onKeyDown={(e) => e.key === 'Escape' && close()}
         >
           <header className="assistant__head">
-            <img className="assistant__avatar" src={mascotSrc(mood)} width="64" height="64" alt="" />
+            <Mascot pose={mood} size={64} busy={thinking} still={last?.tone === 'error'} className="assistant__avatar" />
             <div className="assistant__who">
               <h2 className="assistant__title">Trợ lý SạcĐâu</h2>
               <p className="assistant__scope">Hỏi về trạm, giữ trụ, cách sạc, ví, giá</p>
@@ -405,7 +407,7 @@ export default function ChatAssistant() {
             ))}
             {thinking && (
               <li className="assistant__msg assistant__msg--bot assistant__msg--wait" role="status">
-                <img className="assistant__wait-art" src={mascotSrc('thinking')} width="28" height="28" alt="" />
+                <img className="assistant__wait-art" src="/images/mascot/thinking.webp" width="28" height="28" alt="" />
                 <span>Đang tra cứu</span>
                 <span className="assistant__dots keep-motion" aria-hidden="true"><i className="keep-motion" /><i className="keep-motion" /><i className="keep-motion" /></span>
               </li>
