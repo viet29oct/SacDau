@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api/client';
 import { getRevenueReport, getUsageReport } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import PageErrorBoundary from '../components/PageErrorBoundary';
 import Button from '../components/ui/Button';
-import Input from '../components/ui/Input';
+import DateInput from '../components/ui/DateInput';
+import { downloadReport } from '../utils/reportFile';
 import '../styles/ops.css';
 
 const DEFAULT_DAYS = 30;
@@ -57,6 +59,8 @@ function ReportsPageContent() {
   const [loading, setLoading] = useState(true);
   const [allRevenue, setAllRevenue] = useState(false);
   const [allUsage, setAllUsage] = useState(false);
+  const [shares, setShares] = useState({}); // id trạm -> % chia hiện tại, chỉ tải cho đối tác
+  const isAdmin = user?.role === 'admin';
 
   const load = useCallback(async ({ from, to }) => {
     const qs = `from=${from}&to=${to}`;
@@ -73,6 +77,15 @@ function ReportsPageContent() {
       .finally(() => setLoading(false));
   }, [applied, load]);
 
+  // Không tải được thì cột mức chia ghi "—", báo cáo vẫn xem được
+  useEffect(() => {
+    if (isAdmin) return;
+    api
+      .get('/stations/managed')
+      .then((list) => setShares(Object.fromEntries(list.map((s) => [s.id, s.partnerSharePercent]))))
+      .catch(() => {});
+  }, [isAdmin]);
+
   function submit(e) {
     e.preventDefault();
     if (range.from > range.to) {
@@ -88,7 +101,12 @@ function ReportsPageContent() {
     setApplied({ ...range });
   }
 
-  const stationRevenue = [...(revenue?.byStation ?? [])].sort((a, b) => b.revenue - a.revenue);
+  // Đối tác quan tâm phần mình nhận nên bảng của họ xếp và vẽ thanh theo số đó
+  const barKey = isAdmin ? 'revenue' : 'partnerShare';
+  const stationRevenue = [...(revenue?.byStation ?? [])].sort((a, b) => b[barKey] - a[barKey] || b.revenue - a.revenue);
+  const energyRevenue = revenue ? revenue.totalRevenue - revenue.idleFees : 0;
+  const soldKwh = stationRevenue.reduce((sum, s) => sum + Number(s.energyKwh ?? 0), 0);
+  const shareText = (id) => (shares[id] == null ? '—' : `${shares[id]}%`);
   const stationUsage = [...(usage?.byStation ?? [])].sort((a, b) => b.count - a.count);
   const totalUsage = stationUsage.reduce((sum, s) => sum + s.count, 0);
   // API chỉ trả giờ có phiên; bù đủ 24 cột để trục giờ liền mạch
@@ -96,7 +114,6 @@ function ReportsPageContent() {
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: counted[hour] ?? 0 }));
   const maxHour = Math.max(0, ...hours.map((h) => h.count));
   const peak = hours.find((h) => h.count === maxHour && maxHour > 0);
-  const isAdmin = user?.role === 'admin';
 
   return (
     <div className="ops-page">
@@ -106,26 +123,12 @@ function ReportsPageContent() {
           <p className="ops-lead">
             {isAdmin
               ? 'Doanh thu, phí chiếm chỗ, tiền nạp ví và giờ đông khách của toàn hệ thống.'
-              : 'Doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
+              : 'Phần tiền bạn được nhận, doanh thu và tình hình sử dụng các trạm bạn quản lý.'}
           </p>
         </div>
         <form onSubmit={submit} className="ops-date-bar">
-          <Input
-            id="from"
-            label="Từ ngày"
-            type="date"
-            required
-            value={range.from}
-            onChange={(e) => setRange({ ...range, from: e.target.value })}
-          />
-          <Input
-            id="to"
-            label="Đến ngày"
-            type="date"
-            required
-            value={range.to}
-            onChange={(e) => setRange({ ...range, to: e.target.value })}
-          />
+          <DateInput id="from" label="Từ ngày" required value={range.from} onChange={(from) => setRange({ ...range, from })} />
+          <DateInput id="to" label="Đến ngày" required value={range.to} onChange={(to) => setRange({ ...range, to })} />
           <Button type="submit" disabled={loading} aria-busy={loading || undefined}>
             {loading ? 'Đang tải…' : 'Xem báo cáo'}
           </Button>
@@ -147,32 +150,53 @@ function ReportsPageContent() {
       {revenue && (
         <>
           <section className="ops-kpis ops-kpis--4" aria-label="Tổng quan doanh thu">
-            <div className="ops-kpi ops-kpi--forest">
-              <span className="ops-kpi__label">Doanh thu</span>
-              <span className="ops-kpi__value">{formatVnd(revenue.totalRevenue)}</span>
-            </div>
+            {isAdmin ? (
+              <div className="ops-kpi ops-kpi--forest">
+                <span className="ops-kpi__label">Doanh thu</span>
+                <span className="ops-kpi__value">{formatVnd(revenue.totalRevenue)}</span>
+              </div>
+            ) : (
+              <>
+                <div className="ops-kpi ops-kpi--forest">
+                  <span className="ops-kpi__label">Bạn được nhận</span>
+                  <span className="ops-kpi__value">{formatVnd(revenue.partnerShare)}</span>
+                </div>
+                <div className="ops-kpi">
+                  <span className="ops-kpi__label">Doanh thu tiền điện</span>
+                  <span className="ops-kpi__value">{formatVnd(energyRevenue)}</span>
+                </div>
+              </>
+            )}
             <div className="ops-kpi">
               <span className="ops-kpi__label">Số phiên</span>
               <span className="ops-kpi__value">{Number(revenue.totalSessions).toLocaleString('vi-VN')}</span>
             </div>
             <div className="ops-kpi">
-              <span className="ops-kpi__label">Phí chiếm chỗ</span>
-              <span className="ops-kpi__value">{formatVnd(revenue.idleFees)}</span>
-            </div>
-            <div className={`ops-kpi${revenue.unbilledEnergyKwh > 0 ? ' ops-kpi--warn' : ''}`}>
-              <span className="ops-kpi__label">Điện công ty chịu</span>
+              <span className="ops-kpi__label">{isAdmin ? 'Phí chiếm chỗ' : 'Điện đã bán'}</span>
               <span className="ops-kpi__value">
-                {Number(revenue.unbilledEnergyKwh ?? 0).toLocaleString('vi-VN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
-                <span className="ops-kpi__unit"> kWh</span>
+                {isAdmin ? formatVnd(revenue.idleFees) : soldKwh.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
+                {!isAdmin && <span className="ops-kpi__unit"> kWh</span>}
               </span>
             </div>
+            {isAdmin && (
+              <div className={`ops-kpi${revenue.unbilledEnergyKwh > 0 ? ' ops-kpi--warn' : ''}`}>
+                <span className="ops-kpi__label">Điện công ty chịu</span>
+                <span className="ops-kpi__value">
+                  {Number(revenue.unbilledEnergyKwh ?? 0).toLocaleString('vi-VN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                  <span className="ops-kpi__unit"> kWh</span>
+                </span>
+              </div>
+            )}
           </section>
 
           <div className="ops-summary-strip" aria-label="Thông số bổ sung">
-            <span className="ops-chip ops-chip--neutral">Phần đối tác: {formatVnd(revenue.partnerShare)}</span>
+            <span className="ops-chip ops-chip--neutral">
+              {isAdmin ? `Phần đối tác: ${formatVnd(revenue.partnerShare)}` : `Tổng doanh thu: ${formatVnd(revenue.totalRevenue)}`}
+            </span>
             <span className="ops-chip ops-chip--neutral">
               Phần công ty: {formatVnd(revenue.companyShare)} (gồm phí chiếm chỗ)
             </span>
+            {!isAdmin && <span className="ops-chip ops-chip--neutral">Phí chiếm chỗ: {formatVnd(revenue.idleFees)}</span>}
             {revenue.walletTopups != null && (
               <span className="ops-chip ops-chip--neutral">
                 Tiền nạp ví: {formatVnd(revenue.walletTopups)} (không phải doanh thu)
@@ -181,7 +205,23 @@ function ReportsPageContent() {
             <span className="ops-chip ops-chip--neutral">
               {viDate(applied.from)} → {viDate(applied.to)}
             </span>
+            {usage && (
+              <Button
+                variant="secondary"
+                className="btn--sm ops-export"
+                onClick={() => downloadReport({ revenue, stations: stationRevenue, usage: stationUsage, hours, range: applied, isAdmin, shares })}
+              >
+                Xuất file Excel
+              </Button>
+            )}
           </div>
+
+          {!isAdmin && (
+            <p className="form-note">
+              Bạn được nhận = tiền điện của từng phiên × mức chia lưu lúc phiên bắt đầu. Phí chiếm chỗ thuộc công ty, không chia.
+              {energyRevenue > 0 && revenue.partnerShare === 0 && ' Các phiên trong khoảng này có mức chia 0% nên chưa có tiền chia.'}
+            </p>
+          )}
         </>
       )}
 
@@ -230,9 +270,9 @@ function ReportsPageContent() {
 
       {revenue && usage && (
         <>
-          <section className="ops-card" aria-label="Doanh thu theo trạm">
+          <section className="ops-card" aria-label={isAdmin ? 'Doanh thu theo trạm' : 'Phần bạn được nhận theo trạm'}>
             <div className="ops-card__head">
-              <h2 className="ops-card__title">Doanh thu theo trạm</h2>
+              <h2 className="ops-card__title">{isAdmin ? 'Doanh thu theo trạm' : 'Phần bạn được nhận theo trạm'}</h2>
             </div>
             {stationRevenue.length === 0 ? (
               <p className="ops-empty">Chưa có doanh thu.</p>
@@ -242,15 +282,15 @@ function ReportsPageContent() {
                   <thead>
                     <tr>
                       <th scope="col">Trạm</th>
-                      <th scope="col">Doanh thu</th>
+                      <th scope="col">{isAdmin ? 'Doanh thu' : 'Bạn được nhận'}</th>
                       <th scope="col" className="num ops-table__opt">
                         Điện năng (kWh)
                       </th>
                       <th scope="col" className="num ops-table__opt">
-                        Phần đối tác
+                        {isAdmin ? 'Phần đối tác' : 'Mức chia hiện tại'}
                       </th>
                       <th scope="col" className="num ops-table__opt">
-                        Phần công ty
+                        {isAdmin ? 'Phần công ty' : 'Doanh thu'}
                       </th>
                     </tr>
                   </thead>
@@ -261,18 +301,18 @@ function ReportsPageContent() {
                           {s.stationName}
                           <div className="ops-table__sub">
                             <p>{Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh</p>
-                            <p>Đối tác {formatVnd(s.partnerShare)}</p>
-                            <p>Công ty {formatVnd(s.companyShare)}</p>
+                            <p>{isAdmin ? `Đối tác ${formatVnd(s.partnerShare)}` : `Mức chia hiện tại ${shareText(s.stationId)}`}</p>
+                            <p>{isAdmin ? `Công ty ${formatVnd(s.companyShare)}` : `Doanh thu ${formatVnd(s.revenue)}`}</p>
                           </div>
                         </td>
                         <td className="bar-td">
-                          <BarCell value={s.revenue} max={stationRevenue[0].revenue} label={formatVnd(s.revenue)} />
+                          <BarCell value={s[barKey]} max={stationRevenue[0][barKey]} label={formatVnd(s[barKey])} />
                         </td>
                         <td className="num ops-table__opt">
                           {Number(s.energyKwh ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
                         </td>
-                        <td className="num ops-table__opt">{formatVnd(s.partnerShare)}</td>
-                        <td className="num ops-table__opt">{formatVnd(s.companyShare)}</td>
+                        <td className="num ops-table__opt">{isAdmin ? formatVnd(s.partnerShare) : shareText(s.stationId)}</td>
+                        <td className="num ops-table__opt">{formatVnd(isAdmin ? s.companyShare : s.revenue)}</td>
                       </tr>
                     ))}
                   </tbody>

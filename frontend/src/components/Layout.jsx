@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import PageErrorBoundary from './PageErrorBoundary';
+import ChatAssistant from './assistant/ChatAssistant';
 
 export default function Layout() {
   const { pathname } = useLocation();
@@ -13,6 +14,7 @@ export default function Layout() {
           <Outlet />
         </PageErrorBoundary>
       </main>
+      <ChatAssistant />
     </div>
   );
 }

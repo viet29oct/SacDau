@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { BAND_LABEL, END_REASON_LABEL, END_REASON_TEXT, OPEN_STATES, getMySessions } from '../api/charging';
 import { useSocketEvent, useSocketResync } from '../api/socket';
 import Mascot from '../components/mascot/Mascot';
+import FilterBar from '../components/ui/FilterBar';
+import { NO_FILTER, matchesFilter } from '../utils/sessionFilter';
+import { plain } from '../utils/text';
 import '../styles/history.css';
 
 // Lịch sử phiên sạc bằng ví (luồng mới)
@@ -39,6 +42,19 @@ const placeOf = (s) => {
   );
 };
 
+const FILTER_FIELDS = [
+  {
+    name: 'result',
+    label: 'Trạng thái',
+    options: [
+      { value: 'done', label: 'Đã sạc', test: (s) => s.state === 'closed' },
+      { value: 'idle', label: 'Có phí chiếm chỗ', test: (s) => Number(s.idleFee) > 0 },
+      { value: 'cancelled', label: 'Đã huỷ, không trừ tiền', test: (s) => s.state === 'cancelled' },
+    ],
+  },
+];
+const searchText = (s) => plain([s.stationName, s.portCode, `#${s.id}`, END_REASON_LABEL[s.endReason]].filter(Boolean).join(' '));
+
 function groupByMonth(list) {
   const groups = new Map();
   for (const s of list) {
@@ -54,6 +70,8 @@ export default function SessionHistoryPage() {
   const [sessions, setSessions] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [openIds, setOpenIds] = useState({});
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState(NO_FILTER);
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -82,13 +100,17 @@ export default function SessionHistoryPage() {
     setSessions((list) => (list ? [s, ...list.filter((x) => x.id !== s.id)] : list));
   });
 
-  const { open, groups } = useMemo(() => {
+  // Phiên đang diễn ra luôn hiện, tìm kiếm và bộ lọc chỉ áp vào phiên đã qua
+  const { open, pastCount, groups } = useMemo(() => {
     const sorted = [...(sessions ?? [])].sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
+    const past = sorted.filter((s) => !OPEN_STATES.includes(s.state));
+    const needle = plain(search.trim());
     return {
       open: sorted.filter((s) => OPEN_STATES.includes(s.state)),
-      groups: groupByMonth(sorted.filter((s) => !OPEN_STATES.includes(s.state))),
+      pastCount: past.length,
+      groups: groupByMonth(past.filter((s) => searchText(s).includes(needle) && matchesFilter(s, filter, FILTER_FIELDS))),
     };
-  }, [sessions]);
+  }, [sessions, search, filter]);
 
   const toggle = (id) => setOpenIds((m) => ({ ...m, [id]: !m[id] }));
 
@@ -153,6 +175,34 @@ export default function SessionHistoryPage() {
                 </tbody>
               </table>
             </section>
+          )}
+
+          {pastCount > 0 && (
+            <FilterBar
+              id="history"
+              search={search}
+              onSearch={setSearch}
+              placeholder="Tìm tên trạm, mã cổng, mã phiên"
+              fields={FILTER_FIELDS}
+              filter={filter}
+              onApply={setFilter}
+            />
+          )}
+
+          {pastCount > 0 && groups.length === 0 && (
+            <div className="hs-empty" role="status">
+              <p>Không có phiên nào khớp.</p>
+              <button
+                type="button"
+                className="btn hs-cta"
+                onClick={() => {
+                  setSearch('');
+                  setFilter(NO_FILTER);
+                }}
+              >
+                Xoá tìm kiếm và bộ lọc
+              </button>
+            </div>
           )}
 
           {groups.map((g) => (

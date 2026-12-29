@@ -54,8 +54,9 @@ export const TX_TYPE_LABEL = { topup: 'Nạp ví', charge: 'Tiền điện', idl
 export const PRICE_BANDS = ['offPeak', 'normal', 'peak'];
 export const BAND_LABEL = { offPeak: 'Thấp điểm', normal: 'Bình thường', peak: 'Cao điểm' };
 const daysText = (days) => (days.length === 7 ? 'hằng ngày' : days.join() === '1,2,3,4,5,6' ? 'thứ 2–7' : `thứ ${days.map((d) => (d === 0 ? 'CN' : d + 1)).join(', ')}`);
+export const bandTime = (b) => `${b.from}–${b.to} ${daysText(b.days)}`;
 export const bandHoursText = (bands) =>
-  bands.map((b) => `${BAND_LABEL[b.band]} ${b.from}–${b.to} ${daysText(b.days)}`).join(' · ');
+  bands.map((b) => `${BAND_LABEL[b.band]} ${bandTime(b)}`).join(' · ');
 // Tiền điện tới lúc này, do server tính theo giá từng khung
 export const runningCost = (session) => (session.energyBands ?? []).reduce((sum, b) => sum + b.cost, 0);
 

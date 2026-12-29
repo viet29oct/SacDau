@@ -3,6 +3,7 @@
 /* Máy tính: thẻ hẹp vừa một form, để số tiền và nút không cách nhau cả màn hình */
 @media (min-width: 60.01rem) {
   .ch-page > .dv-hero, .ch-page > .dv-skel { width: 100%; max-width: 640px; }
+  .ch-cols { grid-template-columns: minmax(0, 640px) minmax(300px, 1fr); }
 }
 
 /* Dòng báo mất kết nối nằm trên thẻ phiên: khoảng cách đã có gap của .dv lo */
@@ -12,6 +13,27 @@
 .ch-bar { height: 12px; border-radius: 999px; background: var(--color-line); overflow: hidden; }
 .ch-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width 0.4s ease; }
 
+.ch-cols { display: grid; gap: 18px; align-items: start; }
+
+/* Cột phụ: giá theo giờ và các bước sạc */
+.ch-info { display: grid; gap: 18px; min-width: 0; }
+.ch-info .dv-card { gap: 12px; }
+.ch-prices, .ch-steps { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ch-prices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 16px; background: var(--color-paper); }
+.ch-prices li.is-now { background: var(--color-lime-2); }
+.ch-prices li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.ch-prices small { flex-basis: 100%; color: var(--color-ink-2); font-size: var(--text-xs); }
+.ch-prices b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ch-prices .dv-chip { padding: 2px 8px; }
+.ch-steps { counter-reset: step; }
+.ch-steps li { position: relative; padding: 10px 14px 10px 50px; border-radius: 16px; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; counter-increment: step; }
+.ch-steps li::before {
+  content: counter(step); position: absolute; top: 8px; left: 12px; display: grid; place-items: center; width: 26px; height: 26px;
+  border-radius: 50%; background: var(--color-mint); color: var(--color-green-2); font-weight: 700; font-size: var(--text-xs);
+}
+.ch-steps li[aria-current] { background: var(--color-lime-2); color: var(--color-ink); font-weight: 600; }
+.ch-steps li[aria-current]::before { background: var(--color-accent); color: var(--color-accent-ink); }
+
 .ch-quick { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* .dv-history có grid-area "hist" dành cho lưới .dv-grid của trang chủ; đặt thẳng trong .dv thì
@@ -19,3 +41,5 @@
 .dv > .dv-history { grid-area: auto; }
 /* Dòng công suất/giá có đơn vị (kW, đ/kWh): không viết hoa như eyebrow thường */
 .dv-eyebrow.ch-eyebrow--units { text-transform: none; }
+.ch-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ch-page .field__help:empty { display: none; }

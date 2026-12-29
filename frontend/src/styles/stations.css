@@ -987,13 +987,7 @@
   color: #9e2227;
 }
 
-.st-alert__link {
-  align-self: flex-start;
-  color: inherit;
-  font-weight: 800;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
+.st-alert__btn { align-self: flex-start; }
 
 /* ---------- Nút chuyển Bản đồ / Danh sách (ẩn trên desktop) ---------- */
 .st-mobile-toggle {
@@ -1001,7 +995,7 @@
 }
 
 /* ---------- Trợ lý SacDau tránh panel nổi ---------- */
-.st-shell .assistant {
+.app:has(.st-shell) .assistant {
   right: 412px;
   bottom: 16px;
   z-index: 25;
@@ -1019,7 +1013,7 @@
   }
 
   .st-map .leaflet-bottom.leaflet-right,
-  .st-shell .assistant {
+  .app:has(.st-shell) .assistant {
     right: calc(min(352px, 46vw) + 32px);
   }
 }
@@ -1150,20 +1144,20 @@
   }
 
   /* Nút trên thanh đầu trang như các trang khác (index.css), phải nằm trên header nổi (z-index 40) */
-  .st-shell .assistant {
+  .app:has(.st-shell) .assistant {
     top: 20px;
     bottom: auto;
     left: auto;
     z-index: 45;
   }
 
-  .st-shell .assistant:has(.assistant__panel) {
+  .app:has(.st-shell) .assistant:has(.assistant__panel) {
     top: 86px;
     right: 12px;
     z-index: 35;
   }
 
-  .st-shell .assistant__panel {
+  .app:has(.st-shell) .assistant__panel {
     width: calc(100vw - 24px);
     height: min(32rem, calc(100dvh - 110px));
   }
@@ -1180,11 +1174,11 @@
 @media (max-width: 40rem) { .st-panel { width: 100%; } .st-map-top { max-width: calc(100% - 140px); } .st-map-bottom { max-width: none; } }
 
 /* Theo Phi (11/12): trợ lý và ghi công bản đồ né khung 440px; đầu khung chi tiết dính trên cùng, không bị cắt khi cuộn */
-.st-map .leaflet-bottom.leaflet-right, .st-shell .assistant { right: 474px; }
+.st-map .leaflet-bottom.leaflet-right, .app:has(.st-shell) .assistant { right: 474px; }
 @media (max-width: 63.99rem) and (min-width: 40.01rem) {
-  .st-map .leaflet-bottom.leaflet-right, .st-shell .assistant { right: calc(min(420px, 52vw) + 34px); }
+  .st-map .leaflet-bottom.leaflet-right, .app:has(.st-shell) .assistant { right: calc(min(420px, 52vw) + 34px); }
 }
-@media (max-width: 40rem) { .st-shell .assistant { right: calc(48px + 2.5rem); } .st-map .leaflet-bottom.leaflet-right { right: 12px; } }
+@media (max-width: 40rem) { .app:has(.st-shell) .assistant { right: calc(48px + 2.5rem); } .st-map .leaflet-bottom.leaflet-right { right: 12px; } }
 
 .st-detail-head {
   position: sticky; top: -14px; z-index: 5; margin: -14px -16px 0; padding: 14px 16px 10px;
@@ -1246,8 +1240,8 @@
 
 /* UI_fix 11/12 (Phi): "Hỏi trợ lý" ở góc trái dưới, ngay trên chú thích trạng thái (máy tính, tablet) */
 @media (min-width: 40.01rem) {
-  .st-shell .assistant { left: 16px; right: auto; bottom: calc(16px + var(--st-mb-h, 39px) + 10px); align-items: flex-start; }
-  .st-shell .assistant__panel { height: min(34rem, calc(100dvh - 15rem)); }
+  .app:has(.st-shell) .assistant { left: 16px; right: auto; bottom: calc(16px + var(--st-mb-h, 39px) + 10px); align-items: flex-start; }
+  .app:has(.st-shell) .assistant__panel { height: min(34rem, calc(100dvh - 15rem)); }
 }
 
 /* UI_fix 11/12 (Phi): ghi nguồn bản đồ nhỏ, sát góc phải dưới như các app bản đồ; panel chừa góc đó */
@@ -1270,6 +1264,6 @@
 
 /* Màn thấp: khung trợ lý chiếm hết chiều cao như các trang khác, đè lên header nổi (z-index 40) */
 @media (max-height: 38rem) {
-  .st-shell .assistant:has(.assistant__panel) { top: auto; bottom: var(--space-sm); z-index: 45; }
-  .st-shell .assistant__panel { height: calc(100dvh - 2 * var(--space-sm)); }
+  .app:has(.st-shell) .assistant:has(.assistant__panel) { top: auto; bottom: var(--space-sm); z-index: 45; }
+  .app:has(.st-shell) .assistant__panel { height: calc(100dvh - 2 * var(--space-sm)); }
 }

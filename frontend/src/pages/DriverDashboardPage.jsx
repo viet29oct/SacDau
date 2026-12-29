@@ -19,7 +19,6 @@ import {
 } from '../api/charging';
 import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
-import ChatAssistant from '../components/assistant/ChatAssistant';
 import Mascot from '../components/mascot/Mascot';
 import '../styles/driver.css';
 
@@ -277,7 +276,7 @@ export default function DriverDashboardPage() {
           {holdError && <p className="form-error dv-error" role="alert">{holdError}</p>}
           <div className="dv-hero__actions">
             <Link to={`/sac/${hold.portCode}`} className="btn btn--primary dv-cta">Mở trang sạc</Link>
-            <button type="button" className="dv-textbtn" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={releaseHold}>Huỷ giữ trụ</button>
+            <button type="button" className="btn dv-cta" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={releaseHold}>Huỷ giữ trụ</button>
           </div>
         </section>
       );
@@ -302,7 +301,7 @@ export default function DriverDashboardPage() {
           <p className="dv-hero__note">Quét QR bằng camera điện thoại hoặc nhập mã để mở trang sạc. Ví cần tối thiểu {vnd(config.minBalance)}.</p>
           <div className="dv-hero__actions">
             <Link to="/sac" className="btn btn--primary dv-cta">Nhập mã cổng</Link>
-            <Link to="/stations" className="link">Tìm trạm</Link>
+            <Link to="/stations" className="btn dv-cta">Tìm trạm</Link>
           </div>
         </section>
       );
@@ -334,15 +333,17 @@ export default function DriverDashboardPage() {
         <aside className="dv-side" aria-label="Thông tin thêm">
           <section className="dv-card">
             <p className="dv-card__label">Số dư ví</p>
-            <p className="dv-card__big">{vnd(balance)}</p>
-            <Link to="/vi" className="link">Nạp tiền</Link>
+            <div className="dv-card__row">
+              <p className="dv-card__big">{vnd(balance)}</p>
+              <Link to="/vi" className="btn btn--sm">Nạp tiền</Link>
+            </div>
           </section>
         </aside>
 
         <section ref={historyRef} className="dv-history dv-reveal keep-motion" aria-labelledby="dv-hist-h">
           <div className="dv-history__head">
             <h2 id="dv-hist-h" className="dv-h2">Phiên gần đây</h2>
-            <Link to="/lich-su" className="link">Xem tất cả</Link>
+            <Link to="/lich-su" className="btn btn--sm">Xem tất cả</Link>
           </div>
           {recent.length === 0 ? (
             <p className="dv-empty">Chưa có phiên sạc nào. Lượt đầu tiên sẽ hiện ở đây.</p>
@@ -382,7 +383,6 @@ export default function DriverDashboardPage() {
         {/* Chừa chỗ cho phần hiển thị toàn bộ lịch sử (làm sau) */}
         <div className="dv-hist-slot" aria-hidden="true" />
       </div>
-      <ChatAssistant />
     </div>
   );
 }

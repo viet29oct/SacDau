@@ -33,8 +33,6 @@
 
 .pr-actions { display: grid; justify-items: center; gap: 10px; width: 100%; margin-top: 8px; }
 .pr-cta { width: 100%; min-height: 54px; font-size: 1.0625rem; }
-.pr-link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
-.pr-link:hover { color: var(--color-ink); }
 
 @media (max-width: 40rem) {
   .pr-card { padding: 28px 18px 22px; }

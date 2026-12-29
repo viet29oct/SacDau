@@ -1,13 +1,18 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useSocketEvent, useSocketResync, useSocketStatus } from '../api/socket';
-import { CANCEL_REASONS, END_REASON_LABEL, OPEN_STATES, getStationSessions, laterSession, nextPriceChange, stopSession } from '../api/charging';
+import { CANCEL_REASONS, END_REASON_LABEL, OPEN_STATES, getRevenueReport, getStationSessions, laterSession, nextPriceChange, stopSession } from '../api/charging';
 import { useAuth } from '../context/AuthContext';
 import { isReserved, portState } from '../utils/portState';
 import PageErrorBoundary from '../components/PageErrorBoundary';
+import StationPicker from '../components/stations/StationPicker';
 import Button from '../components/ui/Button';
+import FilterBar from '../components/ui/FilterBar';
 import FoldButton from '../components/ui/FoldButton';
 import Input from '../components/ui/Input';
+import ShowMore from '../components/ui/ShowMore';
+import { NO_FILTER, matchesFilter } from '../utils/sessionFilter';
+import { plain } from '../utils/text';
 import '../styles/ops.css';
 
 const SESSIONS_SHOWN = 10;
@@ -75,6 +80,17 @@ const STAFF_REASON_LABEL = { ...END_REASON_LABEL, user_stop: 'Khách dừng' };
 // Dừng bình thường (đủ mức, rút súng, đầy pin...) thì không ghi gì ở dòng, chỉ nêu lý do bất thường
 const PROBLEM_REASONS = [...CANCEL_REASONS, 'offline_timeout', 'over_temp', 'device_fault', 'device_restart', 'lost_signal', 'manual_close'];
 const problemText = (s) => (PROBLEM_REASONS.includes(s.endReason) ? STAFF_REASON_LABEL[s.endReason] : null);
+const RESULT_FIELD = {
+  name: 'result',
+  label: 'Trạng thái',
+  options: [
+    { value: 'closed', label: SESSION_STATE.closed.text, test: (s) => s.state === 'closed' },
+    { value: 'problem', label: 'Dừng bất thường', test: (s) => s.state === 'closed' && problemText(s) !== null },
+    { value: 'cancelled', label: SESSION_STATE.cancelled.text, test: (s) => s.state === 'cancelled' },
+  ],
+};
+const searchText = (s) =>
+  plain([s.portCode, `#${s.id}`, s.userId != null && `tài xế #${s.userId}`, STAFF_REASON_LABEL[s.endReason]].filter(Boolean).join(' '));
 const driverText = (s) => (s.userId == null ? 'không rõ tài xế' : `tài xế #${s.userId}`);
 
 // Câu hiện cho loại cảnh báo trang tự đặt; loại khác dùng message backend gửi
@@ -90,6 +106,7 @@ function StationDashboardPageContent() {
   const [stationId, setStationId] = useState('');
   const [sessions, setSessions] = useState([]);
   const [sessionsOf, setSessionsOf] = useState(null); // id trạm mà sessions đang giữ
+  const [share, setShare] = useState(null); // { of: id trạm, value }, tiền đối tác nhận hôm nay
   const [alerts, setAlerts] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [retrying, setRetrying] = useState(false);
@@ -106,6 +123,9 @@ function StationDashboardPageContent() {
   const [submitting, setSubmitting] = useState(false);
   const [stoppingId, setStoppingId] = useState(null);
   const [openSessionId, setOpenSessionId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [pastLimit, setPastLimit] = useState(SESSIONS_SHOWN);
   const [actionError, setActionError] = useState('');
   const [actionDone, setActionDone] = useState('');
   const [actionInReview, setActionInReview] = useState(false);
@@ -116,6 +136,9 @@ function StationDashboardPageContent() {
 
   const station = stations?.find((s) => String(s.id) === stationId) ?? null;
   const sessionsReady = sessionsOf === stationId;
+  const isPartner = user?.role === 'owner';
+  // Đổi khi có phiên hôm nay vừa đóng: lúc đó phần đối tác nhận mới đổi theo
+  const closedKey = sessions.filter((s) => s.state === 'closed' && isToday(s.startedAt)).map((s) => `${s.id}:${s.cost}`).join();
   const loadStations = useCallback(async () => {
     const list = await api.get('/stations/managed');
     setStations(list);
@@ -153,6 +176,24 @@ function StationDashboardPageContent() {
     setLoadError('');
     loadStationData(stationId).catch((err) => setLoadError(err.message));
   }, [stationId, loadStationData]);
+
+  // Mức chia lưu theo từng phiên, danh sách phiên không có nên lấy số server đã tính
+  useEffect(() => {
+    if (!isPartner || !sessionsReady || !stationId) return undefined;
+    let stale = false;
+    const today = vnDay.format(new Date());
+    getRevenueReport(`from=${today}&to=${today}`)
+      .then(({ byStation }) => {
+        if (stale) return;
+        setShare({ of: stationId, value: byStation.find((s) => String(s.stationId) === stationId)?.partnerShare ?? 0 });
+      })
+      .catch(() => {
+        if (!stale) setShare(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [isPartner, sessionsReady, stationId, closedKey]);
 
   const reloadStations = () =>
     Promise.all([loadStations(), stationId && loadStationData(stationId)]).then(() => setLoadError(''));
@@ -239,6 +280,13 @@ function StationDashboardPageContent() {
     setActionError('');
     setActionDone('');
     setActionInReview(inReview);
+  }
+
+  // Đổi điều kiện tìm thì đếm lại từ đầu danh sách
+  function showPast(nextSearch, nextFilter) {
+    setSearch(nextSearch);
+    setFilter(nextFilter);
+    setPastLimit(SESSIONS_SHOWN);
   }
 
   function cancelClosing() {
@@ -370,7 +418,23 @@ function StationDashboardPageContent() {
   const openSessions = stationSessions.filter((s) => OPEN_STATES.includes(s.state));
   const reviewSessions = openSessions.filter((s) => s.needsReview);
   const liveSessions = openSessions.filter((s) => !s.needsReview);
-  const pastSessions = stationSessions.filter((s) => !OPEN_STATES.includes(s.state)).slice(0, SESSIONS_SHOWN);
+  const pastSessions = stationSessions.filter((s) => !OPEN_STATES.includes(s.state));
+  const filterFields = [
+    {
+      name: 'port',
+      label: 'Cổng',
+      options: (station?.ports ?? []).map((p) => ({
+        value: String(p.id),
+        label: p.code ?? `Cổng ${p.portNumber}`,
+        test: (s) => s.portId === p.id,
+      })),
+    },
+    RESULT_FIELD,
+  ];
+  const needle = plain(search.trim());
+  const isFiltering = needle !== '' || Object.values(filter).some(Boolean);
+  const foundSessions = pastSessions.filter((s) => searchText(s).includes(needle) && matchesFilter(s, filter, filterFields));
+  const shownSessions = foundSessions.slice(0, pastLimit);
   // force-close chỉ admin gọi được, khi phiên đang sạc và (cổng offline hoặc phiên needsReview)
   const canForceClose = (s) =>
     user?.role === 'admin' && s.state === 'charging' && (s.needsReview || portOf(s.portId)?.online === false);
@@ -490,30 +554,18 @@ function StationDashboardPageContent() {
             </p>
           </div>
           {stations?.length > 1 && (
-            <div className="field">
-              <label htmlFor="station" className="field__label">
-                Trạm
-              </label>
-              <select
-                id="station"
-                name="station"
-                className="field__input"
-                value={stationId}
-                onChange={(e) => {
-                  // Form đang mở là của trạm cũ, không mang sang trạm mới
-                  setStationId(e.target.value);
-                  setClosing(null);
-                  setResolving(null);
-                  startAction();
-                }}
-              >
-                {stations.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <StationPicker
+              stations={stations}
+              value={station?.id}
+              onChange={(id) => {
+                // Form đang mở, bộ lọc (có ô chọn cổng) là của trạm cũ, không mang sang trạm mới
+                setStationId(String(id));
+                setClosing(null);
+                setResolving(null);
+                showPast('', NO_FILTER);
+                startAction();
+              }}
+            />
           )}
         </div>
       </header>
@@ -539,7 +591,7 @@ function StationDashboardPageContent() {
       {actionInReview && actionBanner}
 
       {stats && (
-        <section className="ops-kpis ops-kpis--4" aria-label="Số liệu hôm nay">
+        <section className={`ops-kpis ops-kpis--${isPartner ? 5 : 4}`} aria-label="Số liệu hôm nay">
           <div className="ops-kpi ops-kpi--forest">
             <span className="ops-kpi__label">Cổng đang sạc</span>
             <span className="ops-kpi__value">
@@ -568,6 +620,12 @@ function StationDashboardPageContent() {
             <span className="ops-kpi__label">Doanh thu hôm nay</span>
             <span className="ops-kpi__value">{sessionsReady ? formatVnd(stats.revenue) : '—'}</span>
           </div>
+          {isPartner && (
+            <div className="ops-kpi">
+              <span className="ops-kpi__label">Bạn được nhận hôm nay</span>
+              <span className="ops-kpi__value">{share?.of === stationId ? formatVnd(share.value) : '—'}</span>
+            </div>
+          )}
         </section>
       )}
 
@@ -640,6 +698,11 @@ function StationDashboardPageContent() {
                       <p className="ops-port__meta">
                         {port.maxPowerKw ?? '—'} kW · {formatPrice(port.pricePerKwh)}
                       </p>
+                      {isPartner && port.pricePerKwh != null && station.partnerSharePercent != null && (
+                        <p className="ops-port__meta">
+                          Bạn nhận {formatPrice(Math.round((port.pricePerKwh * station.partnerSharePercent) / 100))} ({station.partnerSharePercent}%)
+                        </p>
+                      )}
                       {activeSession ? (
                         <>
                           <div className="ops-port__metric">
@@ -698,9 +761,31 @@ function StationDashboardPageContent() {
                 </ul>
               )}
               {pastSessions.length > 0 && (
+                <FilterBar
+                  key={stationId}
+                  id="past"
+                  search={search}
+                  onSearch={(text) => showPast(text, filter)}
+                  placeholder="Tìm mã cổng, phiên, tài xế"
+                  fields={filterFields}
+                  filter={filter}
+                  onApply={(next) => showPast(search, next)}
+                />
+              )}
+              {pastSessions.length > 0 && foundSessions.length === 0 && (
+                <div className="ops-empty" role="status">
+                  <p>Không có phiên nào khớp.</p>
+                  <Button variant="secondary" className="btn--sm" onClick={() => showPast('', NO_FILTER)}>
+                    Xoá tìm kiếm và bộ lọc
+                  </Button>
+                </div>
+              )}
+              {shownSessions.length > 0 && (
                 <div className="ops-table-wrap">
                   <table className="ops-table ops-table--fold">
-                    <caption className="ops-table__caption">{pastSessions.length} phiên gần nhất đã kết thúc</caption>
+                    <caption className="ops-table__caption">
+                      {isFiltering ? `${foundSessions.length} phiên khớp` : `${shownSessions.length} phiên gần nhất đã kết thúc`}
+                    </caption>
                     <thead>
                       <tr>
                         <th scope="col">Cổng</th>
@@ -714,7 +799,7 @@ function StationDashboardPageContent() {
                       </tr>
                     </thead>
                     <tbody>
-                      {pastSessions.map((s) => {
+                      {shownSessions.map((s) => {
                         const isOpen = openSessionId === s.id;
                         const problem = problemText(s);
                         const toggle = () => setOpenSessionId(isOpen ? null : s.id);
@@ -752,6 +837,12 @@ function StationDashboardPageContent() {
                   </table>
                 </div>
               )}
+              <ShowMore
+                shown={shownSessions.length}
+                total={foundSessions.length}
+                unit="phiên"
+                onMore={() => setPastLimit(pastLimit + SESSIONS_SHOWN)}
+              />
             </>
           )}
           {!closing?.inReview && closeForm}

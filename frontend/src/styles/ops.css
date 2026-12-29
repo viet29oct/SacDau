@@ -37,11 +37,6 @@
   max-width: 100%;
 }
 
-.ops-head__row > .field select {
-  width: 100%;
-  text-overflow: ellipsis;
-}
-
 .ops-title {
   margin: 0;
   max-width: none;
@@ -79,6 +74,10 @@
 
 .ops-kpis--4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ops-kpis--5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .ops-kpi {
@@ -1208,8 +1207,12 @@
 
 /* ---------- Responsive: < 64rem (tablet) ---------- */
 @media (max-width: 64rem) {
-  .ops-kpis--4 {
+  .ops-kpis--4, .ops-kpis--5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ops-kpis--5 > :last-child {
+    grid-column: 1 / -1;
   }
 
   .ops-station-stage,
@@ -1523,11 +1526,6 @@
 .ops-facts dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ops-ports { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .ops-ports li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
-.ops-textbtn {
-  min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--color-green-2);
-  font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
-}
-.ops-textbtn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ops-page .ops-search { flex: 0 1 300px; min-width: 0; min-height: 44px; }
 .ops-empty .btn { margin-top: 12px; }
 
@@ -1559,8 +1557,12 @@
 @media (max-width: 40rem) {
   .ops-table--bars td:first-child { min-width: 0; }
   .ops-table--bars .bar-td { width: 42%; }
-  .ops-fold, .ops-textbtn { min-width: 44px; min-height: 44px; }
+  .ops-fold { min-width: 44px; min-height: 44px; }
   .ops-live { padding: 14px 12px; }
   .ops-review__hint { padding: 12px 16px 0; }
   .ops-page .ops-search { flex: 1 1 100%; }
 }
+
+/* Nút xuất file đứng cuối dòng số liệu phụ */
+.ops-export { margin-left: auto; }
+@media (max-width: 40rem) { .ops-export { width: 100%; } }
