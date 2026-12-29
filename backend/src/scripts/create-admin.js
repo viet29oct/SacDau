@@ -15,7 +15,8 @@ const main = async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const { rows } = await query(
     `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'admin')
-     ON CONFLICT (email) DO UPDATE SET role = 'admin', password_hash = EXCLUDED.password_hash
+     ON CONFLICT (email) DO UPDATE SET role = 'admin', password_hash = EXCLUDED.password_hash,
+       token_version = users.token_version + 1
      RETURNING id, email`,
     [name, email, passwordHash],
   );

@@ -16,6 +16,10 @@ Hệ thống ngăn được việc lấy điện khi chưa bắt đầu phiên, 
 
 Mọi người đều cần tài khoản để sạc, không có chế độ khách vãng lai. Đăng ký miễn phí trên web. Hiện chưa có chức năng quên mật khẩu qua email. Đăng ký tài khoản mới thì không mang theo số dư ví của tài khoản cũ.
 
+## Đổi mật khẩu, họ tên, email
+
+Bấm vào tên của mình trên thanh menu để mở trang tài khoản. Ở đó sửa được họ tên, email và đổi mật khẩu. Đổi mật khẩu phải nhập mật khẩu hiện tại; đổi xong thì các máy khác đang đăng nhập bị đăng xuất. Trợ lý không đổi giúp được.
+
 ## Tài khoản bị khoá
 
 Quản trị viên có thể khoá tài khoản, có hiệu lực ngay: web đăng xuất, đăng nhập lại thì báo tài khoản đã bị khoá, lượt giữ trụ đang có bị huỷ. Muốn mở lại phải liên hệ quản trị viên. Trợ lý không biết lý do tài khoản bị khoá và không mở khoá được.

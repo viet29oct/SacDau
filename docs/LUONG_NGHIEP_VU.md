@@ -42,6 +42,7 @@ Mọi khách hàng **bắt buộc có tài khoản** — không có khách vãng
 - **Đối tác mặt bằng** (`owner`) **không tự đăng ký** — admin tạo bằng `POST /users`. Code vẫn dùng tên role `owner`.
 - **Admin** tạo bằng script `npm run create-admin` (không qua API).
 - Admin khoá/mở tài khoản (`PATCH /users/:id/status`). Mỗi request có token, backend đọc lại `is_active` và `role` từ DB → khoá hoặc đổi quyền có hiệu lực ngay. Đăng nhập tài khoản đã khoá (đúng mật khẩu) → `403 ACCOUNT_DISABLED`.
+- Mọi vai trò tự sửa họ tên, email và đổi mật khẩu ở trang `/tai-khoan`. Đổi mật khẩu phải nhập đúng mật khẩu hiện tại; đổi xong thì các máy khác bị đăng xuất, máy vừa đổi vẫn dùng tiếp.
 - Không khoá được đối tác đang gắn với trạm (`409 OWNER_HAS_STATIONS`) — phải chuyển trạm trước.
 
 ## 3. Trạm, cổng và giá

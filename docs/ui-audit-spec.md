@@ -249,7 +249,7 @@ Bảng trong `.ops-table-wrap` được phép cuộn ngang bên trong khung củ
 |---|---|
 | Layout & Visual | Thẻ form nổi trên nền pin động, nền không che form. Ở M khi bàn phím mở vẫn thấy nút gửi. Nút gửi màu chanh như các trang khác (R18) |
 | Typography & Copy | Bong bóng báo lỗi của trình duyệt theo ngôn ngữ trình duyệt; đặt locale `vi-VN` trước khi kết luận |
-| Interactive & States | Nút đổi "Đăng nhập" → "Đang đăng nhập…" → "Đã sạc đầy · đang vào…". **Chuyển trang sau 1,6 giây**, chờ ít nhất 2,5 giây. Nút "Hiện"/"Ẩn" mật khẩu |
+| Interactive & States | Nút đổi "Đăng nhập" → "Đang đăng nhập…" → "Đã sạc đầy · đang vào…". **Chuyển trang sau 1,6 giây**, chờ ít nhất 2,5 giây. Nút con mắt hiện/ẩn mật khẩu |
 | Forms & Validation | Lỗi hiện ở **một** `role="alert"` trên nút gửi, không gắn từng ô: đây là thiết kế hiện tại. Gửi lỗi xong dữ liệu trong form còn nguyên. Câu cần khớp ở bảng dưới |
 | Data & Network | 401, 403 `ACCOUNT_DISABLED`, 409, 429 đều hiện `error.message` |
 | Navigation | Link "Đăng ký" ↔ "Đăng nhập" giữ trang cần quay lại. Đã đăng nhập mà mở `/login`: phải về trang chính theo vai trò (Q14). `/register` chưa chốt, vẫn thấy form |

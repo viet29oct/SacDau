@@ -20,11 +20,14 @@ const authMiddleware = (req, _res, next) => {
     next(err);
     return;
   }
-  query('SELECT id, role, is_active FROM users WHERE id = $1', [Number(payload.sub)])
+  query('SELECT id, role, is_active, token_version FROM users WHERE id = $1', [Number(payload.sub)])
     .then(({ rows }) => {
       const user = rows[0];
       if (!user || !user.is_active) {
         throw new AppError(401, 'UNAUTHORIZED', 'Tài khoản không còn tồn tại hoặc đã bị khoá');
+      }
+      if (user.token_version !== payload.ver) {
+        throw new AppError(401, 'UNAUTHORIZED', 'Mật khẩu đã đổi, hãy đăng nhập lại');
       }
       req.user = { id: user.id, role: user.role };
       next();

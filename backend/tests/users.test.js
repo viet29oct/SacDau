@@ -1,7 +1,8 @@
 const request = require('supertest');
 const app = require('../src/app');
 const pool = require('../src/db');
-const { createAdmin, createOwner, registerUser, resetDb } = require('./helpers');
+const { frontendOrigins } = require('../src/config/frontendOrigins');
+const { createAdmin, createOwner, readSetCookies, registerUser, resetDb } = require('./helpers');
 
 beforeEach(resetDb);
 afterAll(() => pool.end());
@@ -197,6 +198,71 @@ describe('PATCH /users/:id/status (khoá/mở tài khoản)', () => {
       .set('Authorization', `Bearer ${driver.accessToken}`)
       .send({ isActive: false });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('PATCH /users/me/password (đổi mật khẩu)', () => {
+  const change = (token, body) =>
+    request(app).patch('/users/me/password').set('Authorization', `Bearer ${token}`).send(body);
+  const meWith = (token) => request(app).get('/users/me').set('Authorization', `Bearer ${token}`);
+  const refreshWith = (token) =>
+    request(app).post('/auth/refresh').set('Origin', frontendOrigins()[0]).set('Cookie', `sd_refresh=${token}`);
+
+  it('đúng mật khẩu cũ -> token cũ hết giá trị, cookie mới dùng được, chỉ đăng nhập được bằng mật khẩu mới', async () => {
+    const a = await registerUser();
+    const res = await change(a.accessToken, { currentPassword: 'matkhau123', newPassword: 'matkhaumoi456' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.id).toBe(a.user.id);
+    expect(JSON.stringify(res.body)).not.toMatch(/password|token/i);
+
+    expect((await meWith(a.accessToken)).status).toBe(401);
+    expect((await refreshWith(a.refreshToken)).status).toBe(401);
+
+    const fresh = readSetCookies(res);
+    expect((await meWith(fresh.sd_access)).status).toBe(200);
+    const refreshed = await refreshWith(fresh.sd_refresh);
+    expect(refreshed.status).toBe(200);
+    expect((await meWith(readSetCookies(refreshed).sd_access)).status).toBe(200);
+
+    const login = (password) => request(app).post('/auth/login').send({ email: 'a@example.com', password });
+    expect((await login('matkhau123')).status).toBe(401);
+    const relogin = await login('matkhaumoi456');
+    expect(relogin.status).toBe(200);
+    expect((await meWith(readSetCookies(relogin).sd_access)).status).toBe(200);
+  });
+
+  it('không đăng xuất người khác', async () => {
+    const a = await registerUser();
+    const b = await registerUser({ email: 'b@example.com' });
+    await change(a.accessToken, { currentPassword: 'matkhau123', newPassword: 'matkhaumoi456' });
+    expect((await meWith(b.accessToken)).status).toBe(200);
+  });
+
+  it('sai mật khẩu cũ, mật khẩu mới quá ngắn hoặc trùng cũ -> 400, token cũ vẫn dùng được', async () => {
+    const a = await registerUser();
+    const wrong = await change(a.accessToken, { currentPassword: 'saimatkhau', newPassword: 'matkhaumoi456' });
+    const short = await change(a.accessToken, { currentPassword: 'matkhau123', newPassword: 'ngan' });
+    const same = await change(a.accessToken, { currentPassword: 'matkhau123', newPassword: 'matkhau123' });
+    expect([wrong.status, wrong.body.error.code]).toEqual([400, 'WRONG_PASSWORD']);
+    expect([short.status, short.body.error.code]).toEqual([400, 'VALIDATION_ERROR']);
+    expect([same.status, same.body.error.code]).toEqual([400, 'VALIDATION_ERROR']);
+    expect((await meWith(a.accessToken)).status).toBe(200);
+  });
+
+  it('chưa đăng nhập -> 401', async () => {
+    const res = await request(app).patch('/users/me/password').send({ currentPassword: 'x', newPassword: 'matkhaumoi456' });
+    expect(res.status).toBe(401);
+  });
+
+  // Để cuối nhóm: bộ đếm nằm trong RAM theo id, resetDb không xoá
+  it('thử quá nhiều lần -> 429', async () => {
+    const a = await registerUser();
+    let res;
+    for (let i = 0; i < 11; i += 1) {
+      res = await change(a.accessToken, { currentPassword: 'saimatkhau', newPassword: 'matkhaumoi456' });
+    }
+    expect(res.status).toBe(429);
+    expect(res.body.error.code).toBe('TOO_MANY_REQUESTS');
   });
 });
 

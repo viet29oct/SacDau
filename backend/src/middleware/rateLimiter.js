@@ -25,6 +25,19 @@ const registerRateLimiter = rateLimit({
   },
 });
 
+// Có phiên đang mở (máy dùng chung, cookie bị lộ) thì vẫn không dò được mật khẩu hiện tại.
+// Đếm theo tài khoản nên phải đặt sau authMiddleware.
+const passwordRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => String(req.user.id),
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    fail(res, 429, 'TOO_MANY_REQUESTS', 'Thử đổi mật khẩu quá nhiều lần, vui lòng thử lại sau');
+  },
+});
+
 // Trợ lý AI: hạn mức miễn phí của Gemini tính chung cả project, một người hỏi dồn là cả web hết lượt.
 // Đếm theo tài khoản nên phải đặt sau authMiddleware.
 const assistantLimiter = (options, message) =>
@@ -50,4 +63,11 @@ const assistantDayLimiter = assistantLimiter(
 // client ngắt kết nối giữa chừng, mà lúc đó Gemini đã nhận câu hỏi rồi.
 const refundAssistantDay = (userId) => assistantDayStore.decrement(String(userId));
 
-module.exports = { loginRateLimiter, registerRateLimiter, assistantMinuteLimiter, assistantDayLimiter, refundAssistantDay };
+module.exports = {
+  loginRateLimiter,
+  registerRateLimiter,
+  passwordRateLimiter,
+  assistantMinuteLimiter,
+  assistantDayLimiter,
+  refundAssistantDay,
+};

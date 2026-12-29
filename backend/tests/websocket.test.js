@@ -169,6 +169,23 @@ it('admin khoá tài khoản -> socket đã xác thực của người đó bị
   expect(otherWs.socket.readyState).toBe(WebSocket.OPEN);
 });
 
+it('đổi mật khẩu -> socket cũ bị đóng 4000, nối lại bằng token cũ thì 4401', async () => {
+  const driver = await registerUser();
+  const before = await connect(driver.accessToken);
+  const closed = new Promise((resolve) => before.socket.once('close', (code) => resolve(code)));
+  const res = await request(app)
+    .patch('/users/me/password')
+    .set('Authorization', `Bearer ${driver.accessToken}`)
+    .send({ currentPassword: 'matkhau123', newPassword: 'matkhaumoi456' });
+  expect(res.status).toBe(200);
+  expect(await closed).toBe(4000);
+
+  const { socket } = await connect();
+  const rejected = new Promise((resolve) => socket.once('close', (code) => resolve(code)));
+  socket.send(JSON.stringify({ type: 'auth', token: driver.accessToken }));
+  expect(await rejected).toBe(4401);
+});
+
 describe('trình duyệt xác thực bằng cookie lúc handshake', () => {
   // Mở socket kèm header như trình duyệt gửi, không gửi message auth
   const openWithCookie = (cookie, origin) => {

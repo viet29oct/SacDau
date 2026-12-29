@@ -17,9 +17,9 @@ const send = (socket, event, payload) => {
 const authenticate = async (socket, token) => {
   try {
     const payload = verifyAccessToken(token);
-    const { rows } = await query('SELECT id, role, is_active FROM users WHERE id = $1', [Number(payload.sub)]);
+    const { rows } = await query('SELECT id, role, is_active, token_version FROM users WHERE id = $1', [Number(payload.sub)]);
     const user = rows[0];
-    if (!user || !user.is_active) throw new Error('inactive');
+    if (!user || !user.is_active || user.token_version !== payload.ver) throw new Error('inactive');
     socket.user = { id: user.id, role: user.role };
     send(socket, 'auth:ok', { userId: user.id, role: user.role });
   } catch {
@@ -67,16 +67,19 @@ const sendToUsers = (userIds, event, payload, { includeAdmins = false } = {}) =>
   }
 };
 
-// Admin khoá tài khoản: socket đã xác thực trước đó không tự hết hạn, phải đóng tay.
-// Dùng 4401 như token hỏng; trình duyệt refresh sẽ bị 401 vì tài khoản đã khoá.
-const disconnectUser = (userId) => {
+// Admin khoá tài khoản hoặc đổi mật khẩu: socket đã xác thực trước đó không tự hết hạn, phải đóng tay.
+// Mặc định 4401 như token hỏng; trình duyệt refresh sẽ bị 401 vì tài khoản đã khoá.
+// Đổi mật khẩu dùng RECONNECT_CODE: máy vừa đổi mà nhận 4401 thì có thể refresh bằng cookie cũ trước khi
+// cookie mới về tới và bị đăng xuất oan. Mã khác 4401 chỉ khiến trình duyệt nối lại sau vài giây.
+const RECONNECT_CODE = 4000;
+const disconnectUser = (userId, code = 4401) => {
   if (!wss) return;
   for (const client of wss.clients) {
     if (client.user?.id === userId) {
       client.user = null;
-      client.close(4401, 'unauthorized');
+      client.close(code, code === 4401 ? 'unauthorized' : 'reconnect');
     }
   }
 };
 
-module.exports = { attachWebSocketServer, broadcast, sendToUsers, disconnectUser };
+module.exports = { attachWebSocketServer, broadcast, sendToUsers, disconnectUser, RECONNECT_CODE };

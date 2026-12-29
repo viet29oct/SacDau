@@ -19,6 +19,7 @@ import ChargeCodePage from './pages/ChargeCodePage';
 import ChargePage from './pages/ChargePage';
 import WalletPage from './pages/WalletPage';
 import SessionHistoryPage from './pages/SessionHistoryPage';
+import AccountPage from './pages/AccountPage';
 import { useAuth } from './context/AuthContext';
 import { pageTitle } from './utils/pageTitle';
 
@@ -61,6 +62,7 @@ export default function App() {
           </Route>
           <Route element={<ProtectedRoute />}>
             <Route path="/stations" element={<StationsPage />} />
+            <Route path="/tai-khoan" element={<AccountPage />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
             <Route path="/reports" element={<ReportsPage />} />

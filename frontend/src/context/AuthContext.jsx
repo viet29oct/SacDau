@@ -73,6 +73,17 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const updateProfile = useCallback(async (id, fields) => {
+    const updated = await api.patch(`/users/${id}`, fields);
+    setUser(updated);
+    return updated;
+  }, []);
+
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    await api.patch('/users/me/password', { currentPassword, newPassword });
+    reconnectSocket(); // server đóng mọi kết nối cũ, nối lại ngay bằng cookie mới
+  }, []);
+
   const logout = useCallback(() => {
     turn.current += 1;
     closeSocket();
@@ -90,7 +101,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, authError, checkSession, login, register, logout, loggedOut, clearLoggedOut }}>
+    <AuthContext.Provider
+      value={{
+        user, loading, authError, checkSession, login, register, updateProfile, changePassword, logout, loggedOut, clearLoggedOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
