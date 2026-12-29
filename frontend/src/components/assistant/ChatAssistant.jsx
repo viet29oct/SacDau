@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { END_REASON_LABEL, IDLE_FEE_REASONS, getWallet, idleGraceLeftMs, runningCost } from '../../api/charging';
+import { END_REASON_LABEL, IDLE_FEE_REASONS, getPortByCode, getWallet, idleFeeCutoff, idleGraceLeftMs, runningCost } from '../../api/charging';
 import { api, onSessionGone } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { isReserved } from '../../utils/portState';
@@ -176,7 +176,8 @@ async function answerByAi(text, result, previous) {
     if (waiting) {
       // Không lấy được mức phí thì dùng số mặc định trong RULES. Tính sẵn ở đây vì tải lại trang là RULES về mặc định.
       await loadConfig().catch(() => {});
-      waiting.idleFee = idleFeeLine(waiting.session, Date.now());
+      const port = await getPortByCode(waiting.session.portCode).then((r) => r.port).catch(() => null);
+      waiting.idleFee = idleFeeLine(waiting.session, Date.now(), idleFeeCutoff(port));
     }
     return { text: reply, sources, cards, ai: true, chips: relatedFor(result.intents ?? []) };
   } catch (err) {
@@ -192,11 +193,13 @@ async function answerByAi(text, result, previous) {
 }
 
 // Cùng câu với trang sạc, nhưng ghi giờ thay cho đếm ngược vì tin nhắn không tự cập nhật
-function idleFeeLine(session, at) {
+function idleFeeLine(session, at, cutoff) {
   if (!IDLE_FEE_REASONS.includes(session.endReason) || !session.finishedAt) return 'Không tính phí chiếm chỗ';
-  const left = idleGraceLeftMs(session, at, RULES.idleGraceMinutes);
+  const left = idleGraceLeftMs(session, cutoff ?? at, RULES.idleGraceMinutes);
+  if (left > 0 && cutoff) return 'Trụ mất kết nối, chưa tính phí chiếm chỗ';
   if (left > 0) return `Từ ${clock(at + left)} sẽ tính phí chiếm chỗ ${vnd(RULES.idleFeePerMin)}/phút`;
   const fee = Math.min(Math.floor(-left / 60000) * RULES.idleFeePerMin, RULES.idleFeeCap);
+  if (cutoff) return `Trụ mất kết nối, phí chiếm chỗ tạm tính ${vnd(fee)} (tới ${clock(cutoff)})`;
   return `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(RULES.idleFeeCap)})`;
 }
 

@@ -17,6 +17,7 @@ import {
   getMySessions,
   getPortByCode,
   getWallet,
+  idleFeeCutoff,
   idleGraceLeftMs,
   laterSession,
   runningCost,
@@ -24,7 +25,7 @@ import {
   stopSession,
   useLiveSession,
 } from '../api/charging';
-import { useSocketEvent } from '../api/socket';
+import { useSocketEvent, useSocketResync } from '../api/socket';
 import { isReserved, portState } from '../utils/portState';
 import '../styles/driver.css';
 import '../styles/charge.css';
@@ -84,7 +85,15 @@ function mascotProps({ state, endReason }, lost) {
   }
 }
 
-function SessionCard({ session, config, lost, onStop, stopping, stopError, onReset }) {
+// Phiên có thể đóng khi súng còn cắm: server chốt thẳng lúc đang sạc (finishedAt trùng endedAt), hoặc trụ lỗi,
+// mất mạng trong lúc chờ rút. Mạch vừa khởi động lại thì luôn báo idle nên không tin được là đã rút.
+function mayStillBePlugged({ endReason, finishedAt, endedAt }, port, seenUnplugged) {
+  if (endReason === 'device_restart') return true;
+  if (endReason === 'unplugged' || seenUnplugged) return false;
+  return finishedAt === endedAt || !port.online || port.status !== 'idle';
+}
+
+function SessionCard({ session, config, lost, feeCutoff, remindUnplug, onStop, stopping, stopError, onReset }) {
   const now = useNow(session.state === 'finished');
   const reason = END_REASON_TEXT[session.endReason] ?? '—';
   // charging và finished cùng tư thế hello: phải có key thì sang finished mới vẫy lại
@@ -140,13 +149,17 @@ function SessionCard({ session, config, lost, onStop, stopping, stopError, onRes
       let idleLine = 'Không tính phí chiếm chỗ';
       let counting = false;
       if (IDLE_FEE_REASONS.includes(session.endReason) && session.finishedAt) {
-        const left = idleGraceLeftMs(session, now, config.idleGraceMinutes);
-        counting = left > 0;
-        if (counting) {
+        const left = idleGraceLeftMs(session, feeCutoff ?? now, config.idleGraceMinutes);
+        counting = left > 0 && !feeCutoff;
+        if (left > 0 && feeCutoff) {
+          idleLine = 'Trụ mất kết nối, chưa tính phí chiếm chỗ';
+        } else if (counting) {
           idleLine = `Sau ${mmss(left)} sẽ tính phí chiếm chỗ ${vnd(config.idleFeePerMin)}/phút`;
         } else {
           const fee = Math.min(Math.floor(-left / 60000) * config.idleFeePerMin, config.idleFeeCap);
-          idleLine = `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(config.idleFeeCap)})`;
+          idleLine = feeCutoff
+            ? `Trụ mất kết nối, phí chiếm chỗ tạm tính ${vnd(fee)} (tới ${hhmm(feeCutoff)})`
+            : `Đang tính phí chiếm chỗ: ${vnd(fee)} (tối đa ${vnd(config.idleFeeCap)})`;
         }
       }
       return (
@@ -180,9 +193,7 @@ function SessionCard({ session, config, lost, onStop, stopping, stopError, onRes
           {mascot}
           <p className="dv-hero__lead">Hoàn tất</p>
           <p className="dv-hero__note">{reason}</p>
-          {(session.endReason === 'over_temp' || session.endReason === 'device_fault') && (
-            <p className="dv-hero__note">Hãy rút súng khỏi xe</p>
-          )}
+          {remindUnplug && <p className="dv-hero__note">Hãy rút súng khỏi xe</p>}
           <dl className="dv-facts">
             <div><dt>Điện năng</dt><dd>{kwh3(session.energyKwh)} kWh</dd></div>
             {session.energyBands.length > 1 && session.energyBands.map((b) => (
@@ -220,6 +231,7 @@ export default function ChargePage() {
   const [stopError, setStopError] = useState('');
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState('');
+  const [unpluggedId, setUnpluggedId] = useState(null); // phiên mà trụ đã báo rút súng
   // Vẽ lại mỗi giây khi trụ đang có người giữ, để hết giờ là mở khoá ngay cả khi mất WebSocket
   useNow(Boolean(data?.port.reservedUntil));
 
@@ -257,7 +269,57 @@ export default function ChargePage() {
   const { session: live, setSession, refresh, syncedAt, lost } = useLiveSession(activeId);
   const session = live?.id === activeId ? live : null;
 
-  // Trang này không nghe port:update, nhưng lượt giữ đổi thì nút Bắt đầu phải mở/khoá theo ngay
+  // Đang chờ khởi động mà idle thì mới chỉ là chưa cắm súng
+  function noteUnplugged({ status, online }) {
+    if (session && session.state !== 'starting' && online && status === 'idle') setUnpluggedId(session.id);
+  }
+
+  function readPort() {
+    getPortByCode(code)
+      .then(({ port }) => {
+        noteUnplugged(port);
+        setData((d) => (d?.port.id === port.id ? { ...d, port } : d));
+      })
+      .catch(() => {});
+  }
+
+  // Tới theo từng bản tin của trụ (≤ 10 giây/lần) nên chỉ ghi khi có đổi, không tải lại
+  useSocketEvent('port:update', ({ portId, status, serviceStatus, online, recordedAt }) => {
+    if (!data || portId !== data.port.id) return;
+    noteUnplugged({ status, online });
+    const { port } = data;
+    if (port.status === status && port.serviceStatus === serviceStatus && port.online === online) return;
+    setData((d) => ({ ...d, port: { ...d.port, status, serviceStatus, online, lastSeenAt: recordedAt } }));
+    setStartError((err) => (err?.code === 'PORT_UNAVAILABLE' ? null : err));
+    // recordedAt lúc này là giờ server phát hiện, trễ hơn bản tin cuối ít nhất 60 giây
+    if (port.online && !online) readPort();
+  });
+
+  // Đang mở thẻ phiên thì chỉ đọc lại cổng: load() gỡ mất thẻ của phiên vừa đóng
+  useSocketResync(() => {
+    if (!activeId) {
+      load();
+      return;
+    }
+    readPort();
+  });
+
+  // Phiên bắt đầu hoặc kết thúc ở máy khác cùng tài khoản
+  useSocketEvent('session:update', (s) => {
+    if (!data || activeId) return;
+    const known = findOpenSession(data.sessions);
+    if (!OPEN_STATES.includes(s.state)) {
+      if (known?.id === s.id) load();
+    } else if (s.portCode === code) {
+      loadSeq.current += 1;
+      setActiveId(s.id);
+      setSession(s);
+    } else if (known?.id !== s.id) {
+      setData((d) => ({ ...d, sessions: [s, ...d.sessions] }));
+    }
+  });
+
+  // Lượt giữ đổi thì nút Bắt đầu phải mở/khoá theo ngay
   useSocketEvent('port:hold', ({ portId }) => {
     if (!data || activeId) return;
     if (portId === data.port.id || portId === findActiveHold(data.bookings ?? [])?.portId) {
@@ -291,11 +353,11 @@ export default function ChargePage() {
       const s = await startSession(code, Number(amount));
       loadSeq.current += 1;
       setActiveId(s.id);
-      setSession(s);
+      setSession((prev) => laterSession(prev, s)); // session:update có thể đã tới trước
     } catch (err) {
       setStartError(err);
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED') reloadSessions();
-      if (err.code === 'PORT_RESERVED') load();
+      if (err.code === 'PORT_RESERVED' || err.code === 'PORT_UNAVAILABLE') load();
     } finally {
       setBusy(false);
     }
@@ -384,10 +446,24 @@ export default function ChargePage() {
     return (
       <div className="dv ch-page">
         {head}
-        {lost && syncedAt && OPEN_STATES.includes(session.state) && (
+        {lost && syncedAt && OPEN_STATES.includes(session.state) ? (
           <p className="dv-hero__heads-up" role="status">Mất kết nối, đang nối lại. Số liệu lúc {hhmm(syncedAt)}.</p>
+        ) : (
+          session.state === 'charging' && !port.online && (
+            <p className="dv-hero__heads-up" role="status">Trụ mất kết nối, số liệu tạm dừng</p>
+          )
         )}
-        <SessionCard session={session} config={config} lost={lost} onStop={stop} stopping={stopping} stopError={stopError} onReset={reset} />
+        <SessionCard
+          session={session}
+          config={config}
+          lost={lost || !port.online}
+          feeCutoff={idleFeeCutoff(port)}
+          remindUnplug={mayStillBePlugged(session, port, unpluggedId === session.id)}
+          onStop={stop}
+          stopping={stopping}
+          stopError={stopError}
+          onReset={reset}
+        />
       </div>
     );
   }

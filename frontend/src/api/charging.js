@@ -89,6 +89,10 @@ export const pricesForPower = (tiers, maxPowerKw) =>
 // Phút còn lại trước khi tính phí chiếm chỗ; âm là đã bắt đầu tính
 export const idleGraceLeftMs = (session, now, graceMinutes = 15) =>
   new Date(session.finishedAt).getTime() + graceMinutes * 60000 - now;
+// Trụ mất mạng lúc chờ rút súng thì server chỉ tính phí tới bản tin cuối (LUONG_NGHIEP_VU.md mục 7).
+// Trả về mốc đó (ms), null là trụ vẫn có mạng
+export const idleFeeCutoff = (port) =>
+  port && !port.online && port.lastSeenAt ? new Date(port.lastSeenAt).getTime() : null;
 
 const POLL_MS = 5000;
 const LOST_AFTER_MS = 5000; // đứt ngắn hơn thì thường tự nối lại, không cần báo
