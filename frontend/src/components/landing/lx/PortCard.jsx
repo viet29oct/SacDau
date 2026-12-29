@@ -104,7 +104,8 @@ export default function PortCard({ live }) {
           </button>
         ))}
       </div>
-      <div className={`pc__detail pc__detail--${charging ? 'charging' : port.tone}`} aria-live="polite">
+      {/* Không aria-live: số tự đổi mỗi 1,6 giây. Nút cổng đã có nhãn đọc trạng thái */}
+      <div className={`pc__detail pc__detail--${charging ? 'charging' : port.tone}`}>
         <div className="pc-bat" aria-hidden="true">
           <span className="pc-bat__body">
             {[0, 1, 2, 3, 4].map((i) => (

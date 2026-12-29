@@ -598,7 +598,7 @@ Với từng trang, mock lần lượt: `400`, `401` (cả refresh cũng 401), `
 | `/vi` | `/wallet` | như trên |
 | `/lich-su` | `/sessions/me` | Câu lỗi + "Thử lại" |
 | `/stations` | `/stations` | Câu lỗi + "Thử lại" |
-| `/station-dashboard` | `/stations/managed`, `/stations/:id/sessions`, `/incidents` | Câu lỗi, **không** có "Thử lại" (Q36) |
+| `/station-dashboard` | `/stations/managed`, `/stations/:id/sessions`, `/incidents` | Câu lỗi và "Thử lại" (Q36). Lần tải lại ngầm được thì câu lỗi tự mất (Q44) |
 | `/admin/users` | `/users` | Câu lỗi + "Thử lại" |
 | `/admin/stations` | `/stations/managed`, `/users`, `/price-tiers` | Câu lỗi + "Thử lại"; bảng giá lỗi thì báo riêng trong thẻ của nó, danh sách trạm vẫn dùng được |
 | `/reports` | `/reports/revenue`, `/reports/usage` | Câu lỗi, không còn số cũ của khoảng ngày khác. Bấm "Xem báo cáo" để tải lại |
@@ -637,11 +637,9 @@ Với từng trang, mock lần lượt: `400`, `401` (cả refresh cũng 401), `
 
 Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. Dòng nào đã hết thì ghi "không còn".
 
-**Đã sửa, đã vào `main`:** Q02, Q03, Q04 (PR #73); Q05, Q06, Q07, Q08 (PR #74); Q09, Q10, Q14, Q17, Q18, Q19, Q22, Q26, Q30 (PR #76); Q01, Q11, Q12, Q13, Q15, Q16, Q21, Q23, Q24, Q27, Q28, Q31, Q32, Q33, Q39, Q40 (PR #78).
+**Đã sửa, đã vào `main`:** Q02, Q03, Q04 (PR #73); Q05, Q06, Q07, Q08 (PR #74); Q09, Q10, Q14, Q17, Q18, Q19, Q22, Q26, Q30 (PR #76); Q01, Q11, Q12, Q13, Q15, Q16, Q21, Q23, Q24, Q27, Q28, Q31, Q32, Q33, Q39, Q40 (PR #78); Q41 (PR #80).
 
-**Đã sửa, chưa vào `main`:** Q41, trên nhánh `feature/sua-loi-dong-tay`.
-
-**Chưa sửa:** Q34, Q35, Q36, Q37, Q38, Q42, Q43, thấy thêm lúc làm đợt 4.
+**Đã sửa 29/12, trên nhánh `feature/sua-loi-nho`:** Q34, Q35, Q36, Q37, Q38, Q42, Q43, Q44.
 
 **Không còn:** Q20, kiểm lại 23/12.
 
@@ -690,6 +688,7 @@ Kiểm lại từng dòng rồi mới ghi thành bug. Mức độ là gợi ý. 
 | Q41 | S12 | Đóng tay với số kWh ngoài khoảng: khoảng được phép ghi hai lần, vì câu lỗi của backend đã có khoảng mà trang nối thêm `(min–max kWh)` | Đọc code | Minor |
 | Q42 | S12 | Admin chưa có trạm nào: tiêu đề trang ghi "Quản lý trạm" trong khi menu ghi "Vận hành trạm" | Đọc code | Minor |
 | Q43 | S15 | Ô "Số phiên" từ 1.000 trở lên không có dấu chấm nghìn ("1210"), khác các số tiền bên cạnh | Đã chạy | Minor |
+| Q44 | S12 | Tải sự cố lỗi: câu lỗi bị xoá ngay khi trang chọn xong trạm, còn lại dòng "Trạm không có sự cố nào chưa đóng.". Ngược lại, tải trạm hoặc phiên lỗi rồi lần tải lại ngầm được thì câu lỗi vẫn nằm đó | Đã chạy | Minor |
 
 Đã chạy và **đạt**, vẫn nên chạy lại: bấm đúp "Bắt đầu sạc", "Nạp", "Tạo tài khoản" chỉ gửi 1 request; mở `/sac/st01-1` khi chưa đăng nhập rồi quay lại đúng trang; Esc đóng hộp thoại và trả focus về nút.
 
@@ -699,7 +698,9 @@ Làm bằng skill `ui-design-review:ui-review` ngày 23/12/2026, trên bản bui
 
 **Đã sửa, đã vào `main`:** R01, R02, R03, R05, R06, R24, R25, R26, R27, R28 (PR #72); R04, R17 (PR #74); R12, R13, R14, R20, R21, R22 (PR #76); R15 (PR #77); R07, R08, R09, R10, R11, R16, R18, R19 (PR #78).
 
-**Chưa sửa:** R23 (để sau, chốt 24/12), R29, R30, R31, R32.
+**Đã sửa 29/12, trên nhánh `feature/sua-loi-nho`:** R29, R30, R31, R32.
+
+**Chưa sửa:** R23 (để sau, chốt 24/12).
 
 Test nhánh chưa có bản sửa thì vẫn gặp. Điểm nào đã sửa thì kiểm lại đúng số đo trong bảng: còn lỗi thì ghi là lỗi tái phát.
 
@@ -918,7 +919,7 @@ Không cần tạo thật mọi trạng thái: phiên sạc thật tốn vài ph
 
 ### 8.4 Trước khi nộp
 
-- [ ] Đã kiểm lại Q01–Q43 và R01–R32, ghi kết quả từng dòng
+- [ ] Đã kiểm lại Q01–Q44 và R01–R32, ghi kết quả từng dòng
 - [ ] Đã review thiết kế theo mục 4.3
 - [ ] Đã chạy một lượt với múi giờ `UTC` và một lượt với giảm chuyển động
 - [ ] Đã kiểm S05 và INT-3 trên bản build

@@ -92,11 +92,13 @@ function StationDashboardPageContent() {
   const [sessionsOf, setSessionsOf] = useState(null); // id trạm mà sessions đang giữ
   const [alerts, setAlerts] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const [loadedAt, setLoadedAt] = useState(null);
   const isLive = useSocketStatus() === 'open';
   const [droppedAt, setDroppedAt] = useState(null);
 
   const [incidents, setIncidents] = useState([]);
+  const [incidentError, setIncidentError] = useState(''); // tách khỏi loadError vì đổi trạm sẽ xoá loadError
   const [incidentView, setIncidentView] = useState('open');
   const [resolving, setResolving] = useState(null); // { id, note, error }
   const [portBusy, setPortBusy] = useState(null);
@@ -134,10 +136,11 @@ function StationDashboardPageContent() {
 
   const loadIncidents = useCallback(async (view) => {
     setIncidents(await api.get(`/incidents?status=${view}`));
+    setIncidentError('');
   }, []);
 
   useEffect(() => {
-    loadIncidents(incidentView).catch((err) => setLoadError(err.message));
+    loadIncidents(incidentView).catch((err) => setIncidentError(err.message));
   }, [incidentView, loadIncidents]);
 
   useEffect(() => {
@@ -151,11 +154,22 @@ function StationDashboardPageContent() {
     loadStationData(stationId).catch((err) => setLoadError(err.message));
   }, [stationId, loadStationData]);
 
+  const reloadStations = () =>
+    Promise.all([loadStations(), stationId && loadStationData(stationId)]).then(() => setLoadError(''));
+
   useSocketResync(() => {
-    loadStations().catch(() => {});
-    if (stationId) loadStationData(stationId).catch(() => {});
+    reloadStations().catch(() => {});
     loadIncidents(incidentView).catch(() => {});
   });
+
+  async function retry() {
+    setRetrying(true);
+    await Promise.all([
+      reloadStations().catch((err) => setLoadError(err.message)),
+      loadIncidents(incidentView).catch((err) => setIncidentError(err.message)),
+    ]);
+    setRetrying(false);
+  }
 
   // Nhãn ghi giờ mất kết nối chứ không ghi loadedAt: qua mốc đổi giá chỉ danh sách trạm được tải lại,
   // phiên và cảnh báo vẫn cũ
@@ -317,7 +331,7 @@ function StationDashboardPageContent() {
       await api.patch(`/incidents/${resolving.id}/resolve`, { note: resolving.note.trim() });
       setActionDone(`Đã đóng sự cố #${resolving.id}.`);
       setResolving(null);
-      loadIncidents(incidentView).catch((err) => setLoadError(err.message));
+      loadIncidents(incidentView).catch((err) => setIncidentError(err.message));
     } catch (err) {
       setResolving((r) => r && { ...r, error: err.message });
     } finally {
@@ -470,7 +484,7 @@ function StationDashboardPageContent() {
       <header className="ops-head">
         <div className="ops-head__row">
           <div>
-            <h1 className="ops-title">{station ? station.name : 'Quản lý trạm'}</h1>
+            <h1 className="ops-title">{station ? station.name : user?.role === 'admin' ? 'Vận hành trạm' : 'Quản lý trạm'}</h1>
             <p className="ops-lead">
               Theo dõi cổng, phiên sạc và sự cố của trạm theo thời gian thực.
             </p>
@@ -557,15 +571,24 @@ function StationDashboardPageContent() {
         </section>
       )}
 
-      {loadError && (
-        <p className="ops-banner ops-banner--err" role="alert">
-          {loadError}
-        </p>
+      {(loadError || incidentError) && (
+        <div>
+          <p className="ops-banner ops-banner--err" role="alert">
+            {loadError || incidentError}
+          </p>
+          <div className="ops-actions ops-actions--start ops-retry">
+            <Button className="btn--sm" disabled={retrying} aria-busy={retrying || undefined} onClick={retry}>
+              Thử lại
+            </Button>
+          </div>
+        </div>
       )}
 
       {stations?.length === 0 && (
         <p className="ops-card ops-card--pad ops-empty">
-          Bạn chưa được phân công quản lý trạm nào. Liên hệ admin để được phân công.
+          {user?.role === 'admin'
+            ? 'Chưa có trạm nào. Tạo trạm ở trang Trạm & cổng.'
+            : 'Bạn chưa được phân công quản lý trạm nào. Liên hệ admin để được phân công.'}
         </p>
       )}
 
@@ -758,7 +781,9 @@ function StationDashboardPageContent() {
               </button>
             </div>
           </div>
-          {stationIncidents.length === 0 ? (
+          {stationIncidents.length === 0 && incidentError ? (
+            <p className="ops-empty">Chưa tải được danh sách sự cố.</p>
+          ) : stationIncidents.length === 0 ? (
             <p className="ops-empty">
               {incidentView === 'open' ? 'Trạm không có sự cố nào chưa đóng.' : 'Chưa có sự cố nào đã đóng.'}
             </p>

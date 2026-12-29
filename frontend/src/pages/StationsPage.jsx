@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getMyBookings, nextPriceChange } from '../api/charging';
+import { cancelBooking, createBooking, FALLBACK_CONFIG, findActiveHold, getConfigOrDefault, getMyBookings, nextPriceChange } from '../api/charging';
 import { api } from '../api/client';
 import { useSocketEvent, useSocketResync } from '../api/socket';
 import { useAuth } from '../context/AuthContext';
@@ -70,6 +70,7 @@ export default function StationsPage() {
   // Lượt giữ trụ của tài xế. null là chưa biết: không khoá nút, vì có thể chính
   // mình đang giữ cổng đó, server vẫn chặn khi bấm
   const [myBookings, setMyBookings] = useState(null);
+  const [holdMinutes, setHoldMinutes] = useState(FALLBACK_CONFIG.holdMinutes);
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState(null);
   const loadMyBookings = useCallback(() => {
@@ -147,6 +148,10 @@ export default function StationsPage() {
   useEffect(() => {
     loadStations();
   }, [loadStations]);
+
+  useEffect(() => {
+    getConfigOrDefault().then((c) => setHoldMinutes(c.holdMinutes));
+  }, []);
 
   // Tải lại ngầm: không đặt stations về null, lỗi thì giữ danh sách cũ
   const refreshStations = useCallback(() => {
@@ -638,7 +643,7 @@ export default function StationsPage() {
                       )}
                       {canHold && (
                         <button type="button" className="btn btn--sm" disabled={holdBusy} aria-busy={holdBusy || undefined} onClick={() => holdPort(p)}>
-                          Giữ {FALLBACK_CONFIG.holdMinutes} phút
+                          Giữ {holdMinutes} phút
                         </button>
                       )}
                       {mine && (

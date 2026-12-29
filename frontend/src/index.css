@@ -600,7 +600,7 @@ h1 { line-height: 1.12; }
   .assistant:has(.assistant__panel) .assistant__toggle { display: none; }
   .assistant__panel { height: calc(100dvh - 2 * var(--space-sm)); }
   .assistant__head { align-items: center; padding: var(--space-xs) var(--space-md); }
-  .assistant__avatar { width: 36px; height: 36px; }
+  .assistant .assistant__avatar { width: 36px; height: 36px; }
   .assistant__scope { display: none; }
   .assistant__chips { flex-wrap: nowrap; overflow-x: auto; padding-block: var(--space-xs); }
   .assistant__chip { flex: none; }
