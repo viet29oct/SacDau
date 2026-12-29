@@ -25,9 +25,8 @@ const readStations = () => {
   const { features } = JSON.parse(fs.readFileSync(GEOJSON, 'utf8'));
   return features.map(({ properties, geometry }) => {
     const [lng, lat] = geometry.coordinates;
-    // tên trong OSM chỉ có "VinFast"/"Trạm sạc VinFast"/null, thêm code để phân biệt trên bản đồ
-    const name = `Trạm sạc ${properties.operator ? `${properties.operator} ` : ''}${properties.code}`;
-    return { code: properties.code, name, lat, lng };
+    // Trong demo mọi trạm mang tên SacDau; tên hãng gốc theo OSM vẫn nằm trong gis/
+    return { code: properties.code, name: `Trạm sạc SacDau ${properties.code}`, lat, lng };
   });
 };
 
