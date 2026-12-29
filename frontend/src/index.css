@@ -425,6 +425,10 @@ h1 { line-height: 1.12; }
 .app-nav__link { min-height: 40px; padding: 0 14px; border-bottom: 0; border-radius: var(--radius-pill); font-weight: 600; transition: background-color 0.2s ease, color 0.2s ease; }
 .app-nav__link:hover { background: var(--color-mint); }
 .app-nav__link[aria-current="page"] { background: var(--color-ink); color: #fff; }
+/* Tên người dùng dài thì cắt bằng dấu …, không đẩy nút Đăng xuất ra khỏi thanh */
+.app-nav__menu, .app-nav__user { min-width: 0; }
+.app-nav__user > .pill, .app-nav__user > .btn { flex-shrink: 0; }
+.app-nav__user > .app-nav__link { display: block; min-width: 0; max-width: 16rem; overflow: hidden; line-height: 40px; text-overflow: ellipsis; }
 .site-nav__link { font-weight: 600; }
 .site-nav__link:hover { color: var(--color-green-2); text-decoration: none; }
 .pill { border: 0; background: var(--color-mint); color: var(--color-green-2); font-weight: 700; padding: 4px 12px; }

@@ -93,7 +93,9 @@ export default function Navbar() {
           {user && (
             <div className="app-nav__user">
               <span className="pill">{ROLE_LABEL[user.role] ?? user.role}</span>
-              <span>{user.name}</span>
+              <NavLink to="/tai-khoan" className="app-nav__link" aria-label={`${user.name}, tài khoản của tôi`} onClick={closeMenu}>
+                {user.name}
+              </NavLink>
               <button type="button" onClick={handleLogout} className="btn btn--sm">
                 Đăng xuất
               </button>

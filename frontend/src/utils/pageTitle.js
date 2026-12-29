@@ -10,6 +10,7 @@ const TITLES = {
   '/sac': 'Sạc',
   '/vi': 'Ví',
   '/lich-su': 'Lịch sử',
+  '/tai-khoan': 'Tài khoản của tôi',
   '/admin/users': 'Tài khoản',
   '/admin/stations': 'Trạm & cổng',
   '/reports': 'Báo cáo',
