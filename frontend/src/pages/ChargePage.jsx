@@ -374,7 +374,8 @@ export default function ChargePage() {
     setStopping(true);
     try {
       const updated = await stopSession(activeId);
-      setSession((prev) => laterSession(prev, updated));
+      // Phản hồi về muộn, trang đã sang phiên khác thì bỏ
+      setSession((prev) => (prev && prev.id !== updated.id ? prev : laterSession(prev, updated)));
     } catch (err) {
       if (err.code === 'SESSION_ACTION_NOT_ALLOWED') refresh();
       else setStopError(err.message);
