@@ -70,8 +70,8 @@ git rev-list --count HEAD..origin/main   # > 0 là đang chậm
 
 | Việc | Claude Code | Agent khác |
 |---|---|---|
-| Commit message, tiêu đề/mô tả PR | `anthropic-skills:human-pr-description` | skill humanizer tương đương nếu đã cài; không có thì theo quy tắc ngay dưới |
-| Comment trong code | `anthropic-skills:human-code-comments` | như trên |
+| Commit message, tiêu đề/mô tả PR | `human-pr-description` | skill humanizer tương đương nếu đã cài; không có thì theo quy tắc ngay dưới |
+| Comment trong code | `human-code-comments` | như trên |
 
 Quy tắc viết (bản rút gọn của skill, agent nào cũng phải theo):
 
