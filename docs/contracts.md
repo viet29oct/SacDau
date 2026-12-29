@@ -147,7 +147,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `port:update` | `{ stationId, portId, status, serviceStatus, powerKw, online, recordedAt }` | Mỗi khi backend nhận bản tin MQTT của cổng, watchdog đánh cổng offline, hoặc bật/tắt bảo trì. `stationId` là mã trạm, `portId` là `ports.id` |
 | `port:hold` | `{ stationId, portId, reservedUntil }` | Khi cổng có người giữ, hoặc hết giữ (`reservedUntil: null`). Không kèm người giữ |
 
-**Kênh có xác thực:** trình duyệt mở `/ws` sẽ tự gửi cookie `sd_access`; backend xác thực ngay lúc handshake (chỉ khi `Origin` nằm trong `FRONTEND_URL`). Client không phải trình duyệt gửi `{ "type": "auth", "token": "<accessToken>" }` sau khi kết nối. Thành công thì server trả `{ "event": "auth:ok", "payload": { "userId", "role" } }`; token sai/hết hạn thì đóng kết nối mã `4401` (trình duyệt gọi `/auth/refresh` rồi kết nối lại).
+**Kênh có xác thực:** trình duyệt mở `/ws` sẽ tự gửi cookie `sd_access`; backend xác thực ngay lúc handshake (chỉ khi `Origin` nằm trong `FRONTEND_URL`). Client không phải trình duyệt gửi `{ "type": "auth", "token": "<accessToken>" }` sau khi kết nối. Thành công thì server trả `{ "event": "auth:ok", "payload": { "userId", "role" } }`; token sai/hết hạn thì đóng kết nối mã `4401` (trình duyệt gọi `/auth/refresh` rồi kết nối lại). Mã `4000`: tài khoản vừa đổi mật khẩu, nối lại bằng cookie/token hiện có.
 
 | Event | Payload | Ai nhận |
 |---|---|---|
@@ -182,6 +182,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `VALIDATION_ERROR` | 400 (413 khi body quá 100 KB) | Body/query không đúng định dạng hoặc vi phạm luật thời gian (thời lượng, giờ phục vụ...) |
 | `UNAUTHORIZED` | 401 | Thiếu token, token sai/hết hạn, hoặc tài khoản đã bị khoá/xoá |
 | `FORBIDDEN` | 403 | Có token nhưng không đủ quyền (RBAC) hoặc không sở hữu tài nguyên (chống IDOR) |
+| `WRONG_PASSWORD` | 400 | `/users/me/password`: mật khẩu hiện tại không đúng |
 | `ACCOUNT_DISABLED` | 403 | Đăng nhập đúng mật khẩu nhưng tài khoản đã bị admin khoá |
 | `NOT_FOUND` | 404 | ID không tồn tại (generic) |
 | `STATION_NOT_FOUND` | 404 | Riêng cho `/stations/:id` |
@@ -200,7 +201,7 @@ Luồng đầy đủ: `docs/LUONG_NGHIEP_VU.md` mục 5–8.
 | `SESSION_ACTION_NOT_ALLOWED` | 409 | Thao tác lên phiên không hợp lệ ở trạng thái hiện tại (đang có phiên khác, phiên đã đóng, số kWh ngoài giới hạn...) |
 | `PAYMENT_IN_PROGRESS` | 409 | Nạp tiền khi đã có giao dịch `pending` chưa hết hạn (lấy lại link cũ qua `/checkout`) |
 | `CAPTCHA_FAILED` | 400 | `/auth/login`, `/auth/register`: thiếu `captchaToken`, hoặc Cloudflare Turnstile báo token sai/hết hạn/đã dùng |
-| `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`, `/assistant/chat`) |
+| `TOO_MANY_REQUESTS` | 429 | Vượt giới hạn tần suất (`/auth/login`, `/auth/register`, `/users/me/password`, `/assistant/chat`) |
 | `CAPTCHA_UNAVAILABLE` | 503 | `/auth/login`, `/auth/register`: không gọi được Cloudflare Turnstile để kiểm token (chặn, không cho qua) |
 | `ASSISTANT_UNAVAILABLE` | 503 | `/assistant/chat`: chưa cấu hình `GEMINI_API_KEY`, Gemini lỗi, quá giờ hoặc hết hạn mức. Frontend trả lời bằng bộ luật có sẵn |
 | `DB_UNAVAILABLE` | 500 | Riêng cho `/health`: không kết nối được DB (không trả chi tiết lỗi) |
@@ -369,12 +370,13 @@ Cổng lấy bậc có `minPowerKw` lớn nhất mà không vượt `maxPowerKw`
 | GET | `/users/me` | — | `User` |
 | GET | `/users` *(admin)* | — | `User[]` |
 | POST | `/users` *(admin)* | `{ name, email, password, role }` — `role` ∈ `driver`/`owner` | `User` |
+| PATCH | `/users/me/password` | `{ currentPassword, newPassword }` — mật khẩu mới 8–72 ký tự, khác mật khẩu hiện tại; tối đa 10 lần / 15 phút / tài khoản | `User` + đặt lại cả 2 cookie. Mọi token cũ của tài khoản hết giá trị, WebSocket đang mở bị đóng mã `4000` |
 | PATCH | `/users/:id` *(chính chủ hoặc admin)* | `{ name?, email? }` | `User` |
 | PATCH | `/users/:id/status` *(admin)* | `{ isActive }` — khoá thì huỷ luôn lượt giữ trụ của người đó | `User` |
 
 `captchaToken`: token Cloudflare Turnstile lấy từ widget trên trang, dùng được một lần (gửi lỗi thì lấy token mới). Backend chỉ đòi khi có `TURNSTILE_SECRET_KEY`; để trống thì field này bị bỏ qua. Riêng `NODE_ENV=production` mà để trống thì server không khởi động.
 
-Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend đọc lại `is_active` và `role` từ DB.
+Access token 15 phút, refresh token 7 ngày. Mỗi request có token, backend đọc lại `is_active`, `role` và `token_version` từ DB. Token mang `ver` = `token_version` lúc ký; lệch với DB (đã đổi mật khẩu) thì `401`.
 
 Token không bao giờ nằm trong body response, JS của trang không đọc được:
 

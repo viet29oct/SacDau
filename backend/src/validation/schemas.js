@@ -57,6 +57,11 @@ const updateUserSchema = z
     message: 'Cần ít nhất name hoặc email',
   });
 
+const changePasswordSchema = z.object({
+  currentPassword: z.string({ error: () => 'Hãy nhập mật khẩu hiện tại' }).min(1, 'Hãy nhập mật khẩu hiện tại'),
+  newPassword: passwordField,
+});
+
 // --- Mô hình nghiệp vụ mới (1 công ty vận hành nhiều trạm) — xem docs/contracts.md ---
 
 const numberIn = (min, max, message) => z.number({ error: () => message }).gte(min, message).lte(max, message);
@@ -186,6 +191,7 @@ module.exports = {
   userStatusSchema,
   loginSchema,
   updateUserSchema,
+  changePasswordSchema,
   createStationSchema,
   updateStationSchema,
   assignOwnerSchema,

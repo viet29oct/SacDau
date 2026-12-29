@@ -8,6 +8,9 @@ Phạm vi đã chốt. Không thêm tính năng giữa đường trừ khi cả 
 
 ## 1. Theo vai trò
 
+**Mọi vai trò**
+- Trang tài khoản: sửa họ tên, email; đổi mật khẩu (các máy khác bị đăng xuất)
+
 **Tài xế** (`driver`, tự đăng ký)
 - Tìm trạm trên bản đồ (public), lọc theo trạng thái / khoảng cách (đường chim bay) / công suất; thấy giá từng cổng
 - Xem trạng thái từng cổng real-time

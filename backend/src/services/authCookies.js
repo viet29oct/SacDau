@@ -23,12 +23,12 @@ const withExpiry = (options, token) => ({ ...options, expires: new Date(jwt.deco
 // hạn thì request/WebSocket sau đó đi lên như khách, server không trả 401/4401 nên frontend không biết mà refresh.
 // Token hết hạn vẫn bị verifyAccessToken chặn.
 const setAccessCookie = (req, res, user) => {
-  res.cookie(ACCESS_COOKIE, signAccessToken(user.id, user.role), baseOptions(req, '/'));
+  res.cookie(ACCESS_COOKIE, signAccessToken(user.id, user.role, user.token_version), baseOptions(req, '/'));
 };
 
 const setAuthCookies = (req, res, user) => {
   setAccessCookie(req, res, user);
-  const refresh = signRefreshToken(user.id, user.role);
+  const refresh = signRefreshToken(user.id, user.role, user.token_version);
   res.cookie(REFRESH_COOKIE, refresh, withExpiry(baseOptions(req, REFRESH_PATH), refresh));
 };
 

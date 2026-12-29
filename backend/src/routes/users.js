@@ -5,10 +5,12 @@ const { assertOwnerOrAdmin, authMiddleware, rbacMiddleware } = require('../middl
 const { emailTakenError, findUserById, isUniqueViolation, toUser } = require('../services/users');
 const { logAudit } = require('../services/audit');
 const { announceHoldClosed, cancelHoldById } = require('../services/bookings');
-const { disconnectUser } = require('../services/websocket');
+const { setAuthCookies } = require('../services/authCookies');
+const { disconnectUser, RECONNECT_CODE } = require('../services/websocket');
+const { passwordRateLimiter } = require('../middleware/rateLimiter');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseId } = require('../utils/ids');
-const { createUserSchema, updateUserSchema, userStatusSchema } = require('../validation/schemas');
+const { changePasswordSchema, createUserSchema, updateUserSchema, userStatusSchema } = require('../validation/schemas');
 const { parseBody, validateBody } = require('../validation/validate');
 
 const router = Router();
@@ -93,6 +95,41 @@ router.get(
     const user = await findUserById(req.user.id);
     if (!user) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy người dùng');
     ok(res, toUser(user));
+  }),
+);
+
+const wrongPasswordError = () => new AppError(400, 'WRONG_PASSWORD', 'Mật khẩu hiện tại không đúng');
+
+// Đổi mật khẩu của chính mình. Mọi token cũ hết giá trị, riêng máy này nhận cookie mới nên không bị đăng xuất.
+// Không trả 401 khi sai mật khẩu: frontend hiểu 401 là token hết hạn và sẽ refresh rồi gửi lại.
+router.patch(
+  '/users/me/password',
+  authMiddleware,
+  passwordRateLimiter,
+  validateBody(changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    const user = await findUserById(req.user.id);
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy người dùng');
+    if (!(await bcrypt.compare(currentPassword, user.password_hash))) {
+      await logAudit(user.id, 'user.password_change', { success: false });
+      throw wrongPasswordError();
+    }
+    if (currentPassword === newPassword) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Mật khẩu mới phải khác mật khẩu hiện tại');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    // Hai lần đổi cùng lúc: chỉ lần đầu được, lần sau đang cầm mật khẩu đã cũ
+    const { rows } = await query(
+      `UPDATE users SET password_hash = $1, token_version = token_version + 1
+       WHERE id = $2 AND password_hash = $3 RETURNING *`,
+      [passwordHash, user.id, user.password_hash],
+    );
+    if (!rows[0]) throw wrongPasswordError();
+    await logAudit(user.id, 'user.password_change', { success: true });
+    setAuthCookies(req, res, rows[0]);
+    ok(res, toUser(rows[0]));
+    disconnectUser(user.id, RECONNECT_CODE);
   }),
 );
 

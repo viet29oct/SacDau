@@ -87,6 +87,9 @@ router.post(
       if (!user || !user.is_active) {
         throw new AppError(401, 'UNAUTHORIZED', 'Tài khoản không còn tồn tại hoặc đã bị khoá');
       }
+      if (user.token_version !== payload.ver) {
+        throw new AppError(401, 'UNAUTHORIZED', 'Mật khẩu đã đổi, hãy đăng nhập lại');
+      }
       setAccessCookie(req, res, user);
       ok(res, { user: toUser(user) });
     } catch (err) {
