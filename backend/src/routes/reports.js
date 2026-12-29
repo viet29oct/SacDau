@@ -54,6 +54,8 @@ const SESSIONS_FROM = `
   FROM charging_sessions cs
   JOIN ports p ON p.id = cs.port_id
   JOIN stations s ON s.id = p.station_id`;
+// Phiên tính vào báo cáo: đã đóng và có tài khoản trả tiền. Doanh thu và lượt sạc dùng chung để số phiên khớp nhau.
+const CLOSED = `cs.state = 'closed' AND cs.user_id IS NOT NULL AND ${inRange('cs.started_at')} AND ${SCOPE}`;
 // Phần đối tác = tiền điện × % chia chụp lúc bắt đầu phiên. Làm tròn từng phiên để cộng tay ra đúng số.
 // Phí chiếm chỗ không chia (docs/LUONG_NGHIEP_VU.md mục 3) nên nằm trọn ở phần công ty.
 const PARTNER_SHARE = 'COALESCE(sum(ROUND(cs.energy_cost * cs.partner_share_percent / 100)), 0)';
@@ -71,14 +73,11 @@ router.get(
   rbacMiddleware('owner', 'admin'),
   asyncHandler(async (req, res) => {
     const params = scopeParams(req);
-    // Doanh thu: phiên có chủ đã đóng (tiền điện + phí chiếm chỗ đã trừ vào ví)
-    const closed = `cs.state = 'closed' AND cs.user_id IS NOT NULL AND ${inRange('cs.started_at')} AND ${SCOPE}`;
-
     const { rows: totals } = await query(
       `SELECT COALESCE(sum(cs.cost), 0) AS revenue, count(*) AS sessions, COALESCE(sum(cs.idle_fee), 0) AS idle_fees,
               ${PARTNER_SHARE} AS partner_share
        ${SESSIONS_FROM}
-       WHERE ${closed}`,
+       WHERE ${CLOSED}`,
       params,
     );
     const { rows: byStation } = await query(
@@ -86,7 +85,7 @@ router.get(
               COALESCE(sum(GREATEST(cs.energy_kwh - cs.energy_start_kwh, 0)), 0) AS energy,
               ${PARTNER_SHARE} AS partner_share
        ${SESSIONS_FROM}
-       WHERE ${closed}
+       WHERE ${CLOSED}
        GROUP BY p.station_id, s.name ORDER BY p.station_id`,
       params,
     );
@@ -130,19 +129,17 @@ router.get(
   rbacMiddleware('owner', 'admin'),
   asyncHandler(async (req, res) => {
     const params = scopeParams(req);
-    // Phiên huỷ (mạch không nhận lệnh, không cắm súng) không phải lượt sạc
-    const where = `cs.state <> 'cancelled' AND ${inRange('cs.started_at')} AND ${SCOPE}`;
     // Giờ trong ngày theo giờ Việt Nam
     const { rows: byHourRows } = await query(
       `SELECT EXTRACT(HOUR FROM cs.started_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS hour, count(*) AS count
        ${SESSIONS_FROM}
-       WHERE ${where}
+       WHERE ${CLOSED}
        GROUP BY hour ORDER BY hour`,
       params,
     );
     const { rows: byStationRows } = await query(
       `SELECT p.station_id, s.name AS station_name, count(*) AS count ${SESSIONS_FROM}
-       WHERE ${where}
+       WHERE ${CLOSED}
        GROUP BY p.station_id, s.name ORDER BY p.station_id`,
       params,
     );
