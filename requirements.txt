@@ -1,2 +1,0 @@
-# Pin version cứng khi thêm, ví dụ: shapely==2.0.6
-# Dùng cho gis/scripts (PyQGIS chạy trong QGIS có Python riêng, không cần ở đây)

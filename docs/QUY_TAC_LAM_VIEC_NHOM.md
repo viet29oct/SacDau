@@ -14,7 +14,7 @@ Chia theo **thư mục sở hữu** để mỗi người chủ yếu commit tron
 | **Người 2 — Phi** | IoT & thiết bị | `iot/` (sketch, mạch Wokwi, PlatformIO) | IoT |
 | **Người 3 — Huấn** | Không gian | `gis/`, trang bản đồ/biểu đồ trong `frontend/src/pages/` | GIS |
 
-**Nhóm GIS (môn HTTTKG, nhóm 6)** có 6 người: 3 người trên và 3 bạn Dương, Phong, Tiệp. Bài GIS đã nộp, chỉ còn vấn đáp 28/12/2026 ([`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md)). Ba bạn chỉ tham gia môn GIS, không làm SacDau nên không có trong `.github/members.txt`. Tài khoản không có trong bảng bị CI coi là vai trò `gis`, chỉ sửa được `gis/` (mục 10).
+**Nhóm GIS (môn HTTTKG, nhóm 6)** có 6 người: 3 người trên và 3 bạn Dương, Phong, Tiệp. Bài GIS đã nộp và vấn đáp xong tháng 12/2026. Ba bạn chỉ tham gia môn GIS, không làm SacDau nên không có trong `.github/members.txt`. Tài khoản không có trong bảng bị CI coi là vai trò `gis`, chỉ sửa được `gis/` (mục 10).
 
 > Toàn bộ backend hiện tại (kể cả `routes/stations.js` và xử lý MQTT `services/mqtt.js` + `sessionEngine.js`, ban đầu chia cho Người 3 và Người 2) đã được Người 1 viết trong Phase 5/5b. Người 2/3 muốn sửa các file này thì báo Người 1 trước. Phần màn hình frontend còn lại (tài xế, quản lý trạm, admin) **chưa chốt người làm** — xem `ROADMAP.md` mục "Cần cả nhóm chốt".
 

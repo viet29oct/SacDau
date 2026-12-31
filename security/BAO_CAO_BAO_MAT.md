@@ -1,6 +1,6 @@
 # Báo cáo kiểm thử bảo mật SacDau (môn Web an toàn)
 
-Ngày kiểm thử: 31/12/2026, trên máy local với dữ liệu giả. Phần HTTPS, WAF, sao lưu trên domain demo: `KICH_BAN_DEMO.md`.
+Ngày kiểm thử: 31/12/2026, trên máy local với dữ liệu giả. Phần HTTPS trên domain demo: `https/README.md`. Script sao lưu: `backup/`.
 
 ## Kết luận
 

@@ -60,3 +60,6 @@ iot/secrets.h
 
 # Ghi chu rieng cho Claude Code tren may tung nguoi
 CLAUDE.local.md
+
+# Trang thai cua cong cu thiet ke, chi dung tren may ca nhan
+frontend/.hallmark/

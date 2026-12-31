@@ -1,12 +1,10 @@
 # GIS — plugin chủ đề 35 (môn Hệ thống thông tin không gian)
 
-Bài tập nhóm môn HTTTKG lớp D18CNPM1, nhóm 6: **chủ đề 35**, xây dựng Processing Plugin xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện. Phần mở rộng dùng trạm sạc của SacDau làm đơn vị phục vụ. Việc còn lại và kịch bản demo: [`docs/ROADMAP.md`](../docs/ROADMAP.md) mục GIS. Ai làm gì trong 6 người: [`PHAN_CONG.md`](PHAN_CONG.md).
+Bài tập nhóm môn HTTTKG lớp D18CNPM1, nhóm 6: **chủ đề 35**, xây dựng Processing Plugin xác định vùng phục vụ và số khách hàng dễ tiếp cận dịch vụ ngành điện. Phần mở rộng dùng trạm sạc của SacDau làm đơn vị phục vụ.
 
 ```
 gis/
-├── PHAN_CONG.md              # phân công nhóm 6
 ├── HUONG_DAN_SU_DUNG.md      # cài và chạy plugin từng bước
-├── HOC_PLUGIN.md             # chia phần học plugin cho 6 người
 ├── vung_phuc_vu/             # plugin QGIS — thư mục này là bài nộp
 │   ├── metadata.txt
 │   ├── plugin.py             # nút trên toolbar + menu "Vùng phục vụ"

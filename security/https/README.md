@@ -1,25 +1,6 @@
-# HTTPS cho SacDau — Bài 2.1 môn Web an toàn
+# HTTPS cho SacDau
 
-Demo: **sáng thứ 5, 10/12/2026**. Đề bắt buộc: cài SSL bằng Let's Encrypt, cấu hình virtual host HTTPS, nộp báo cáo kèm kết quả SSL Labs (thiếu kết quả SSL Labs: trừ 5 điểm).
-
-Việc của từng người nằm trong GitHub Issue (nhãn `mon:web-an-toan`). File này là phần chung cả nhóm cần biết.
-
-| Người | Issue | Phần việc |
-|---|---|---|
-| Việt | [#16](https://github.com/viet29oct/SacDau/issues/16) Hạ tầng HTTPS trên laptop | WSL, nginx, certbot, Cloudflare Tunnel, sửa backend, VNPay, `npm audit`, bảng đối chiếu |
-| Phi | [#17](https://github.com/viet29oct/SacDau/issues/17) Script tự động hoá + kiểm thử từ ngoài | `deploy-ssl.sh`, `backup-db.sh` (gửi qua Zalo), log `openssl`/`curl` |
-| Huấn | [#18](https://github.com/viet29oct/SacDau/issues/18) Ảnh chụp + ghép báo cáo | SSL Labs, securityheaders, kiểm tra trình duyệt, ghép `.docx` |
-
-## Mốc thời gian
-
-| Khi nào | Việc |
-|---|---|
-| Tối thứ 3 (8/12) | Việt gửi Huấn khung báo cáo + danh sách ảnh. Phi bắt đầu viết script |
-| **12h thứ 4 (9/12)** | Domain chạy HTTPS. Việt báo trong nhóm, gửi log certbot/vhost/dry-run |
-| Chiều thứ 4 | Phi chạy `openssl`/`curl` từ máy mình. Huấn chụp ảnh |
-| **21h thứ 4** | Huấn gửi báo cáo đã ghép. Phi gửi script |
-| Tối thứ 4 | Chạy thử trọn kịch bản demo trên domain, backup DB |
-| Sáng thứ 5 | Demo. Laptop Việt + 4G dự phòng |
+Bản demo chạy HTTPS trên một laptop không có IP công khai, dùng nginx, chứng chỉ Let's Encrypt và Cloudflare Tunnel. Làm cho môn Web an toàn, tháng 12/2026.
 
 ## Địa chỉ
 
@@ -34,36 +15,33 @@ Việc của từng người nằm trong GitHub Issue (nhãn `mon:web-an-toan`).
 ```
 Trình duyệt ──HTTPS──> Cloudflare ──tunnel──> cloudflared ──HTTPS──> nginx :443 ──> /var/www/sacdau (frontend)
             chứng chỉ             (WAF, rate-limit)   (Ubuntu WSL,     chứng chỉ        └──> 127.0.0.1:3000 (backend)
-            Cloudflare                                laptop Việt)     Let's Encrypt
+            Cloudflare                                máy chủ demo)    Let's Encrypt
 ```
 
-- Tất cả chạy trên laptop Việt. Laptop không có IP công khai, nên Cloudflare Tunnel mở kết nối ra ngoài, không cần mở cổng router.
+- Tất cả chạy trên một laptop. Laptop không có IP công khai, nên Cloudflare Tunnel mở kết nối ra ngoài, không cần mở cổng router.
 - Chứng chỉ Let's Encrypt xin bằng **certbot, xác thực DNS-01** (plugin `certbot-dns-cloudflare` tự tạo bản ghi TXT qua API token). Không cần Let's Encrypt gọi vào cổng 80 như HTTP-01.
 - cloudflared gọi nginx bằng HTTPS và **kiểm tra chứng chỉ Let's Encrypt** (`originServerName` trong `cloudflared/config.example.yml`). Hai chặng đều mã hoá.
 - Ubuntu chạy trong WSL (không phải máy ảo VirtualBox), nên lệnh và đường dẫn giống server Linux thật: `/etc/nginx/sites-available/`, `certbot.timer`.
 
-**Khi viết báo cáo phải nói rõ:** SSL Labs và trình duyệt thấy chứng chỉ **ở phía Cloudflare**. Chứng chỉ Let's Encrypt do certbot cấp nằm ở **máy gốc**, chứng minh bằng `openssl s_client -connect 127.0.0.1:443 -servername nguyenserovtrongviet.id.vn` chạy trên laptop Việt.
+**Lưu ý khi kiểm tra:** SSL Labs và trình duyệt thấy chứng chỉ **ở phía Cloudflare**. Chứng chỉ Let's Encrypt do certbot cấp nằm ở **máy gốc**, chứng minh bằng `openssl s_client -connect 127.0.0.1:443 -servername nguyenserovtrongviet.id.vn` chạy trên máy đó.
 
 ## File trong thư mục này
 
-| File | Đặt ở đâu trên Ubuntu | Ai |
-|---|---|---|
-| `nginx/sacdau.conf` | `/etc/nginx/sites-available/sacdau`, symlink sang `sites-enabled/` | Việt (bản nháp đã có) |
-| `nginx/sacdau-ssl.conf` | `/etc/nginx/snippets/sacdau-ssl.conf` | Việt (bản nháp đã có) |
-| `cloudflared/config.example.yml` | `/etc/cloudflared/config.yml` (điền `<TUNNEL_ID>`) | Việt |
-| `deploy-ssl.sh` | chạy trên Ubuntu bằng `sudo` | Phi |
-| `../backup/backup-db.sh` | chạy trên laptop | Phi |
+| File | Đặt ở đâu trên Ubuntu |
+|---|---|
+| `nginx/sacdau.conf` | `/etc/nginx/sites-available/sacdau`, symlink sang `sites-enabled/` |
+| `nginx/sacdau-ssl.conf` | `/etc/nginx/snippets/sacdau-ssl.conf` |
+| `cloudflared/config.example.yml` | `/etc/cloudflared/config.yml` (điền `<TUNNEL_ID>`) |
+| `deploy-ssl.sh` | chạy trên Ubuntu bằng `sudo` |
+| `../backup/backup-db.sh` | chạy trên laptop |
 
 Đã có sẵn trong vhost: chuyển 80 → 443, HSTS, CSP (giống Caddyfile cũ), chặn iframe, `server_tokens off`, TLS 1.2/1.3, từ chối tên miền lạ, rate-limit `20 r/s` cho API, lấy IP thật từ `CF-Connecting-IP`.
 
-## Luật chung
+## Bí mật
 
-- **Secret không đi đâu cả**: API token Cloudflare, file `<TUNNEL_ID>.json`, `cert.pem` của cloudflared, `privkey.pem`, `.env`. Không commit, không gửi Zalo. Ảnh/log có secret thì che hoặc xoá dòng đó trước khi gửi.
-- Log và ảnh gửi qua nhóm Zalo, **không commit vào repo** (ảnh dễ vượt 1 MB, CI chặn; log certbot có email).
-- Phi và Huấn không cần clone repo: đọc issue và file này trên GitHub, gửi kết quả qua Zalo. Việt commit vào repo.
-- Chỉ quét (ZAP, SSL Labs…) vào domain của nhóm.
+Không commit API token Cloudflare, file `<TUNNEL_ID>.json`, `cert.pem` của cloudflared, `privkey.pem`, `.env`. Log certbot có email nên cũng không commit. Chỉ quét (ZAP, SSL Labs…) vào domain của nhóm.
 
-## Giữ chạy tới buổi demo (laptop Việt)
+## Bật và kiểm tra bản demo
 
 Một lệnh bật cái nào đang tắt rồi kiểm tra 11 mục (máy không tự ngủ, Docker, backend, nginx, cloudflared, 3 tên miền):
 

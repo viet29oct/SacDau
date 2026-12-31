@@ -24,7 +24,7 @@ Trước khi sửa file hay chạy lệnh có tác dụng (không tính đọc c
 | `docs/FEATURES.md` | thêm/bỏ tính năng |
 | `README` riêng của thư mục (`gis/`, `mosquitto/`…) | làm trong thư mục đó |
 
-**Chỉ làm GIS** (việc chỉ nằm trong `gis/`): đọc `README.md`, `docs/QUY_TAC_LAM_VIEC_NHOM.md`, `gis/README.md`, `gis/PHAN_CONG.md` và mục GIS trong `docs/ROADMAP.md`. Không cần đọc tài liệu backend. Không sửa file ngoài `gis/`.
+**Chỉ làm GIS** (việc chỉ nằm trong `gis/`): đọc `README.md`, `docs/QUY_TAC_LAM_VIEC_NHOM.md`, `gis/README.md` và mục GIS trong `docs/ROADMAP.md`. Không cần đọc tài liệu backend. Không sửa file ngoài `gis/`.
 
 Câu trả lời đầu tiên của mỗi phiên mở đầu bằng một dòng `Đã đọc: <các file>`. Thiếu dòng này thì người dùng bắt agent đọc lại.
 
