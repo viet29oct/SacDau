@@ -81,6 +81,7 @@ export default function StationsPage() {
   const myHold = findActiveHold(myBookings ?? [], clockNow);
 
   const [tab, setTab] = useState('all'); // 'free' | 'near' | 'all'
+  const [powerPick, setPowerPick] = useState(0); // kW tối thiểu, 0 là mọi công suất
 
   const [here, setHere] = useState(null);
   const [locating, setLocating] = useState(false);
@@ -318,11 +319,23 @@ export default function StationsPage() {
 
   function resetFilters() {
     setTab('all');
+    setPowerPick(0);
   }
+
+  const powerLevels = useMemo(() => {
+    const all = (stations ?? []).flatMap((st) => st.ports ?? []).map((p) => p.maxPowerKw).filter(Boolean);
+    return [...new Set(all)].sort((a, b) => a - b);
+  }, [stations]);
+  // Mức đang chọn có thể biến mất khi danh sách tải lại (admin đổi công suất cổng)
+  const minPowerKw = powerLevels.includes(powerPick) ? powerPick : 0;
 
   const enriched = useMemo(() => {
     if (!stations) return [];
-    return stations.map((st, idx) => {
+    return stations.map((station, idx) => {
+      // Chỉ giữ cổng đủ công suất, để số cổng trống và màu ghim cũng tính theo bộ lọc
+      const st = minPowerKw
+        ? { ...station, ports: station.ports?.filter((p) => p.maxPowerKw >= minPowerKw) }
+        : station;
       const free = freeCount(st);
       const total = st.ports?.length ?? 0;
       const tone = getStationTone(st, freeCount);
@@ -336,10 +349,10 @@ export default function StationsPage() {
         distance,
       };
     });
-  }, [stations, here]);
+  }, [stations, here, minPowerKw]);
 
   const visible = useMemo(() => {
-    const filtered = enriched.filter((st) => (tab === 'free' ? st.free > 0 : true));
+    const filtered = enriched.filter((st) => (tab === 'free' ? st.free > 0 : !minPowerKw || st.total > 0));
 
     return [...filtered].sort((a, b) => {
       if (tab === 'near' && here) {
@@ -382,7 +395,7 @@ export default function StationsPage() {
   }
 
   const isLoading = stations === null;
-  const hasActiveFilter = tab !== 'all';
+  const hasActiveFilter = tab !== 'all' || minPowerKw > 0;
   const selectedFree = selected ? freeCount(selected) : 0;
   const selectedTotal = selected?.ports?.length ?? 0;
   const selectedStationMeta = selected ? enriched.find((s) => s.id === selected.id) : null;
@@ -706,6 +719,20 @@ export default function StationsPage() {
                 Tất cả
               </button>
             </div>
+
+            {powerLevels.length > 1 && (
+              <select
+                className="field__input"
+                aria-label="Lọc theo công suất cổng"
+                value={minPowerKw}
+                onChange={(e) => setPowerPick(Number(e.target.value))}
+              >
+                <option value={0}>Mọi công suất</option>
+                {powerLevels.slice(1).map((kw) => (
+                  <option key={kw} value={kw}>Từ {kw.toLocaleString('vi-VN')} kW</option>
+                ))}
+              </select>
+            )}
 
             {tab === 'near' && !here && (
               <div className="st-near-prompt">
