@@ -1,0 +1,17 @@
+/* Trang thông tin công khai: /gioi-thieu, /tin-tuc, /ho-tro. Khung và thẻ lấy từ ops.css */
+.info-text { display: grid; gap: var(--space-sm); margin-top: var(--space-md); line-height: 1.6; color: var(--color-ink-2); }
+.info-text p, .info-text ol { margin: 0; }
+.info-text p { max-width: 70ch; }
+.info-text ol { display: grid; gap: var(--space-xs); padding-left: 1.4em; list-style: decimal; }
+
+.info-news { display: grid; gap: var(--space-lg); margin: 0; padding: 0; list-style: none; }
+.info-date { display: block; margin-bottom: var(--space-2xs); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.info-faq { margin-top: var(--space-sm); }
+.info-faq details { border-bottom: 1px solid var(--color-line); }
+.info-faq details:last-child { border-bottom: 0; }
+.info-faq summary { padding-block: var(--space-sm); font-weight: 700; line-height: 1.45; cursor: pointer; }
+.info-faq summary:hover { color: var(--color-green-2); }
+.info-faq summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.info-faq details p { max-width: 70ch; margin: 0; padding-bottom: var(--space-md); line-height: 1.6; color: var(--color-ink-2); }
+.info-cta { margin-top: var(--space-md); }

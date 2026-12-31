@@ -1143,7 +1143,7 @@
   color: var(--color-accent);
 }
 
-/* ---------- Trang thông báo / 404 (InfoPlaceholderPage, NotFoundPage) ---------- */
+/* ---------- Trang thông báo / 404 (NotFoundPage) ---------- */
 .ops-notice {
   padding-block: clamp(48px, 8vw, 96px);
 }
@@ -1396,7 +1396,7 @@
   .ops-table th, .ops-table td { padding-inline: 12px; }
   .ops-port-row > .btn--sm { margin-bottom: 0; } /* ở đây ô nhập và nút cùng cao 44px */
 }
-/* Thẻ 404 / giới thiệu nằm giữa trang, không dồn sang trái */
+/* Thẻ 404 nằm giữa trang, không dồn sang trái */
 .ops-notice { margin-inline: auto; width: 100%; display: grid; justify-items: center; }
 
 /* Theo Phi (11/12): hiệu ứng lặp ở trang quản lý chỉ chạy vài lần */

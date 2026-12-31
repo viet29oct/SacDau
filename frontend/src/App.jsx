@@ -10,7 +10,9 @@ import DriverDashboardPage from './pages/DriverDashboardPage';
 import StationDashboardPage from './pages/StationDashboardPage';
 import StationsPage from './pages/StationsPage';
 import ReportsPage from './pages/ReportsPage';
-import InfoPlaceholderPage from './pages/InfoPlaceholderPage';
+import AboutPage from './pages/AboutPage';
+import NewsPage from './pages/NewsPage';
+import SupportPage from './pages/SupportPage';
 import NotFoundPage from './pages/NotFoundPage';
 import PaymentResultPage from './pages/PaymentResultPage';
 import AdminUsersPage from './pages/AdminUsersPage';
@@ -40,9 +42,9 @@ export default function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/gioi-thieu" element={<InfoPlaceholderPage title="Giới thiệu" />} />
-        <Route path="/tin-tuc" element={<InfoPlaceholderPage title="Tin tức" />} />
-        <Route path="/ho-tro" element={<InfoPlaceholderPage title="Hỗ trợ" />} />
+        <Route path="/gioi-thieu" element={<AboutPage />} />
+        <Route path="/tin-tuc" element={<NewsPage />} />
+        <Route path="/ho-tro" element={<SupportPage />} />
         <Route path="/payment-result" element={<PaymentResultPage />} />
 
         <Route element={<Layout />}>

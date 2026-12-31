@@ -1,0 +1,3 @@
+id,email,role,password_hash
+1,admin@lab.test,admin,$2b$04$twkQF5zRfVU.dulRYdL0AuC6CkSR.bUMFS.MsBsymgWGA8lTAZjUC
+2,taixe@lab.test,driver,$2b$04$5yfV0ZmCX6Zw600x1Dszruc/oTEAXl9gocExun9QCcNWSee75KBCe

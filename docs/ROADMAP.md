@@ -2,7 +2,7 @@
 
 Tổng quan tiến độ của cả nhóm. **Chỉ Việt hoặc Phi cập nhật file này** (QUY_TAC mục 9); việc chi tiết giao và theo dõi bằng GitHub Issues (nhãn `mon:*`), người làm không tick ở đây. Xong 1 mốc lớn thì thêm 1 dòng vào "Mốc đã qua" ở cuối. Chi tiết kỹ thuật không ghi ở đây — trỏ sang `contracts.md` / `LUONG_NGHIEP_VU.md`.
 
-Cập nhật: 2026-12-23.
+Cập nhật: 2026-12-31.
 
 ## Tổng quan
 
@@ -13,7 +13,7 @@ Cập nhật: 2026-12-23.
 | IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Nhận lệnh từ server, chạy thật qua Wokwi VS Code; đèn giữ trụ và luồng cắm súng, sạc, rút súng, trụ lỗi đã chạy thử trên Wokwi 23/12 với firmware đếm kWh bằng `double` — cần Người 2 xem lại |
 | Frontend | chưa chốt | ✅ Có đủ trang cho tài xế, đối tác, admin |
 | GIS | Người 3 (Huấn) + nhóm 6 HTTTKG, phân công ở [`gis/PHAN_CONG.md`](../gis/PHAN_CONG.md) | 🟢 Đã nộp bài (plugin, báo cáo, slide) qua email; còn vấn đáp 28/12 |
-| Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ⬜ Chưa bắt đầu (chỉ có `npm audit`) |
+| Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ✅ Đã quét và viết báo cáo (`security/BAO_CAO_BAO_MAT.md`); còn 1 rủi ro chờ nhóm chốt cách sửa |
 
 ## Cần cả nhóm chốt
 
@@ -115,11 +115,12 @@ Hiện trạng (14/12):
 
 ## Kiểm thử bảo mật — Người 1 (Việt, môn Web an toàn)
 
-- [ ] OWASP ZAP quét toàn bộ API → `security/zap-report/`
-- [ ] Case study SQL Injection: 1 endpoint thử nghiệm cố ý lỗi, chứng minh bằng `sqlmap`, vá bằng tham số hoá
-- [ ] Rà mã nguồn bằng `eslint-plugin-security` hoặc Semgrep, sửa cảnh báo quan trọng
-- [ ] Cập nhật `npm audit` (lần trước: 2026-10-14, backend còn 22 cảnh báo ở dev dependency — `security/npm-audit/README.md`)
-- [ ] Báo cáo tổng hợp lỗ hổng đã tìm + cách vá
+- [x] OWASP ZAP quét API và frontend → `security/zap-report/`
+- [x] Case study SQL Injection: 1 endpoint thử nghiệm cố ý lỗi, chứng minh bằng `sqlmap`, vá bằng tham số hoá → `security/sqli-lab/`, tách khỏi API thật
+- [x] Rà mã nguồn `backend/src` bằng Semgrep: 0 phát hiện → `security/semgrep/`
+- [x] Cập nhật `npm audit` 31/12: gói chạy thật 0 cảnh báo, backend còn 21 ở gói dev (`security/npm-audit/README.md`)
+- [x] Báo cáo tổng hợp lỗ hổng đã tìm + cách vá → `security/BAO_CAO_BAO_MAT.md`
+- [ ] Tạo tài khoản Postgres ít quyền cho backend: `sacdau_user` đang là Superuser (báo cáo mục 3). Đổi `.env` của cả nhóm nên cần chốt trước
 
 ---
 
