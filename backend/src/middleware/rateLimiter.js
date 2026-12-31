@@ -1,6 +1,7 @@
 const { rateLimit, MemoryStore } = require('express-rate-limit');
 const { fail } = require('../utils/http');
 const rules = require('../config/rules');
+const { sendSecurityAlert } = require('../services/securityAlert');
 
 // Chống brute force /auth/login: tối đa 10 lần thử / 15 phút / IP
 const loginRateLimiter = rateLimit({
@@ -8,7 +9,15 @@ const loginRateLimiter = rateLimit({
   limit: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  handler: (_req, res) => {
+  handler: (req, res) => {
+    // Chỉ nhắn ở lần đầu vượt giới hạn, không thì mỗi request bị chặn là một tin
+    if (req.rateLimit.used === req.rateLimit.limit + 1) {
+      const ip = (req.ip ?? 'không rõ').replace(/^::ffff:/, '');
+      // Không await: người dùng không phải chờ Telegram
+      sendSecurityAlert(
+        `🚨 CẢNH BÁO BẢO MẬT\n\nIP: ${ip}\nHành vi: nghi dò mật khẩu\nSố lần thử đăng nhập: ${req.rateLimit.used}\n\nĐã chặn đăng nhập từ IP này, tối đa 15 phút.`,
+      );
+    }
     fail(res, 429, 'TOO_MANY_REQUESTS', 'Thử đăng nhập quá nhiều lần, vui lòng thử lại sau');
   },
 });

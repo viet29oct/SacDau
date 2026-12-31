@@ -25,7 +25,7 @@ Các công cụ không tìm thấy lỗi không có nghĩa là hệ thống hế
 | Vượt quyền, IDOR | Kiểm vai trò và chủ sở hữu, đọc vai trò từ DB chứ không tin token | `middleware/auth.js` |
 | SQL Injection | Dữ liệu người dùng đi qua `$1, $2` | `routes/`, `services/` |
 | Mass assignment, dữ liệu sai | `zod` bỏ field lạ. Bảng giá có bộ kiểm riêng | `validation/schemas.js`, `services/pricing.js` |
-| Dò mật khẩu | 10 lần / 15 phút cho đăng nhập và đổi mật khẩu | `middleware/rateLimiter.js` |
+| Dò mật khẩu | 10 lần / 15 phút cho đăng nhập và đổi mật khẩu. Đăng nhập vượt giới hạn thì nhắn cảnh báo qua Telegram (nếu có cấu hình bot) | `middleware/rateLimiter.js`, `services/securityAlert.js` |
 | Dò email ở đăng nhập | Cùng thông báo, luôn chạy `bcrypt` kể cả khi email không tồn tại | `routes/auth.js` |
 | Bot | Cloudflare Turnstile, không gọi được Cloudflare thì từ chối | `middleware/captcha.js` |
 | CSRF | `SameSite=Strict` và kiểm `Origin` | `middleware/originCheck.js` |
