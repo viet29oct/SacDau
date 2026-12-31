@@ -6,6 +6,9 @@ process.env.JWT_SECRET = 'test_access_secret';
 process.env.JWT_REFRESH_SECRET = 'test_refresh_secret';
 // Test đăng ký hàng chục tài xế từ cùng IP; giới hạn thật (10/giờ) test riêng ở auth.test.js
 process.env.REGISTER_RATE_LIMIT = '1000';
+// Máy dev có token thật trong .env thì chạy test cũng không được nhắn vào nhóm
+process.env.TELEGRAM_BOT_TOKEN = '';
+process.env.TELEGRAM_CHAT_ID = '';
 
 // VNPay: không gọi mạng thật trong test, chỉ cần đủ biến để buildPaymentUrl/verifySignature không throw
 process.env.VNPAY_TMN_CODE = 'TESTTMN';
