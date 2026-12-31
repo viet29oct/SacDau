@@ -4,7 +4,7 @@ const { expireHolds, resendReserves } = require('./bookingJobs');
 const { runWatchdog } = require('./watchdog');
 const { expireCommands } = require('./deviceCommands');
 const { runSessionJobs } = require('./sessionJobs');
-const { expireTopups } = require('./payments');
+const { reconcileTopups } = require('./topupReconcile');
 
 // Chạy định kỳ các job nghiệp vụ (lệnh hết hạn, lượt giữ trụ hết giờ, phiên mất tín hiệu, nạp ví hết hạn)
 // và watchdog cổng mất kết nối. Khởi động trong server.js — không chạy khi test (test gọi job trực tiếp).
@@ -30,7 +30,7 @@ const start = ({ getMqttState }) => {
     ),
     setInterval(safeRun('lượt giữ hết hạn', () => expireHolds({ now: new Date() })), interval),
     setInterval(safeRun('đèn giữ trụ', () => resendReserves({ now: new Date() })), interval),
-    setInterval(safeRun('nạp ví hết hạn', expireTopups), 30 * 1000),
+    setInterval(safeRun('nạp ví hết hạn', () => reconcileTopups({ now: new Date() })), 30 * 1000),
     setInterval(
       safeRun('watchdog', () =>
         runWatchdog({ now: new Date(), startedAt, brokerConnectedSince: getMqttState().connectedSince }),

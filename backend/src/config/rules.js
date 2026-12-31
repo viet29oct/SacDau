@@ -77,6 +77,10 @@ module.exports = {
 
   // Thanh toán
   PAYMENT_EXPIRE_MINUTES: 15,
+  // Đối soát querydr, tính từ lúc giao dịch nạp hết hạn
+  TOPUP_UNFINISHED_MINUTES: 10, // VNPay vẫn báo chưa trả xong sau mức này -> failed
+  TOPUP_RETRY_MINUTES: 10, // quá mức trên mà vẫn chưa rõ thì hỏi thưa lại
+  TOPUP_GIVE_UP_HOURS: 24,
 
   // Trợ lý AI, số câu mỗi tài xế
   ASSISTANT_PER_MINUTE: 10,

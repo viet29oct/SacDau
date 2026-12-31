@@ -195,8 +195,9 @@ Phí chiếm chỗ là khoản duy nhất có thể làm ví âm, tối đa kho�
 POST /wallet/topup ─► link VNPay ─► tài xế trả ─► VNPay gọi IPN ─► backend cộng ví
 ```
 
-- **Chỉ IPN mới cộng tiền.** IPN kiểm tra chữ ký **và số tiền** (sai số tiền → `RspCode 04`). Trang quay về từ VNPay chỉ để hiển thị.
+- **Chỉ VNPay xác nhận thì mới cộng tiền**, qua IPN, hoặc qua `querydr` khi IPN không tới. IPN kiểm tra chữ ký **và số tiền** (sai số tiền → `RspCode 04`). Trang quay về từ VNPay chỉ để hiển thị.
 - IPN lặp lại không cộng lần 2. IPN đến muộn vẫn cộng ví, nên không còn khoản "cần hoàn".
+- **IPN không tới:** giao dịch nạp quá hạn 1 phút mà còn `pending` thì server hỏi VNPay bằng `querydr`, kiểm chữ ký và số tiền như IPN. Đã trả → cộng ví; thất bại → `failed`; chưa trả xong → hỏi lại, quá hạn 10 phút thì `failed`. VNPay không trả lời hoặc trạng thái lạ (đảo, hoàn, nghi gian lận) thì không cộng, giữ `pending` và hỏi lại tới 24 giờ rồi mới `failed`. Trong lúc đó tài xế vẫn tạo được giao dịch mới.
 - Mức nạp tối thiểu = số lớn hơn giữa 20.000đ và số còn thiếu để số dư đạt 20.000đ. Ví âm 30.000đ thì phải nạp ít nhất 50.000đ. Trang nạp điền sẵn số này, server cũng kiểm tra.
 - Mỗi lần nạp tối đa 5.000.000đ, số dư sau khi nạp không quá 10.000.000đ, để giới hạn thiệt hại khi tài khoản bị chiếm. Kiểm tra lúc tạo giao dịch; tiền VNPay đã báo trả thì luôn cộng, kể cả khi vượt trần.
 - Mọi thay đổi số dư là một dòng trong sổ giao dịch, có số dư sau giao dịch; sổ chỉ thêm, không sửa, không xoá. Loại: `topup`, `charge`, `idle_fee`, `adjustment` (admin điều chỉnh).
@@ -223,8 +224,8 @@ Phiên:        starting ─charging─► charging ─dừng─► finished ─r
               starting ─không trả lời / từ chối / không cắm / Dừng trước khi cắm─► cancelled
               charging ─rút súng / trụ lỗi / mất tín hiệu 30 phút / trụ mất mạng mà bấm Dừng─► closed
 
-Nạp tiền:     pending ─IPN─► success (cộng ví)
-              pending ─hết hạn / thất bại─► failed ─IPN thành công đến muộn─► success (cộng ví)
+Nạp tiền:     pending ─IPN / querydr─► success (cộng ví)
+              pending ─thất bại / quá hạn chưa trả─► failed ─IPN thành công đến muộn─► success (cộng ví)
 
 Giữ trụ:      confirmed ─có điện vào xe─► completed
               confirmed ─huỷ / bảo trì / sạc ở trụ khác / hết giờ lúc trụ lỗi─► cancelled

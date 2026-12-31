@@ -66,7 +66,8 @@ const applySuccessfulPayment = async (client, payment, transactionNo) => {
 };
 
 // Xử lý IPN VNPay (chữ ký đã được route kiểm tra). Trả đúng format VNPay: { RspCode, Message }.
-const processIpn = async (params) => {
+// Job đối soát (topupReconcile.js) cũng đưa kết quả querydr qua đây để chỉ có một chỗ cộng ví.
+const processIpn = async (params, { source = 'ipn' } = {}) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -81,7 +82,7 @@ const processIpn = async (params) => {
     // Chống sửa số tiền: VNPay gửi số tiền * 100
     if (Number(params.vnp_Amount) !== Math.round(Number(payment.amount) * 100)) {
       await client.query('ROLLBACK');
-      await logAudit(null, 'payment.invalid_amount', { txnRef: payment.vnpay_txn_ref, vnpAmount: params.vnp_Amount });
+      await logAudit(null, 'payment.invalid_amount', { txnRef: payment.vnpay_txn_ref, vnpAmount: params.vnp_Amount, source });
       return { RspCode: '04', Message: 'Invalid amount' };
     }
     if (payment.status === 'success') {
@@ -109,6 +110,7 @@ const processIpn = async (params) => {
       txnRef: payment.vnpay_txn_ref,
       purpose: payment.purpose,
       transactionNo: params.vnp_TransactionNo ?? null,
+      source,
     });
     return { RspCode: '00', Message: 'Confirm Success' };
   } catch (err) {
@@ -119,12 +121,4 @@ const processIpn = async (params) => {
   }
 };
 
-// Giao dịch nạp ví quá hạn 1 phút mà VNPay chưa báo -> failed, để tài xế tạo được giao dịch mới.
-// IPN đến muộn sau đó vẫn cộng ví (processIpn nhận cả payment đã failed).
-const expireTopups = () =>
-  pool.query(
-    `UPDATE payments SET status = 'failed'
-     WHERE purpose = 'wallet_topup' AND status = 'pending' AND expires_at + interval '1 minute' < now()`,
-  );
-
-module.exports = { toPayment, createVnpayPayment, applySuccessfulPayment, processIpn, expireTopups };
+module.exports = { toPayment, createVnpayPayment, applySuccessfulPayment, processIpn };

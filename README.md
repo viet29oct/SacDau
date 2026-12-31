@@ -78,6 +78,6 @@ cd backend && npm run test:db:migrate && npm test
 
 **Chạy thử toàn luồng** không cần mạch/frontend: khi `npm run dev` đang chạy, mở terminal thứ hai `cd backend && npm run fake-station -- --station ST01` rồi gõ `plug 1`, terminal thứ ba `ALLOW_DEV_SCRIPTS=1 npm run e2e:demo`. Script đi qua nạp ví (IPN giả) → bắt đầu sạc 2.000đ ở `ST01-1` → mạch tự ngắt → kiểm số dư, bằng tài khoản `e2e-driver@sacdau.test` / `matkhau123`. Cần có sẵn trạm `ST01` và tài khoản MQTT của nó (`mosquitto/README.md`). Dọn dữ liệu demo: `ALLOW_DEV_SCRIPTS=1 npm run demo:reset`.
 
-**Demo VNPay thật:** VNPay không gọi được `localhost`, nên cần tunnel (vd `cloudflared tunnel --url http://localhost:3000`) rồi khai `https://<tunnel>/payments/vnpay-ipn` ở mục cấu hình IPN trên cổng merchant sandbox. Không có tunnel thì trả xong ví vẫn chưa được cộng, vì chỉ IPN mới cộng tiền.
+**Demo VNPay thật:** VNPay không gọi được `localhost`, nên cần tunnel (vd `cloudflared tunnel --url http://localhost:3000`) rồi khai `https://<tunnel>/payments/vnpay-ipn` ở mục cấu hình IPN trên cổng merchant sandbox. Không có tunnel thì trả xong ví chưa được cộng ngay: server phải đợi giao dịch hết hạn (15 phút) rồi mới hỏi VNPay bằng `querydr`, và sandbox có lúc không trả lời được lệnh này.
 
 **Demo mạch Wokwi:** xem `mosquitto/README.md` mục "Demo với Wokwi".

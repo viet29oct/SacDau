@@ -70,8 +70,8 @@ Bảng đã migrate: `users`, `stations` (cột `geom`), `ports`, `bookings`, `c
 |---|---|---|
 | Cổng | VNPay **sandbox** (`VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` tự đăng ký tại `sandbox.vnpayment.vn`) | ✅ |
 | Ký/verify | `crypto` built-in, HMAC-SHA512 (`src/services/vnpay.js`, không dùng SDK) | ✅ |
-| Luồng | Chỉ để nạp ví; chỉ IPN cộng tiền | ✅ |
-| Đối soát `querydr` | Lưới an toàn khi IPN không tới | 🕓 |
+| Luồng | Chỉ để nạp ví; IPN cộng tiền, `querydr` bù khi IPN không tới | ✅ |
+| Đối soát `querydr` | `src/services/topupReconcile.js`, gọi bằng `fetch` có sẵn. Sandbox trả lỗi `99` cho mọi yêu cầu ngày 31/12/2026, chưa chạy được với câu trả lời thật | ✅ |
 
 ### 3.4 Bảo mật (môn Web an toàn)
 
