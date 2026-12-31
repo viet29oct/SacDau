@@ -3,6 +3,7 @@ const { query } = require('../db');
 const { authMiddleware, assertOwnerOrAdmin } = require('../middleware/auth');
 const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseId } = require('../utils/ids');
+const { logger } = require('../logger');
 const { logAudit } = require('../services/audit');
 const { frontendOrigins } = require('../config/frontendOrigins');
 const vnpay = require('../services/vnpay');
@@ -66,12 +67,18 @@ router.get(
   '/payments/vnpay-ipn',
   asyncHandler(async (req, res) => {
     const params = req.query;
-    if (!vnpay.verifySignature(params)) {
-      await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-ipn', params: cleanForLog(params) });
-      res.json({ RspCode: '97', Message: 'Invalid signature' });
-      return;
+    try {
+      if (!vnpay.verifySignature(params)) {
+        await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-ipn', params: cleanForLog(params) });
+        res.json({ RspCode: '97', Message: 'Invalid signature' });
+        return;
+      }
+      res.json(await processIpn(params));
+    } catch (err) {
+      // VNPay quy định lỗi bất ngờ phải trả 99, không để rơi xuống errorHandler (500 theo envelope chung)
+      logger.error({ err, txnRef: cleanForLog(params.vnp_TxnRef) }, 'IPN VNPay lỗi');
+      res.json({ RspCode: '99', Message: 'Unknown error' });
     }
-    res.json(await processIpn(params));
   }),
 );
 
