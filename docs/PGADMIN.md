@@ -29,7 +29,7 @@ Xem dữ liệu: chuột phải vào bảng → **View/Edit Data → All Rows**.
 - **Không thấy DB `sacdau`, chỉ thấy các DB lạ**: bạn đang ở server mặc định của pgAdmin (vd. **PostgreSQL 18**). Đó là Postgres cài thẳng trên Windows, chạy cổng 5432, không phải DB của project. Hãy dùng server `SacDau` ở cổng 5433.
 - **`password authentication failed for user "..."`**:
   - Kiểm tra Port có đúng là `5433` không.
-  - Kiểm tra Username có đúng là `sacdau_user` không. DB này không có user nào khác (ví dụ `sacdau_admin` là sai).
+  - Kiểm tra Username có đúng là `sacdau_user` không. Tài khoản còn lại, `sacdau_app`, là của backend và chỉ đọc/ghi được dữ liệu.
   - Xem có **dấu cách thừa** ở cuối username hoặc password không. Trong thông báo lỗi sẽ thấy dạng `"sacdau_user "`.
   - Muốn sửa thì chuột phải vào server → **Properties…** → tab **Connection**.
 - **`Connection refused`**: container chưa chạy. Mở Docker Desktop rồi chạy trong thư mục `SacDau`:

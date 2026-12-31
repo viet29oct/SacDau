@@ -10,7 +10,7 @@ Ngày kiểm thử: 31/12/2026, trên máy local với dữ liệu giả. Phần
 | OWASP ZAP | API: không có cảnh báo High, Medium. Frontend: 2 Medium, chấp nhận (mục 2.3) |
 | Semgrep | 0 phát hiện trên `backend/src` (73 file) |
 | `npm audit` | Gói chạy thật: 0. Gói chỉ dùng lúc dev và test của backend: 21 |
-| Rà cấu hình | **1 rủi ro cần sửa**: backend nối Postgres bằng tài khoản Superuser (mục 3) |
+| Rà cấu hình | **1 rủi ro, đã sửa**: backend từng nối Postgres bằng tài khoản Superuser (mục 3) |
 
 Các công cụ không tìm thấy lỗi không có nghĩa là hệ thống hết lỗi. Giới hạn của từng công cụ ghi ở mục tương ứng.
 
@@ -24,6 +24,7 @@ Các công cụ không tìm thấy lỗi không có nghĩa là hệ thống hế
 | Token cũ còn dùng được | Khoá tài khoản: đọc `is_active` ở mỗi request. Đổi mật khẩu: tăng `token_version` | `middleware/auth.js`, `routes/users.js` |
 | Vượt quyền, IDOR | Kiểm vai trò và chủ sở hữu, đọc vai trò từ DB chứ không tin token | `middleware/auth.js` |
 | SQL Injection | Dữ liệu người dùng đi qua `$1, $2` | `routes/`, `services/` |
+| Lỡ lọt SQL Injection | Backend nối DB bằng `sacdau_app`: chỉ đọc/ghi dữ liệu, không đổi được bảng, không chạy được lệnh hệ điều hành | `db/appRole.js` |
 | Mass assignment, dữ liệu sai | `zod` bỏ field lạ. Bảng giá có bộ kiểm riêng | `validation/schemas.js`, `services/pricing.js` |
 | Dò mật khẩu | 10 lần / 15 phút cho đăng nhập và đổi mật khẩu. Vượt giới hạn thì nhắn cảnh báo qua Telegram (nếu có cấu hình bot) | `middleware/rateLimiter.js`, `services/securityAlert.js` |
 | Dò email ở đăng nhập | Cùng thông báo, luôn chạy `bcrypt` kể cả khi email không tồn tại | `routes/auth.js` |
@@ -68,13 +69,24 @@ Quét chủ động API bằng tài khoản tài xế và admin, quét thụ đ�
 
 Các mục Informational còn lại (mã 4xx khi bị từ chối, nhận ra trang đăng nhập, chữ trong file JS) không phải lỗi.
 
-## 3. Rủi ro cần sửa: backend dùng tài khoản Superuser
+## 3. Rủi ro đã sửa: backend dùng tài khoản Superuser
 
-`sacdau_user` là tài khoản do image Postgres tạo từ `POSTGRES_USER`, nên có quyền Superuser. Kiểm bằng `\du` trong `psql`.
+`sacdau_user` do image Postgres tạo từ `POSTGRES_USER` nên có quyền Superuser, và trước 31/12/2026 backend chạy bằng tài khoản này.
 
-**Hậu quả:** API hiện không có chỗ nào bị phát hiện SQL Injection. Nhưng nếu sau này lọt một chỗ, kẻ tấn công không chỉ đọc bảng mà còn chạy được lệnh hệ điều hành trong container Postgres (`COPY ... TO PROGRAM`) và sửa được mọi DB trên đó.
+**Hậu quả nếu để nguyên:** API hiện không có chỗ nào bị phát hiện SQL Injection. Nhưng nếu sau này lọt một chỗ, kẻ tấn công không chỉ đọc bảng mà còn chạy được lệnh hệ điều hành trong container Postgres (`COPY ... TO PROGRAM`) và sửa được mọi DB trên đó.
 
-**Cách sửa:** tạo role riêng cho backend chỉ có `SELECT, INSERT, UPDATE, DELETE` trên các bảng của SacDau, giữ `sacdau_user` cho migration. Việc này đổi `.env` và cách cài đặt trên máy mọi người, nên **chưa sửa**, chờ nhóm chốt.
+**Đã sửa:** backend dùng tài khoản riêng `sacdau_app`, tạo bằng `npm run db:app-role`.
+
+| Việc | `sacdau_user` | `sacdau_app` |
+|---|---|---|
+| Đọc, thêm, sửa, xoá dữ liệu SacDau | Được | Được |
+| Tạo, sửa, xoá bảng | Được | Bị từ chối |
+| Chạy lệnh hệ điều hành, đọc file trên máy chủ DB | Được | Bị từ chối |
+| Tạo tài khoản, sửa lịch sử migration | Được | Bị từ chối |
+
+`sacdau_user` chỉ còn dùng cho migration, test và công cụ kiểm thử. Mật khẩu của nó nằm ở `.env` thư mục gốc, backend không đọc file đó. Các dòng "Bị từ chối" có test ở `backend/tests/appRole.test.js`.
+
+**Còn lại:** lọt SQL Injection thì kẻ tấn công vẫn đọc và sửa được dữ liệu SacDau, vì backend cần các quyền đó để chạy.
 
 ## 4. Chưa làm
 
