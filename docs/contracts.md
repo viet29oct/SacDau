@@ -450,7 +450,7 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 **2 route đặc biệt — KHÔNG theo envelope chuẩn** (định dạng do VNPay quy định):
 
 - `GET /payments/vnpay-return` — VNPay redirect **trình duyệt** về đây. Backend verify chữ ký rồi **redirect** về frontend (`/payment-result?status=success|failed&txnRef=...`). **Không cập nhật DB** ở route này (người dùng có thể sửa URL).
-- `GET /payments/vnpay-ipn` — VNPay **server** gọi ngầm bằng **GET** để xác nhận giao dịch thật. Backend verify chữ ký, **so số tiền** với giao dịch đã lưu, cộng ví, rồi trả đúng format VNPay: `{ "RspCode": "00", "Message": "Confirm Success" }`. Mã lỗi: `97` sai chữ ký, `01` không thấy giao dịch, `04` sai số tiền, `02` đã xử lý (không cộng lần 2). Giao dịch đã `failed` vì hết hạn mà VNPay báo đã trả → vẫn cộng ví.
+- `GET /payments/vnpay-ipn` — VNPay **server** gọi ngầm bằng **GET** để xác nhận giao dịch thật. Backend verify chữ ký, **so số tiền** với giao dịch đã lưu, cộng ví, rồi trả đúng format VNPay: `{ "RspCode": "00", "Message": "Confirm Success" }`. Mã lỗi: `97` sai chữ ký, `01` không thấy giao dịch, `04` sai số tiền, `02` đã xử lý (không cộng lần 2), `99` server lỗi bất ngờ (chưa ghi nhận gì, vẫn HTTP 200). Giao dịch đã `failed` vì hết hạn mà VNPay báo đã trả → vẫn cộng ví.
 
 **Biến môi trường** (`backend/.env.example`): `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL`, `VNPAY_RETURN_URL`. IPN URL khai trên cổng merchant VNPay (khi demo dùng tunnel, xem `README.md` mục "Demo VNPay thật").
 

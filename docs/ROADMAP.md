@@ -44,7 +44,7 @@ Cập nhật: 2026-12-23.
 Còn lại:
 
 - [ ] Trợ lý AI (`LUONG_NGHIEP_VU.md` mục 13): đã chạy với Gemini thật ngày 24/12, còn thử trên Safari và điện thoại thật
-- [ ] (Nên có) Đối soát `querydr` với VNPay khi IPN không tới: code và test xong, còn chờ sandbox VNPay hết lỗi `99` để thử thật
+- [ ] (Nên có) Đối soát `querydr` với VNPay khi IPN không tới: code và test xong, chưa thử được thật vì sandbox trả `99` cho mọi yêu cầu ngày 31/12/2026 (nghi lỗi phía VNPay)
 - [ ] (Nên có) Swagger/OpenAPI (`swagger-ui-express`) cho báo cáo
 - [ ] Demo VNPay thật qua tunnel (cách làm ở `README.md`)
 

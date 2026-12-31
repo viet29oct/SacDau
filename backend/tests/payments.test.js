@@ -129,6 +129,19 @@ describe('GET /payments/vnpay-ipn (VNPay gọi bằng GET, phải trả đúng f
     expect(again.body.RspCode).toBe('02');
   });
 
+  it('server lỗi giữa chừng -> 99 đúng format VNPay, chưa cộng ví; VNPay gọi lại thì cộng', async () => {
+    const payment = await setupPending();
+    const connect = jest.spyOn(pool, 'connect').mockRejectedValueOnce(new Error('DB mất kết nối'));
+    const res = await simulateIpn(payment.vnpay_txn_ref, { amount: 30000 });
+    connect.mockRestore();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ RspCode: '99', Message: 'Unknown error' });
+    expect((await paymentById(payment.id)).status).toBe('pending');
+
+    expect((await simulateIpn(payment.vnpay_txn_ref, { amount: 30000 })).body.RspCode).toBe('00');
+    expect((await paymentById(payment.id)).status).toBe('success');
+  });
+
   it('responseCode khác 00 -> failed, vẫn trả 00 cho VNPay', async () => {
     const payment = await setupPending();
     const res = await simulateIpn(payment.vnpay_txn_ref, { amount: 30000, responseCode: '24' });
