@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng plugin "Vùng phục vụ ngành điện"
 
-Cho người chưa từng chạy plugin. Làm hết các bước dưới đây, kết quả phải ra đúng con số ở bước 4 và bước 5. Dữ liệu, hệ toạ độ, giải thuật: [`README.md`](README.md). Chia phần học cho từng người: [`HOC_PLUGIN.md`](HOC_PLUGIN.md).
+Cho người chưa từng chạy plugin. Làm hết các bước dưới đây, kết quả phải ra đúng con số ở bước 4 và bước 5. Dữ liệu, hệ toạ độ, giải thuật: [`README.md`](README.md).
 
 Cần có: QGIS **3.44 LTR** (bản tối thiểu là 3.32) và bộ dữ liệu "Bo du lieu thuc hanh QGIS nganh dien++ Bac Ninh" (xin Huấn).
 

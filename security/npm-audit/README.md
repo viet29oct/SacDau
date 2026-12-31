@@ -1,5 +1,7 @@
 # npm audit — nhật ký
 
+Thư mục chỉ giữ kết quả lần chạy mới nhất. Log các lần trước nằm trong lịch sử git.
+
 Chạy định kỳ (Phase 4/6), lưu kết quả `npm audit` (text + json) kèm ngày tháng. Không tự `npm audit fix --force`
 nếu fix kéo theo breaking change cho gói lõi — phải báo nhóm trước (xem `docs/TECH_STACK.md` mục 1).
 
@@ -12,11 +14,11 @@ nếu fix kéo theo breaking change cho gói lõi — phải báo nhóm trước
 
 ## 2026-12-10
 
-Chỉ chạy backend: 23 cảnh báo (1 critical, 4 high, 18 moderate), bằng đợt 09/12. Kết quả: `backend-2026-12-10.txt`.
+Chỉ chạy backend: 23 cảnh báo (1 critical, 4 high, 18 moderate), bằng đợt 09/12.
 
 ## 2026-12-09
 
-Chạy trên nhánh `feature/demo` trước buổi demo Web an toàn. Kết quả đầy đủ: `backend-2026-12-09.{txt,json}`, `frontend-2026-12-09.{txt,json}`.
+Chạy trên nhánh `feature/demo` trước buổi demo Web an toàn.
 
 - **backend**: 23 cảnh báo (1 critical, 4 high, 18 moderate).
   - Ảnh hưởng lúc chạy (đi qua API/WebSocket):

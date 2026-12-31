@@ -14,7 +14,7 @@ Cột **Trạng thái**: ✅ đang dùng trong code · 🕓 đã chọn, chưa c
 | Package npm | số cứng, không `^`/`~` | `package.json` + `package-lock.json` (commit cả 2) | Cài bằng `npm ci`; không `--force`, không xoá lock file |
 | PostgreSQL + PostGIS | `postgis/postgis:16-3.4` | `docker-compose.yml` | Không dùng `latest`. Cổng host **`5433`** |
 | Mosquitto | `eclipse-mosquitto:2.0.18` | `docker-compose.yml` | |
-| Python | `3.14.x` | `requirements.txt` (version cố định) | `venv` riêng; PyQGIS chạy bằng Python đi kèm QGIS |
+| Python | `3.14.x` | `frontend/scripts/mascot/requirements.txt` (version cố định) | `venv` riêng; PyQGIS chạy bằng Python đi kèm QGIS |
 | QGIS | **3.44 LTR** | — | Không dùng 4.x: QuickOSM lỗi access violation trên 4.2.2 |
 
 ## 2. Tổng quan theo tầng
