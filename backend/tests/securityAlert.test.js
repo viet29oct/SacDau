@@ -1,5 +1,26 @@
 const express = require('express');
 const request = require('supertest');
+const app = require('../src/app');
+const pool = require('../src/db');
+const { registerUser, resetDb, simulateIpn } = require('./helpers');
+
+let fetchMock;
+
+beforeEach(() => {
+  process.env.TELEGRAM_BOT_TOKEN = 'test-token';
+  process.env.TELEGRAM_CHAT_ID = '-100123';
+  fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+  fetchMock.mockRestore();
+  process.env.TELEGRAM_BOT_TOKEN = '';
+  process.env.TELEGRAM_CHAT_ID = '';
+});
+
+afterAll(() => pool.end());
+
+const sentTexts = () => fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body).text);
 
 // Limiter mới cho mỗi test để bộ đếm không dính nhau
 const loginApp = () => {
@@ -17,20 +38,6 @@ const tryLogin = async (app, times) => {
 };
 
 describe('cảnh báo Telegram khi dò mật khẩu', () => {
-  let fetchMock;
-
-  beforeEach(() => {
-    process.env.TELEGRAM_BOT_TOKEN = 'test-token';
-    process.env.TELEGRAM_CHAT_ID = '-100123';
-    fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true });
-  });
-
-  afterEach(() => {
-    fetchMock.mockRestore();
-    process.env.TELEGRAM_BOT_TOKEN = '';
-    process.env.TELEGRAM_CHAT_ID = '';
-  });
-
   it('trong giới hạn thì không nhắn, vượt giới hạn thì nhắn đúng 1 tin', async () => {
     const app = loginApp();
     await tryLogin(app, 10);
@@ -59,5 +66,51 @@ describe('cảnh báo Telegram khi dò mật khẩu', () => {
     const blocked = await tryLogin(loginApp(), 11);
     expect(blocked.status).toBe(429);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+it('thử đổi mật khẩu quá nhiều lần -> nhắn 1 tin có id tài khoản', async () => {
+  let passwordRateLimiter;
+  jest.isolateModules(() => {
+    ({ passwordRateLimiter } = require('../src/middleware/rateLimiter'));
+  });
+  const setUser = (req, _res, next) => {
+    req.user = { id: 7 };
+    next();
+  };
+  const mini = express().patch('/users/me/password', setUser, passwordRateLimiter, (_req, res) => res.status(400).end());
+
+  for (let i = 0; i < 10; i += 1) await request(mini).patch('/users/me/password');
+  expect(fetchMock).not.toHaveBeenCalled();
+  for (let i = 0; i < 3; i += 1) await request(mini).patch('/users/me/password');
+  expect(sentTexts()).toEqual([expect.stringContaining('Tài khoản: #7')]);
+});
+
+describe('cảnh báo Telegram về thanh toán', () => {
+  beforeEach(resetDb);
+
+  it.each(['vnpay-ipn', 'vnpay-return'])('%s sai chữ ký nhiều lần -> nhắn 1 tin', async (route) => {
+    for (let i = 0; i < 3; i += 1) {
+      await request(app).get(`/payments/${route}`).query({ vnp_TxnRef: `GIA${i}`, vnp_SecureHash: 'sai' });
+    }
+    expect(sentTexts()).toEqual([expect.stringContaining(`sai chữ ký (${route})`)]);
+  });
+
+  it('sai số tiền -> mỗi giao dịch 1 tin; số tiền đúng -> không nhắn', async () => {
+    const driver = await registerUser();
+    const res = await request(app)
+      .post('/wallet/topup')
+      .set('Authorization', `Bearer ${driver.accessToken}`)
+      .send({ amount: 30000 });
+    const { rows } = await pool.query('SELECT vnpay_txn_ref FROM payments WHERE id = $1', [res.body.data.paymentId]);
+    const txnRef = rows[0].vnpay_txn_ref;
+
+    expect((await simulateIpn(txnRef, { amount: 1000 })).body.RspCode).toBe('04');
+    expect((await simulateIpn(txnRef, { amount: 1000 })).body.RspCode).toBe('04');
+    expect(sentTexts()).toEqual([expect.stringContaining(txnRef)]);
+    expect(sentTexts()[0]).toContain('Số tiền nhận: 1000đ');
+
+    expect((await simulateIpn(txnRef, { amount: 30000 })).body.RspCode).toBe('00');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

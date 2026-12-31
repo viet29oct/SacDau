@@ -25,12 +25,12 @@ Các công cụ không tìm thấy lỗi không có nghĩa là hệ thống hế
 | Vượt quyền, IDOR | Kiểm vai trò và chủ sở hữu, đọc vai trò từ DB chứ không tin token | `middleware/auth.js` |
 | SQL Injection | Dữ liệu người dùng đi qua `$1, $2` | `routes/`, `services/` |
 | Mass assignment, dữ liệu sai | `zod` bỏ field lạ. Bảng giá có bộ kiểm riêng | `validation/schemas.js`, `services/pricing.js` |
-| Dò mật khẩu | 10 lần / 15 phút cho đăng nhập và đổi mật khẩu. Đăng nhập vượt giới hạn thì nhắn cảnh báo qua Telegram (nếu có cấu hình bot) | `middleware/rateLimiter.js`, `services/securityAlert.js` |
+| Dò mật khẩu | 10 lần / 15 phút cho đăng nhập và đổi mật khẩu. Vượt giới hạn thì nhắn cảnh báo qua Telegram (nếu có cấu hình bot) | `middleware/rateLimiter.js`, `services/securityAlert.js` |
 | Dò email ở đăng nhập | Cùng thông báo, luôn chạy `bcrypt` kể cả khi email không tồn tại | `routes/auth.js` |
 | Bot | Cloudflare Turnstile, không gọi được Cloudflare thì từ chối | `middleware/captcha.js` |
 | CSRF | `SameSite=Strict` và kiểm `Origin` | `middleware/originCheck.js` |
 | Trang lạ mở WebSocket bằng cookie | Kiểm `Origin` trước khi xác thực | `services/websocket.js` |
-| Giả kết quả thanh toán | Kiểm chữ ký HMAC-SHA512 và so số tiền | `services/vnpay.js`, `services/payments.js` |
+| Giả kết quả thanh toán | Kiểm chữ ký HMAC-SHA512 và so số tiền. Sai thì từ chối và nhắn cảnh báo qua Telegram | `services/vnpay.js`, `services/payments.js`, `routes/payments.js` |
 | Cộng ví 2 lần | Unique index: mỗi giao dịch chỉ có 1 dòng cộng ví | migration `two-way-wallet` |
 | Hai người giữ cùng cổng | Exclusion constraint trong PostgreSQL | migration `hold-and-partner-share` |
 | Giả bản tin của trạm khác | Broker bắt đăng nhập, ACL theo mã trạm | `mosquitto/acl` |

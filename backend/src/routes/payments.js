@@ -5,6 +5,7 @@ const { AppError, asyncHandler, ok } = require('../utils/http');
 const { parseId } = require('../utils/ids');
 const { logger } = require('../logger');
 const { logAudit } = require('../services/audit');
+const { clientIp, sendSecurityAlertOnce } = require('../services/securityAlert');
 const { frontendOrigins } = require('../config/frontendOrigins');
 const vnpay = require('../services/vnpay');
 const { processIpn, toPayment } = require('../services/payments');
@@ -37,6 +38,15 @@ const cleanForLog = (value) => {
   return value;
 };
 
+const SIGNATURE_ALERT_COOLDOWN_MS = 15 * 60 * 1000;
+
+const alertInvalidSignature = (req, route) =>
+  sendSecurityAlertOnce(
+    `invalid_signature:${route}`,
+    SIGNATURE_ALERT_COOLDOWN_MS,
+    `🚨 CẢNH BÁO BẢO MẬT\n\nIP: ${clientIp(req)}\nHành vi: gửi kết quả thanh toán VNPay sai chữ ký (${route})\n\nĐã từ chối, không cộng ví. Trong 15 phút tới các lần tương tự chỉ ghi vào audit_logs.`,
+  );
+
 // Lưu ý thứ tự route: các path cố định (/vnpay-return, /vnpay-ipn) phải khai báo TRƯỚC
 // "/payments/:id", nếu không Express khớp chúng vào :id.
 
@@ -49,6 +59,7 @@ router.get(
     const valid = vnpay.verifySignature(req.query);
     if (!valid) {
       await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-return', query: cleanForLog(req.query) });
+      alertInvalidSignature(req, 'vnpay-return');
       res.redirect(`${frontendUrl}/payment-result?status=failed&reason=invalid_signature`);
       return;
     }
@@ -70,6 +81,7 @@ router.get(
     try {
       if (!vnpay.verifySignature(params)) {
         await logAudit(null, 'payment.invalid_signature', { route: 'vnpay-ipn', params: cleanForLog(params) });
+        alertInvalidSignature(req, 'vnpay-ipn');
         res.json({ RspCode: '97', Message: 'Invalid signature' });
         return;
       }
