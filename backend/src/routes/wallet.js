@@ -12,8 +12,8 @@ const { createVnpayPayment } = require('../services/payments');
 
 const router = Router();
 
-// Ví trả trước của tài xế (docs/contracts.md mục 4). Tiền chỉ vào ví khi IPN VNPay báo thành công
-// (services/payments.js); route này chỉ tạo giao dịch nạp.
+// Ví trả trước của tài xế (docs/contracts.md mục 4). Tiền chỉ vào ví khi VNPay xác nhận đã trả,
+// qua IPN hoặc querydr (services/payments.js, topupReconcile.js); route này chỉ tạo giao dịch nạp.
 
 // GET /wallet — số dư, khoảng được nạp lúc này, 50 giao dịch mới nhất
 router.get(

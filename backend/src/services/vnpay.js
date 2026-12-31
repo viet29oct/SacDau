@@ -84,4 +84,57 @@ const verifySignature = (queryParams) => {
   return crypto.timingSafeEqual(expectedBuf, receivedBuf);
 };
 
-module.exports = { buildPaymentUrl, verifySignature, toVnpDate };
+// API truy vấn kết quả giao dịch (querydr) của sandbox. Chuỗi ký khác lúc tạo link: nối giá trị bằng '|'
+// theo đúng thứ tự trong tài liệu VNPay, field vắng mặt là chuỗi rỗng.
+const QUERY_URL = 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction';
+const QUERY_TIMEOUT_MS = 8000;
+const QUERY_REQUEST_FIELDS = [
+  'vnp_RequestId', 'vnp_Version', 'vnp_Command', 'vnp_TmnCode', 'vnp_TxnRef',
+  'vnp_TransactionDate', 'vnp_CreateDate', 'vnp_IpAddr', 'vnp_OrderInfo',
+];
+const QUERY_RESPONSE_FIELDS = [
+  'vnp_ResponseId', 'vnp_Command', 'vnp_ResponseCode', 'vnp_Message', 'vnp_TmnCode', 'vnp_TxnRef',
+  'vnp_Amount', 'vnp_BankCode', 'vnp_PayDate', 'vnp_TransactionNo', 'vnp_TransactionType',
+  'vnp_TransactionStatus', 'vnp_OrderInfo', 'vnp_PromotionCode', 'vnp_PromotionAmount',
+];
+
+const signFields = (fields, data) =>
+  crypto
+    .createHmac('sha512', requireEnv('VNPAY_HASH_SECRET'))
+    .update(fields.map((field) => data[field] ?? '').join('|'), 'utf-8')
+    .digest('hex');
+
+// transactionDate là vnp_CreateDate lúc tạo giao dịch. Ném lỗi khi không gọi được hoặc câu trả lời
+// không đáng tin (sai chữ ký, của giao dịch khác); người gọi coi như chưa biết kết quả.
+const queryTransaction = async ({ txnRef, transactionDate, now = new Date() }) => {
+  const body = {
+    vnp_RequestId: crypto.randomBytes(16).toString('hex'),
+    vnp_Version: '2.1.0',
+    vnp_Command: 'querydr',
+    vnp_TmnCode: requireEnv('VNPAY_TMN_CODE'),
+    vnp_TxnRef: txnRef,
+    vnp_TransactionDate: transactionDate,
+    vnp_CreateDate: toVnpDate(now),
+    vnp_IpAddr: '127.0.0.1',
+    vnp_OrderInfo: 'Truy van giao dich nap vi SacDau',
+  };
+  body.vnp_SecureHash = signFields(QUERY_REQUEST_FIELDS, body);
+
+  const res = await fetch(QUERY_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
+  });
+  const result = await res.json();
+
+  const expected = Buffer.from(signFields(QUERY_RESPONSE_FIELDS, result), 'utf-8');
+  const received = Buffer.from(String(result.vnp_SecureHash ?? ''), 'utf-8');
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
+    throw new Error(`Trả lời không có chữ ký hợp lệ (mã ${result.vnp_ResponseCode}: ${result.vnp_Message})`);
+  }
+  if (result.vnp_TxnRef !== txnRef) throw new Error('Trả lời của giao dịch khác');
+  return result;
+};
+
+module.exports = { buildPaymentUrl, verifySignature, toVnpDate, queryTransaction };

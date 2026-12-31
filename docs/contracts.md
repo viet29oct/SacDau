@@ -438,7 +438,7 @@ Lấy token cho script/test: đọc `Set-Cookie` của `/auth/login` rồi gửi
 | GET | `/wallet` *(driver)* | — | `{ balance, minBalance, minTopup, maxTopup, transactions: WalletTransaction[] }` (50 giao dịch mới nhất) |
 | POST | `/wallet/topup` *(driver)* | `{ amount }` — từ `minTopup` tới `maxTopup`, ngoài khoảng → `VALIDATION_ERROR` | `{ paymentId, paymentUrl }` |
 
-`minTopup` = max(20.000, 20.000 − `balance`). `maxTopup` = min(5.000.000, 10.000.000 − `balance`); nhỏ hơn `minTopup` nghĩa là ví đã gần trần, chưa nạp thêm được. Giao dịch nạp hết hạn sau 15 phút.
+`minTopup` = max(20.000, 20.000 − `balance`). `maxTopup` = min(5.000.000, 10.000.000 − `balance`); nhỏ hơn `minTopup` nghĩa là ví đã gần trần, chưa nạp thêm được. Giao dịch nạp hết hạn sau 15 phút; hết hạn mà chưa có IPN thì vẫn `pending` tới khi server hỏi được VNPay bằng `querydr` (`LUONG_NGHIEP_VU.md` mục 9).
 
 ### Thanh toán — `/payments` (VNPay sandbox)
 
