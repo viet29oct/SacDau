@@ -3,6 +3,17 @@
 Chạy định kỳ (Phase 4/6), lưu kết quả `npm audit` (text + json) kèm ngày tháng. Không tự `npm audit fix --force`
 nếu fix kéo theo breaking change cho gói lõi — phải báo nhóm trước (xem `docs/TECH_STACK.md` mục 1).
 
+## 2026-12-31
+
+- **frontend**: 0 cảnh báo.
+- **backend**: 0 cảnh báo ở gói chạy thật (`npm audit --omit=dev`). 21 cảnh báo (1 critical, 3 high, 17 moderate) ở gói dev, đến từ `jest` và `node-pg-migrate`.
+- `ws`, `body-parser`, `qs` và `react-router-dom` của đợt 09/12 đã hết cảnh báo.
+- Chưa sửa phần còn lại: vá `glob` đòi nâng `node-pg-migrate` lên 9.0.1 (đổi major), phải qua nhóm.
+
+## 2026-12-10
+
+Chỉ chạy backend: 23 cảnh báo (1 critical, 4 high, 18 moderate), bằng đợt 09/12. Kết quả: `backend-2026-12-10.txt`.
+
 ## 2026-12-09
 
 Chạy trên nhánh `feature/demo` trước buổi demo Web an toàn. Kết quả đầy đủ: `backend-2026-12-09.{txt,json}`, `frontend-2026-12-09.{txt,json}`.

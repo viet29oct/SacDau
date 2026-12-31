@@ -1,0 +1,12 @@
+Semgrep trên backend/src, ngày 2026-12-31. Lệnh (chạy ở thư mục gốc repo, Git Bash):
+
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)/backend/src:/src:ro" semgrep/semgrep:latest \
+    semgrep scan --config p/javascript --config p/nodejs --config p/secrets --metrics=off --error /src
+
+Kết quả:
+
+  Scan completed successfully.
+  Findings: 0 (0 blocking)
+  Rules run: 104
+  Targets scanned: 73
+  Parsed lines: ~100.0%
