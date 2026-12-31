@@ -461,7 +461,7 @@
 .lx-foot__cta { display: flex; justify-content: space-between; align-items: flex-end; gap: 40px; padding-bottom: 48px; border-bottom: 1px solid rgb(255 255 255 / 0.16); }
 .lx-foot__cta h2 { font-size: clamp(2.4rem, 4.4vw, 4.2rem); max-width: 16ch; color: #fff; }
 .lx-foot__actions { display: flex; gap: 12px; flex-wrap: wrap; }
-.lx-foot__mid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 32px; padding-block: 44px; }
+.lx-foot__mid { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 32px; padding-block: 44px; }
 .lx-foot__about { display: grid; gap: 14px; align-content: start; color: #c2dccb; line-height: 1.6; max-width: 36ch; }
 .lx-brand--light { color: #fff; }
 .lx-foot__col h3 { font-size: 0.8rem !important; letter-spacing: 0.1em; text-transform: uppercase; color: #a9cbb4; font-stretch: 100% !important; font-weight: 600 !important; margin-bottom: 14px !important; }

@@ -4,6 +4,7 @@ import useInView from './useInView';
 const COLS = [
   { title: 'Sản phẩm', links: [['Bản đồ trạm', '/#ban-do'], ['Cách hoạt động', '/#hanh-trinh'], ['Bảng giá', '/#bang-gia']] },
   { title: 'Tài khoản', links: [['Đăng nhập', '/login'], ['Đăng ký tài xế', '/register'], ['Tìm trạm', '/stations']] },
+  { title: 'Thông tin', links: [['Giới thiệu', '/gioi-thieu'], ['Tin tức', '/tin-tuc'], ['Hỗ trợ', '/ho-tro']] },
 ];
 
 export default function Footer() {
