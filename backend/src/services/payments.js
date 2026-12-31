@@ -3,6 +3,7 @@ const pool = require('../db');
 const { logger } = require('../logger');
 const vnpay = require('./vnpay');
 const { logAudit } = require('./audit');
+const { sendSecurityAlertOnce } = require('./securityAlert');
 const walletService = require('./wallet');
 const notify = require('./notify');
 
@@ -65,6 +66,8 @@ const applySuccessfulPayment = async (client, payment, transactionNo) => {
   return { wallet };
 };
 
+const AMOUNT_ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
 // Xử lý IPN VNPay (chữ ký đã được route kiểm tra). Trả đúng format VNPay: { RspCode, Message }.
 // Job đối soát (topupReconcile.js) cũng đưa kết quả querydr qua đây để chỉ có một chỗ cộng ví.
 const processIpn = async (params, { source = 'ipn' } = {}) => {
@@ -83,6 +86,12 @@ const processIpn = async (params, { source = 'ipn' } = {}) => {
     if (Number(params.vnp_Amount) !== Math.round(Number(payment.amount) * 100)) {
       await client.query('ROLLBACK');
       await logAudit(null, 'payment.invalid_amount', { txnRef: payment.vnpay_txn_ref, vnpAmount: params.vnp_Amount, source });
+      // Giao dịch vẫn pending nên VNPay và job đối soát còn báo lại nhiều lần, mỗi giao dịch nhắn 1 tin là đủ
+      sendSecurityAlertOnce(
+        `invalid_amount:${payment.vnpay_txn_ref}`,
+        AMOUNT_ALERT_COOLDOWN_MS,
+        `🚨 CẢNH BÁO BẢO MẬT\n\nGiao dịch: ${payment.vnpay_txn_ref}\nHành vi: số tiền VNPay báo về không khớp\nSố tiền đúng: ${Math.round(Number(payment.amount))}đ\nSố tiền nhận: ${Number(params.vnp_Amount) / 100}đ\n\nĐã từ chối, không cộng ví.`,
+      );
       return { RspCode: '04', Message: 'Invalid amount' };
     }
     if (payment.status === 'success') {

@@ -21,4 +21,17 @@ const sendSecurityAlert = async (text) => {
   }
 };
 
-module.exports = { sendSecurityAlert };
+// Sự kiện gọi lại được liên tục (ai cũng gọi được link IPN) thì mỗi key chỉ nhắn 1 tin trong cooldownMs.
+// Tin bị bỏ vẫn còn trong audit_logs.
+const lastSentAt = new Map();
+const sendSecurityAlertOnce = async (key, cooldownMs, text) => {
+  const now = Date.now();
+  if (now - (lastSentAt.get(key) ?? -Infinity) < cooldownMs) return;
+  lastSentAt.set(key, now);
+  await sendSecurityAlert(text);
+};
+
+// Node nghe IPv6 nên IP v4 có dạng ::ffff:1.2.3.4
+const clientIp = (req) => (req.ip ?? 'không rõ').replace(/^::ffff:/, '');
+
+module.exports = { sendSecurityAlert, sendSecurityAlertOnce, clientIp };

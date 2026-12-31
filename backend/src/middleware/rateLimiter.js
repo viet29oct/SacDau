@@ -1,7 +1,10 @@
 const { rateLimit, MemoryStore } = require('express-rate-limit');
 const { fail } = require('../utils/http');
 const rules = require('../config/rules');
-const { sendSecurityAlert } = require('../services/securityAlert');
+const { clientIp, sendSecurityAlert } = require('../services/securityAlert');
+
+// Chỉ nhắn ở lần đầu vượt giới hạn, không thì mỗi request bị chặn là một tin
+const isFirstBlocked = (req) => req.rateLimit.used === req.rateLimit.limit + 1;
 
 // Chống brute force /auth/login: tối đa 10 lần thử / 15 phút / IP
 const loginRateLimiter = rateLimit({
@@ -10,12 +13,10 @@ const loginRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {
-    // Chỉ nhắn ở lần đầu vượt giới hạn, không thì mỗi request bị chặn là một tin
-    if (req.rateLimit.used === req.rateLimit.limit + 1) {
-      const ip = (req.ip ?? 'không rõ').replace(/^::ffff:/, '');
+    if (isFirstBlocked(req)) {
       // Không await: người dùng không phải chờ Telegram
       sendSecurityAlert(
-        `🚨 CẢNH BÁO BẢO MẬT\n\nIP: ${ip}\nHành vi: nghi dò mật khẩu\nSố lần thử đăng nhập: ${req.rateLimit.used}\n\nĐã chặn đăng nhập từ IP này, tối đa 15 phút.`,
+        `🚨 CẢNH BÁO BẢO MẬT\n\nIP: ${clientIp(req)}\nHành vi: nghi dò mật khẩu\nSố lần thử đăng nhập: ${req.rateLimit.used}\n\nĐã chặn đăng nhập từ IP này, tối đa 15 phút.`,
       );
     }
     fail(res, 429, 'TOO_MANY_REQUESTS', 'Thử đăng nhập quá nhiều lần, vui lòng thử lại sau');
@@ -42,7 +43,12 @@ const passwordRateLimiter = rateLimit({
   keyGenerator: (req) => String(req.user.id),
   standardHeaders: true,
   legacyHeaders: false,
-  handler: (_req, res) => {
+  handler: (req, res) => {
+    if (isFirstBlocked(req)) {
+      sendSecurityAlert(
+        `🚨 CẢNH BÁO BẢO MẬT\n\nTài khoản: #${req.user.id}\nIP: ${clientIp(req)}\nHành vi: thử đổi mật khẩu quá nhiều lần, có thể người khác đang dùng phiên đăng nhập này\nSố lần thử: ${req.rateLimit.used}\n\nĐã chặn đổi mật khẩu của tài khoản này, tối đa 15 phút.`,
+      );
+    }
     fail(res, 429, 'TOO_MANY_REQUESTS', 'Thử đổi mật khẩu quá nhiều lần, vui lòng thử lại sau');
   },
 });
