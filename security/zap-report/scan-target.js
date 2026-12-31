@@ -13,8 +13,10 @@ const SCAN_DB = 'sacdau_scan';
 const PORT = 3100;
 
 if (process.env.NODE_ENV === 'production') throw new Error('Không chạy bài quét ở production');
-const devEnv = load('dotenv').parse(fs.readFileSync(path.join(backendDir, '.env')));
-const devUrl = new URL(devEnv.DATABASE_URL);
+// Tạo và xoá DB nên cần tài khoản quản trị, không dùng tài khoản ít quyền của backend
+const rootEnv = load('dotenv').parse(fs.readFileSync(path.join(backendDir, '..', '.env')));
+if (!rootEnv.MIGRATE_DATABASE_URL) throw new Error('Thiếu MIGRATE_DATABASE_URL trong .env ở thư mục gốc');
+const devUrl = new URL(rootEnv.MIGRATE_DATABASE_URL);
 if (!['localhost', '127.0.0.1'].includes(devUrl.hostname)) throw new Error('Chỉ quét với Postgres trên máy này');
 const urlOf = (database) => {
   const url = new URL(devUrl);

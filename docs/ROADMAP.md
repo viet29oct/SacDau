@@ -13,7 +13,7 @@ Cập nhật: 2026-12-31.
 | IoT (firmware ESP32/Wokwi) | Người 2 (Phi) | ✅ Nhận lệnh từ server, chạy thật qua Wokwi VS Code; đèn giữ trụ và luồng cắm súng, sạc, rút súng, trụ lỗi đã chạy thử trên Wokwi 23/12 với firmware đếm kWh bằng `double` — cần Người 2 xem lại |
 | Frontend | chưa chốt | ✅ Có đủ trang cho tài xế, đối tác, admin |
 | GIS | Người 3 (Huấn) + nhóm 6 HTTTKG | ✅ Đã nộp bài và vấn đáp xong |
-| Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ✅ Đã quét và viết báo cáo (`security/BAO_CAO_BAO_MAT.md`); còn 1 rủi ro chờ nhóm chốt cách sửa |
+| Kiểm thử bảo mật (Web an toàn) | Người 1 (Việt) | ✅ Đã quét và viết báo cáo (`security/BAO_CAO_BAO_MAT.md`); rủi ro Superuser đã sửa |
 
 ## Cần cả nhóm chốt
 
@@ -88,7 +88,7 @@ Còn lại:
 - [x] Rà mã nguồn `backend/src` bằng Semgrep: 0 phát hiện → `security/semgrep/`
 - [x] Cập nhật `npm audit` 31/12: gói chạy thật 0 cảnh báo, backend còn 21 ở gói dev (`security/npm-audit/README.md`)
 - [x] Báo cáo tổng hợp lỗ hổng đã tìm + cách vá → `security/BAO_CAO_BAO_MAT.md`
-- [ ] Tạo tài khoản Postgres ít quyền cho backend: `sacdau_user` đang là Superuser (báo cáo mục 3). Đổi `.env` của cả nhóm nên cần chốt trước
+- [x] Backend chạy bằng tài khoản Postgres ít quyền `sacdau_app`, không còn dùng Superuser (báo cáo mục 3). Phi và Huấn cần sửa `.env` theo `README.md`
 
 ---
 

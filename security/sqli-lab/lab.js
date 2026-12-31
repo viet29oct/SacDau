@@ -7,7 +7,8 @@ const { createRequire } = require('module');
 
 const backendDir = path.join(__dirname, '..', '..', 'backend');
 const backendRequire = createRequire(path.join(backendDir, 'package.json'));
-backendRequire('dotenv').config({ path: path.join(backendDir, '.env'), quiet: true });
+// Tạo và xoá DB nên cần tài khoản quản trị, không dùng tài khoản ít quyền của backend
+backendRequire('dotenv').config({ path: path.join(backendDir, '..', '.env'), quiet: true });
 const express = backendRequire('express');
 const { Pool } = backendRequire('pg');
 const bcrypt = backendRequire('bcryptjs');
@@ -18,7 +19,7 @@ const PORT = 3999;
 
 if (process.env.NODE_ENV === 'production') throw new Error('Không chạy lab SQL Injection ở production');
 
-const devUrl = new URL(process.env.DATABASE_URL ?? 'postgres://sacdau_user:sacdau_dev_pw@localhost:5433/sacdau');
+const devUrl = new URL(process.env.MIGRATE_DATABASE_URL ?? 'postgres://sacdau_user:sacdau_dev_pw@localhost:5433/sacdau');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(devUrl.hostname)) {
   throw new Error('Lab chỉ chạy với Postgres trên máy này');
 }

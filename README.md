@@ -98,8 +98,8 @@ Cần: Node `24.19.0` (`.nvmrc`), Docker Desktop, Git.
 git config core.hooksPath .githooks
 
 # 1. Biến môi trường
-cp .env.example .env                       # Postgres cho docker compose
-cp backend/.env.example backend/.env       # điền JWT_SECRET, VNPAY_*, MQTT_PASSWORD
+cp .env.example .env                       # Postgres cho docker compose, migration
+cp backend/.env.example backend/.env       # điền mật khẩu sacdau_app trong DATABASE_URL, JWT_SECRET, VNPAY_*, MQTT_PASSWORD
 
 # 2. Broker MQTT cần file mật khẩu trước khi khởi động: làm theo mosquitto/README.md
 #    (tài khoản sacdau_backend trùng MQTT_PASSWORD ở backend/.env, + tài khoản trạm ST01)
@@ -111,6 +111,7 @@ docker compose up -d
 cd backend
 npm ci
 npm run migrate:up
+npm run db:app-role                        # tạo tài khoản Postgres ít quyền cho backend
 npm run create-admin -- "Tên Admin" admin@example.com matkhau123
 npm run seed:bac-ninh -- quanly.bacninh@sacdau.vn matkhau123   # 46 trạm OSM Bắc Ninh gán cho owner này
 npm run kb:load                            # tài liệu cho trợ lý AI; thiếu GEMINI_API_KEY thì trợ lý chỉ trả lời câu đơn giản
@@ -124,6 +125,14 @@ npm run dev                                # http://localhost:5173
 ```
 
 Postgres chạy ở cổng host **`5433`** (không phải 5432).
+
+### Máy đã cài từ trước 31/12/2026
+
+Backend không dùng `sacdau_user` (Superuser) nữa. Sửa một lần:
+
+1. `.env` ở thư mục gốc: thêm `MIGRATE_DATABASE_URL`, `TEST_DATABASE_URL` như trong `.env.example`.
+2. `backend/.env`: đổi `DATABASE_URL` sang tài khoản `sacdau_app` với mật khẩu tự đặt, xoá `TEST_DATABASE_URL`.
+3. Trong `backend/`: `npm run db:app-role`, rồi khởi động lại backend.
 
 ### Test tự động
 
